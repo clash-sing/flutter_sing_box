@@ -1,11 +1,11 @@
 # flutter_sing_box
 
 [![pub package](https://img.shields.io/pub/v/flutter_sing_box.svg)](https://pub.dev/packages/flutter_sing_box)
-[![license](https://img.shields.io/github/license/clash-sing/flutter_sing_box.svg)](https://github.com/clash-sing/flutter_sing_box/blob/master/LICENSE)
+[![license](https://img.shields.io/github/license/clash-sing/flutter_sing_box.svg)](https://github.com/clash-sing/flutter_sing_box/blob/main/LICENSE)
 
 English | [中文简体](https://github.com/clash-sing/flutter_sing_box/blob/main/README_CN.md)
 
-A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), the universal proxy platform, bundling the sing-box `1.14.1` core on Android (arm64-v8a, armeabi-v7a & x86_64) and Windows (amd64 & arm64).
+A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), the universal proxy platform, bundling the sing-box `1.14.4` core on Android (arm64-v8a, armeabi-v7a & x86_64) and Windows (amd64 & arm64).
 
 ## 🚀 Projects Using This Plugin
 
@@ -16,10 +16,11 @@ A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), 
 - **VPN / Service Management**: Start and stop VPN services on Android (VpnService); on Windows, sing-box is hosted as a system service, with `installService()` / `uninstallService()` / `queryServiceStatus()` for service lifecycle management.
 - **Dual Proxy Modes (Windows)**: Tun mode (system-wide transparent proxying via a virtual network adapter) and System Proxy mode (registry-based, covering apps that respect the system proxy).
 - **Advanced Configuration Support**:
-    - **Native sing-box**: Direct support for native JSON configurations (the new DNS format is required — the legacy `dns.servers` format was removed in sing-box 1.14.1).
+    - **Native sing-box**: Direct support for native JSON configurations. Legacy DNS server formats (removed from the core in 1.14.0) are upgraded automatically on import.
     - **YAML to sing-box**: Automatic conversion of Clash-style YAML configurations.
     - **Base64 to sing-box**: Seamless parsing of Base64 encoded subscription links.
-- **Profile Management**: Import, manage, and switch between local and remote profiles (subscription links).
+    - **Bundled Rule Sets**: Official `geoip-cn.srs` / `geosite-cn.srs` are bundled and extracted on `init()`; generated configurations reference the local copies via `initial_path`, so the first connection no longer downloads rule sets synchronously (remote copies still update in the background).
+- **Subscription Fetching & Parsing**: Download remote subscriptions (or read local subscription files) and parse them into sing-box configurations — native JSON, Clash YAML and Base64 link lists. Parsing is side-effect free: nothing is persisted, and profile storage belongs to the host app (`ProfileService.fetchAndParse`).
 - **Clash API Support**: Full support for the Clash-compatible API — manage proxies and groups, select outbounds, test latency, and stream real-time logs over WebSocket (with automatic reconnection).
 - **Real-time Monitoring**: Monitor connection status, traffic (uplink/downlink), and logs in real-time via streams; the proxy lifecycle is exposed as a `ProxyState` sealed class, whose `ProxyStopped.errMessage` carries the reason of an abnormal stop (start failure, core crash, etc.).
 - **Multi-Protocol Support**: Inherits support for various protocols from sing-box, including Hysteria, TUIC, WireGuard, Shadowsocks, and more.
@@ -114,6 +115,7 @@ On Windows, sing-box runs as a system service (`clash_sing_service`) instead of 
 - Since 2.0.0, `startVpn()` / `serviceReload()` failures no longer throw; the reason is emitted as `ProxyStopped(errMessage: ...)` on `proxyStateStream`.
 - Two proxy modes are available via `ProxyMode`: `tun` (default, system-wide transparent proxying) and `systemProxy` (registry-based system proxy, default mixed port `8890`).
 - **Dual-architecture binaries (amd64 / arm64)**: the plugin bundles `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe` for both architectures; at startup `init()` detects the machine's **native** architecture (via `GetNativeSystemInfo`) and extracts only the matching set. Your app keeps building as amd64 with zero changes — on arm64 devices (e.g. Snapdragon laptops) the app UI runs under Windows' built-in x64 emulation while the core and the system service run natively as arm64. Note that bundling both architectures increases the packaged size accordingly.
+- **Helper self-update**: when an app update replaces the bundled helper while the service is running, the running service locks the binary so the new file lands as `clash_sing_helper.exe.old`. `hasPendingHelperUpdate()` detects that pending update (it also requires the service to be running) and `restartService()` (UAC-elevated) activates it without a manual service restart. `restartService()` returns `false` on any failure (UAC declined, timeout, restart error) instead of throwing, so callers can keep using the old service.
 
 ### Android 32-bit (armeabi-v7a) Builds
 
@@ -126,6 +128,22 @@ dependencies:
 
 Note: the Dart-side mmkv and the native AAR must be the same version (their cbridge signatures are incompatible across major versions); the automatic pairing mechanism guarantees this — do not override it by hand-writing an mmkv version in your app's Gradle.
 
+### Migrating to 4.0.0
+
+- **Profile storage trimmed.** `ProfileStorage` is removed; `CoreStorage` replaces it with just the path contract (`getStorageDirectory()` / `getProfilePath(id)`) and the Dart↔native hand-off keys (`using_config` / `selected_profile_name`). Profile metadata CRUD (profile list, selected profile, usage metadata) is gone — the host app now owns profile persistence.
+- **Subscription import split.** `ProfileService.importProfile` is removed; use `ProfileService().fetchAndParse()` instead — pure download + parse, nothing is written to disk or key-value storage, returning a `SubscriptionFetchResult` snapshot:
+
+  ```dart
+  final result = await ProfileService().fetchAndParse(
+    link: Uri.parse('https://example.com/subscribe'),
+  );
+  // result.singBox — parsed config model; name / userInfo / ... — metadata
+  // Persisting the profile is up to the host app.
+  ```
+
+- **Models removed.** `Profile` / `TypedProfile` are deleted (`UserInfo` remains).
+- **Android native side** reads the `selected_profile_name` hand-off key; the Kotlin `Profile` model is deleted.
+
 ### Migrating to 2.0.0
 
 - **`ProxyState` is now a sealed class** — `ProxyStopped` / `ProxyStarting` / `ProxyStarted` / `ProxyStopping`, each its own `final class`. Exhaustive `switch`es over the old enum must migrate to type patterns (`case ProxyStopped():`). Legacy `== ProxyState.started`-style comparisons keep working via preserved `static const` compatibility constants, and `name` / `fromName()` keep their original semantics.
@@ -133,7 +151,7 @@ Note: the Dart-side mmkv and the native AAR must be the same version (their cbri
 
 ## Example
 
-Check out the [example](https://github.com/clash-sing/flutter_sing_box/tree/master/example) directory for a complete demo application using Riverpod for state management.
+Check out the [example](https://github.com/clash-sing/flutter_sing_box/tree/main/example) directory for a complete demo application using Riverpod for state management.
 
 ## Contributing
 
