@@ -22,6 +22,10 @@
 
 ### Fixes
 
+**Base64 订阅兼容多种换行符（clash_sing_app#29）**
+
+* `Base64Provider` 解析分享链接列表改用 `LineSplitter`，兼容 `\r\n`（Xboard / V2Board 通用订阅常见）、`\n` 与老式 `\r` 三种换行；此前只按 `\n` 切分，行尾残留的 `\r` 混进 vmess 的 base64 JSON 导致解码抛异常、整行节点被丢，其它协议的节点名也会带上不可见的 `\r`。拆行后逐行 `trim` 并滤掉空行
+
 **首次连接不再同步下载内置规则集（clash_sing_app#27）**
 
 * 打包官方 `geoip-cn.srs` / `geosite-cn.srs`（`assets/rulesets/`，合计约 89 KB）。`init()` 时释放到存储根下的 `rule-sets/`；`SingBoxConfigProvider` 给模板里可识别的官方 remote 规则集写入 `initial_path`，无缓存首启优先读本地文件，成功下载后仍按 `update_interval` 后台更新
