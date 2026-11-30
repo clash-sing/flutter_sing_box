@@ -91,6 +91,7 @@ FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
 ### Bundled Assets
 
 - `assets/configs/singbox_config_template.json` — 内置 sing-box 配置模板（全平台打包）。`SingBoxConfigProvider` 加载它作为基准，补全/修复用户原生 JSON 配置中缺失的字段（见 `_fixSingBoxConfig`），路径常量是 `FlutterSingBoxConstants.templateConfig`。
+- `assets/rulesets/` — 内置官方 `geoip-cn.srs` / `geosite-cn.srs`（合计约 89 KB，全平台打包）。`init()` 时由 `RuleSetAssets`（`src/utils/rule_set_assets.dart`）释放到存储根下的 `rule-sets/`；`SingBoxConfigProvider` 给模板里可识别的 SagerNet 官方 remote 规则集写入 `initial_path`，无缓存首启优先读本地文件，之后仍按 `update_interval` 后台更新。宿主 App 可用 `RuleSetAssets.applyInitialPaths()` 为缺少 `initial_path` 的存量档案补齐路径。
 - `assets/windows/` — 双架构二进制目录：`amd64/` 与 `arm64/` 各含 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe`，父目录仅 `LICENSE`（见 Windows Side）；pubspec 中父目录与两个架构子目录均需显式声明（目录资产非递归）并通过 `platforms: [windows]` 过滤，仅 Windows 构建时打包。运行时由 `WindowsArch`（`src/windows/windows_arch.dart`，基于 GetNativeSystemInfo 取真机架构）选择其一释放——x64 App 在 ARM64 机器上模拟运行时也正确选出 arm64。
 
 ### Native Side (Android)
@@ -106,7 +107,7 @@ FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
 - Since 2.0.0, Windows `start()` / `restart()` **no longer throw on failure** — the failure reason is emitted on `proxyStateStream` as `ProxyStopped(errMessage: ...)` (also resetting the state machine from `starting`), making the state stream the single source of truth for startup failures; callers awaiting these futures cannot catch failures from the returned future. Aligned with the Android native alert path.
 - Helper HTTP API 监听**随机端口**，每次服务重启都会变化并写回 `helper.json`——`HelperHttpClient` 因此不缓存端口，每次请求前重读配置，连接被拒/超时时重读（可能已更新的）端口并重试一次。
 - `started` 状态下每 3 秒（`WindowsConstants.helperWatchInterval`）探测 helper `/status` 做崩溃检测：`stopped` 回复或 helper 不可达都以 `ProxyStopped(errMessage: ...)` 上报（区分「内核已停止」与「服务崩溃」）；每次代理状态切换（start/restart/stop/dispose）递增代数计数器并取消在途探测，避免把用户主动操作误报为崩溃。
-- The bundled `sing-box.exe` / `libcronet.dll` are core version **1.14.1**, both `amd64` and `arm64` taken from the official release zips — keep them in sync with the Android libbox version when upgrading sing-box.
+- The bundled `sing-box.exe` / `libcronet.dll` are core version **1.14.4**, both `amd64` and `arm64` taken from the official release zips — keep them in sync with the Android libbox version when upgrading sing-box.
 - `clash_sing_helper.exe` is built by the sibling Go repo `clash_sing_service` — after changing it, rebuild and overwrite `assets/windows/clash_sing_helper.exe` here, or apps keep using the old version (full cross-repo chain described in the workspace-level `../AGENTS.md`).
 
 ## Conventions
