@@ -1,5 +1,9 @@
+import 'dart:io' as io;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_sing_box/src/windows/windows_arch.dart';
+import 'package:path/path.dart' as p;
 
 /// Windows 平台相关常量（文件名 / 资产路径 / 轮询间隔）。
 abstract class WindowsConstants {
@@ -28,4 +32,19 @@ abstract class WindowsConstants {
   /// 资产基路径按真机架构取子目录（amd64 / arm64），见 [WindowsArch]。
   static String get _assetPath =>
       '${FlutterSingBoxConstants.assetBasePath}windows/${WindowsArch.current()}/';
+
+  /// ProgramData 部署目录（Windows 服务二进制）。
+  static String get programDataBinDir =>
+      programDataBinDirFor(io.Platform.environment['ProgramData']);
+
+  /// 纯函数便于测试：使用 Windows 分隔符，非 Windows 宿主也能断言。
+  @visibleForTesting
+  static String programDataBinDirFor(String? base) =>
+      p.windows.join(base ?? r'C:\ProgramData', 'ClashSing', 'bin');
+
+  /// 部署清单文件名（与 Go 侧 deploymentManifestName 对应）。
+  static const String deploymentManifestFileName = 'deployment.json';
+
+  /// 支持 ProgramData 部署的最低 helper 版本（0.3.0 的纯数字编码）。
+  static const int minHelperVersionForProgramData = 1000300;
 }
