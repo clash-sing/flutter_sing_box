@@ -6,12 +6,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_sing_box/flutter_sing_box_platform_interface.dart';
 import 'package:flutter_sing_box/src/constants/windows_constants.dart';
+import 'package:flutter_sing_box/src/windows/config_port_patcher.dart';
+import 'package:flutter_sing_box/src/windows/port_bind_error.dart';
+import 'package:flutter_sing_box/src/windows/port_resolver.dart';
 import 'package:path/path.dart' as p;
 
 /// helper 服务本地 HTTP API 客户端（/start /stop /restart /status）。
 class HelperHttpClient {
   /// helper API 成功返回值字符串。
   static const String successValue = 'success';
+
+  /// 启动端口回退的最大尝试次数（首次 + 2 次重试）。
+  static const int _maxStartAttempts = 3;
+
   FlutterSingBoxWindows get _platform => FlutterSingBoxPlatform.instance as FlutterSingBoxWindows;
 
   /// 配置读取器：每次请求前现读 helper.json 取最新端口。
@@ -21,17 +28,32 @@ class HelperHttpClient {
   /// 导致所有请求 connection refused 直到重启 App（issue #19 验收发现）。
   final Future<HelperConfig?> Function() _loadConfig;
 
-  HelperHttpClient._(this._loadConfig);
+  /// 端口解析器：按首选 → 上次实际 → 固定候选 → 随机选择可绑定端口。
+  final PortResolver _resolver;
 
-  static final HelperHttpClient _instance = HelperHttpClient._(_readHelperConfig);
+  /// 配置端口改写器：start 前把选中端口写回 sing-box 配置。
+  final ConfigPortPatcher _patcher;
+
+  HelperHttpClient._(this._loadConfig, this._resolver, this._patcher);
+
+  static final HelperHttpClient _instance = HelperHttpClient._(
+    _readHelperConfig,
+    PortResolver(),
+    const ConfigPortPatcher(),
+  );
 
   /// 单例工厂构造器。
   factory HelperHttpClient() => _instance;
 
   /// 仅供测试：注入配置读取器构造独立实例（如返回固定端口/动态换端口）。
+  ///
+  /// [resolver] / [patcher] 可选注入假实现，缺省走真实探测与真实文件改写。
   @visibleForTesting
-  HelperHttpClient.forTest(Future<HelperConfig?> Function() loadConfig)
-      : this._(loadConfig);
+  HelperHttpClient.forTest(
+    Future<HelperConfig?> Function() loadConfig, {
+    PortResolver? resolver,
+    ConfigPortPatcher? patcher,
+  }) : this._(loadConfig, resolver ?? PortResolver(), patcher ?? const ConfigPortPatcher());
 
   /// Dio 实例（baseUrl 不含端口，每次请求现拼）。
   late final Dio dio = _initDio();
@@ -85,19 +107,174 @@ class HelperHttpClient {
   }
 
   /// 启动 sing-box（GET /start）；状态经 [FlutterSingBoxWindows.emitProxyState] 下发，失败不抛出。
+  ///
+  /// 启动前从 storage 取用户首选端口并解析可用端口、写回配置，再请求 helper；
+  /// 端口绑定失败（TOCTOU 抢占、系统排除段）时换端口重试，最多 3 次尝试。
+  /// `starting` 只 emit 一次，重试期间不会闪现中间 stopped。
   Future<void> start() async {
+    _platform.emitProxyState(ProxyState.starting);
     try {
-      _platform.emitProxyState(ProxyState.starting);
-      final data = await _get('/start');
-      if (data == successValue) {
-        _platform.emitProxyState(ProxyState.started);
+      final HelperConfig? config = await _loadConfig();
+      if (config == null) {
+        _clearEffective();
+        _platform.emitProxyState(const ProxyStopped(errMessage: 'Helper config not found'));
         return;
       }
-      throw Exception(data);
+      final String configPath = config.singBoxConfig;
+      final ConfigPorts? parsed = await _patcher.read(configPath);
+      final String? failure;
+      if (parsed == null) {
+        // 配置不可读：无法改写端口，用原配置直接启动一次；实际端口无法确认。
+        failure = await _requestOnce('/start');
+      } else {
+        failure = await _runWithPortFallback(
+          helperPath: '/start',
+          configPath: configPath,
+          parsed: parsed,
+          initialPorts: () => _resolveStartPorts(parsed),
+          nextPorts: (exclude) => _resolveStartPorts(parsed, exclude: exclude),
+        );
+      }
+      if (failure != null) {
+        _clearEffective();
+        _platform.emitProxyState(ProxyStopped(errMessage: failure));
+        return;
+      }
+      if (parsed == null) {
+        // 无法确认实际端口：清空 effective，消费方回退首选值。
+        _clearEffective();
+      }
+      _platform.emitProxyState(ProxyState.started);
     } catch (e) {
-      // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常
+      // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常。
+      // 解析端口全部失败等意外同样落在这里；绝不保留旧 effective。
+      _clearEffective();
       _platform.emitProxyState(ProxyStopped(errMessage: _errorMessage(e)));
     }
+  }
+
+  /// 带端口回退的启动/重启请求，返回 null 表示成功，否则为面向用户的错误文本。
+  ///
+  /// 每次尝试先 [ConfigPortPatcher.patch] 写回选中端口再请求 [helperPath]；
+  /// 失败且为端口绑定错误时把失败端口加入排除集、重新解析端口重试，
+  /// 最多 [_maxStartAttempts] 次。patch 失败（配置不可写）时不重试——
+  /// 配置端口未变，重试只会打到同一个端口。
+  Future<String?> _runWithPortFallback({
+    required String helperPath,
+    required String configPath,
+    required ConfigPorts? parsed,
+    required Future<ResolvedPorts> Function() initialPorts,
+    required Future<ResolvedPorts> Function(Set<int> exclude) nextPorts,
+  }) async {
+    final Set<int> attempted = <int>{};
+    ResolvedPorts ports = await initialPorts();
+    String? lastError;
+    for (int attempt = 0; attempt < _maxStartAttempts; attempt++) {
+      final bool patched = await _patcher.patch(
+        configPath,
+        mixed: ports.mixed,
+        clashApi: ports.clashApi,
+      );
+      if (!patched) {
+        // 配置无法改写：sing-box 会按配置原端口绑定，persist 配置端口后只启动一次。
+        if (parsed != null) {
+          _persistEffective(mixed: parsed.mixed, clashApi: parsed.clashApi);
+        }
+        return _requestOnce(helperPath);
+      }
+      final String? error = await _requestOnce(helperPath);
+      if (error == null) {
+        _persistEffective(mixed: ports.mixed, clashApi: ports.clashApi);
+        return null;
+      }
+      lastError = error;
+      if (!isPortBindError(error)) {
+        return error;
+      }
+      final int? failedPort = failedPortFromError(error);
+      if (failedPort != null) {
+        attempted.add(failedPort);
+      }
+      if (attempt == _maxStartAttempts - 1) {
+        break;
+      }
+      ports = await nextPorts(<int>{...attempted});
+    }
+    return _formatPortFailure(attempted, lastError!);
+  }
+
+  /// 解析启动端口：首选一律取 storage 用户设置，配置里的端口只作 effective 缺失时的兜底。
+  ///
+  /// 只对 [parsed] 中存在的字段做探测/回退：字段不存在时无法 patch，
+  /// 直接用首选值，避免注册表/Clash 客户端指向无人监听的端口。
+  Future<ResolvedPorts> _resolveStartPorts(
+    ConfigPorts parsed, {
+    Set<int> exclude = const <int>{},
+  }) async {
+    final CsSettingsStorage storage = CsSettingsStorage();
+    final int preferredMixed = storage.mixedPort;
+    final int preferredClashApi = storage.getClashApiPort();
+    final int? lastEffectiveMixed = storage.effectiveMixedPort ?? parsed.mixed;
+    final int? lastEffectiveClashApi = storage.effectiveClashApiPort ?? parsed.clashApi;
+
+    if (parsed.mixed != null && parsed.clashApi != null) {
+      return _resolver.resolvePair(
+        preferredMixed: preferredMixed,
+        lastEffectiveMixed: lastEffectiveMixed,
+        preferredClashApi: preferredClashApi,
+        lastEffectiveClashApi: lastEffectiveClashApi,
+        exclude: exclude,
+      );
+    }
+    if (parsed.mixed != null) {
+      final int mixed = await _resolver.resolve(
+        preferred: preferredMixed,
+        lastEffective: lastEffectiveMixed,
+        candidates: PortResolver.mixedCandidates,
+        reserved: <int>{...exclude, preferredClashApi},
+      );
+      return ResolvedPorts(mixed: mixed, clashApi: preferredClashApi);
+    }
+    if (parsed.clashApi != null) {
+      final int clashApi = await _resolver.resolve(
+        preferred: preferredClashApi,
+        lastEffective: lastEffectiveClashApi,
+        candidates: PortResolver.clashApiCandidates,
+        reserved: <int>{...exclude, preferredMixed},
+      );
+      return ResolvedPorts(mixed: preferredMixed, clashApi: clashApi);
+    }
+    // 配置中没有可改写的端口字段：直接用首选，不探测。
+    return ResolvedPorts(mixed: preferredMixed, clashApi: preferredClashApi);
+  }
+
+  /// 请求一次 helper API，不 emit 任何状态；成功返回 null，失败返回错误文本。
+  Future<String?> _requestOnce(String path) async {
+    try {
+      final dynamic data = await _get(path);
+      if (data == successValue) {
+        return null;
+      }
+      return data is String ? data : data.toString();
+    } catch (e) {
+      return _errorMessage(e);
+    }
+  }
+
+  /// 持久化本次实际生效端口；null 表示该字段不存在（写 null 即清除）。
+  void _persistEffective({int? mixed, int? clashApi}) {
+    final CsSettingsStorage storage = CsSettingsStorage();
+    storage.effectiveMixedPort = mixed;
+    storage.effectiveClashApiPort = clashApi;
+  }
+
+  /// 清空 effective 端口：启动失败或配置不可读时调用，避免消费方沿用旧端口。
+  void _clearEffective() => _persistEffective();
+
+  /// 格式化端口回退最终失败的错误文本，保留最后一次原始错误供诊断。
+  String _formatPortFailure(Set<int> attempted, String lastError) {
+    final String ports = attempted.isEmpty ? '无' : attempted.join('、');
+    return '端口自动切换失败（已尝试 $ports）：$lastError';
   }
 
   /// 停止 sing-box（GET /stop）；失败同样只走状态流。
