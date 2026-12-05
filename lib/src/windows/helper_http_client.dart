@@ -415,16 +415,50 @@ class HelperHttpClient {
   }
 
   /// 查询状态（GET /status）并推送到代理状态流。
+  ///
+  /// running 时以 effective 为准恢复实际端口：两个 effective 键都已存在则
+  /// 不读配置、不覆盖；任一缺失才读配置，只补缺失项（已有键不动）。启动链中
+  /// `init()` 的状态恢复先于配置合并执行，若用配置覆盖 effective，会与
+  /// 正在运行的 sing-box 实际端口（可能已回退）不一致。stopped 分支不读配置。
   Future<void> status() async {
     try {
       final data = await _get('/status');
       if (data == 'running') {
+        await _restoreEffectivePorts();
         _platform.emitProxyState(ProxyState.started);
       } else {
         _platform.emitProxyState(ProxyState.stopped);
       }
     } catch (e) {
       throw Exception('Error querying helper status: $e');
+    }
+  }
+
+  /// 补齐缺失的 effective 端口：已有键不动，缺失键用配置端口兜底。
+  ///
+  /// 配置不可读（[ConfigPortPatcher.read] 返回 null）时保持缺失状态，
+  /// 消费方回退首选值，不臆造实际端口。
+  Future<void> _restoreEffectivePorts() async {
+    final CsSettingsStorage storage = CsSettingsStorage();
+    final int? effectiveMixed = storage.effectiveMixedPort;
+    final int? effectiveClashApi = storage.effectiveClashApiPort;
+    if (effectiveMixed != null && effectiveClashApi != null) {
+      return;
+    }
+    final HelperConfig? config = await _loadConfig();
+    if (config == null) {
+      return;
+    }
+    final ConfigPorts? parsed = await _patcher.read(config.singBoxConfig);
+    if (parsed == null) {
+      return;
+    }
+    // 只补缺失键：已有 effective 是上次实际生效端口，不能被配置覆盖。
+    if (effectiveMixed == null && parsed.mixed != null) {
+      storage.effectiveMixedPort = parsed.mixed;
+    }
+    if (effectiveClashApi == null && parsed.clashApi != null) {
+      storage.effectiveClashApiPort = parsed.clashApi;
     }
   }
 
