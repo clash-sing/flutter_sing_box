@@ -146,6 +146,42 @@ class HelperCli {
     return int.tryParse(r.stdout);
   }
 
+  /// 提权执行 `install` 部署更新，并轮询到清单生效 + 服务 running/stopped。
+  ///
+  /// runas 只保证 UAC 已同意且进程已启动；完成判定靠 [isCurrent]（部署清单摘要）
+  /// 与 [queryStatus]，deadline 默认 60s（覆盖停服务、复制/换名、SCM 重试与启动）。
+  Future<bool> deploy({
+    required Future<bool> Function() isCurrent,
+    required Future<WindowsServiceStatus> Function() queryStatus,
+    Future<void> Function(Duration)? delay,
+    DateTime Function()? now,
+    Duration deadline = const Duration(seconds: 60),
+  }) async {
+    final HelperCliResult r = await run(
+      'install',
+      elevated: true,
+      timeout: const Duration(seconds: 30),
+    );
+    if (!r.ok) {
+      debugPrint('helper deploy runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
+      return false;
+    }
+    final DateTime Function() clock = now ?? DateTime.now;
+    final Future<void> Function(Duration) wait =
+        delay ?? ((Duration d) => Future<void>.delayed(d));
+    final DateTime end = clock().add(deadline);
+    while (clock().isBefore(end)) {
+      if (await isCurrent()) {
+        final WindowsServiceStatus s = await queryStatus();
+        if (s == WindowsServiceStatus.running || s == WindowsServiceStatus.stopped) {
+          return true;
+        }
+      }
+      await wait(const Duration(milliseconds: 500));
+    }
+    return false;
+  }
+
   /// 停止服务：`helper.exe stop`（Go 端内部走 HTTP API 同步关闭）。
   /// 成功判定：exitCode == 0。
   Future<bool> stop() async {

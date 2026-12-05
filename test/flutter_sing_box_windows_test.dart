@@ -347,4 +347,28 @@ void main() {
     expect(await platform.hasPendingHelperUpdate(), isFalse);
     expect(statusCalls, 0);
   });
+
+  test('shouldDeployBeforeRestart 仅在支持 ProgramData 且部署非当前时为 true', () {
+    expect(
+      FlutterSingBoxWindows.shouldDeployBeforeRestart(
+        supportsProgramData: true,
+        deploymentCurrent: false,
+      ),
+      isTrue,
+    );
+    expect(
+      FlutterSingBoxWindows.shouldDeployBeforeRestart(
+        supportsProgramData: true,
+        deploymentCurrent: true,
+      ),
+      isFalse,
+    );
+    expect(
+      FlutterSingBoxWindows.shouldDeployBeforeRestart(
+        supportsProgramData: false,
+        deploymentCurrent: false,
+      ),
+      isFalse,
+    );
+  });
 }
