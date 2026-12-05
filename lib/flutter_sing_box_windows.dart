@@ -289,19 +289,47 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     }
   }
 
-  /// 重启 Windows 系统服务（UAC 提权 + 两段式状态迁移轮询确认完成），
-  /// 供 helper 更新落盘后使新版服务无感生效。
+  Future<bool> _isDeploymentCurrent() async {
+    final DeploymentManifest? manifest =
+        await DeploymentManifest.read(_deploymentManifestPath);
+    return manifest != null && manifest.matches(_bundledDigests);
+  }
+
+  /// 是否需要先部署再重启（支持 ProgramData 且部署未当前）。
+  @visibleForTesting
+  static bool shouldDeployBeforeRestart({
+    required bool supportsProgramData,
+    required bool deploymentCurrent,
+  }) =>
+      supportsProgramData && !deploymentCurrent;
+
+  /// 重启 Windows 系统服务（UAC 提权 + 两段式状态迁移轮询确认完成）。
   ///
-  /// helper.exe 缺失或任何异常返回 `false`；调用方应降级用旧版继续业务。
+  /// 支持 ProgramData 部署时，若部署清单未与 bundled 摘要一致，则改走提权
+  /// `install`（部署 + 重新注册 + 启动）；否则沿用两段式 `restart`。
+  /// 供 helper 更新落盘后使新版服务无感生效。
   @override
   Future<bool> restartService() async {
     try {
-      final io.Directory dir = await CoreStorage().getStorageDirectory();
+      final io.Directory dir = await _storageDir();
       final io.File helperExe = io.File(p.join(dir.path, WindowsConstants.helperFileName));
       if (!await helperExe.exists()) {
         return false;
       }
       final cli = _buildCli(dir);
+      final bool supported = await _supportsProgramDataDeployment(dir);
+      if (supported) {
+        final bool current = await _isDeploymentCurrent();
+        if (shouldDeployBeforeRestart(
+          supportsProgramData: supported,
+          deploymentCurrent: current,
+        )) {
+          return await cli.deploy(
+            isCurrent: _isDeploymentCurrent,
+            queryStatus: queryServiceStatus,
+          );
+        }
+      }
       return await cli.restart();
     } catch (e) {
       debugPrint('flutter_sing_box 插件重启服务失败, $e');

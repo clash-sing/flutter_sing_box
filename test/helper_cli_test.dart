@@ -636,4 +636,59 @@ void main() {
       expect(await failed.version(), isNull);
     });
   });
+
+  group('HelperCli.deploy', () {
+    test('清单生效且服务 running → true', () async {
+      var polls = 0;
+      final cli = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 0, '', ''),
+      );
+      final ok = await cli.deploy(
+        isCurrent: () async {
+          polls += 1;
+          return polls >= 2;
+        },
+        queryStatus: () async => WindowsServiceStatus.running,
+        delay: (_) async {},
+        now: () => DateTime(2026, 12, 6),
+      );
+      expect(ok, isTrue);
+      expect(polls, 2);
+    });
+
+    test('超时返回 false', () async {
+      var calls = 0;
+      DateTime clock() {
+        calls += 1;
+        return calls < 4 ? DateTime(2026, 12, 6) : DateTime(2026, 12, 6, 0, 2);
+      }
+
+      final cli = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 0, '', ''),
+      );
+      final ok = await cli.deploy(
+        isCurrent: () async => false,
+        queryStatus: () async => WindowsServiceStatus.running,
+        delay: (_) async {},
+        now: clock,
+        deadline: const Duration(seconds: 60),
+      );
+      expect(ok, isFalse);
+    });
+
+    test('runas 失败返回 false', () async {
+      final cli = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 1, '', 'denied'),
+      );
+      final ok = await cli.deploy(
+        isCurrent: () async => true,
+        queryStatus: () async => WindowsServiceStatus.running,
+        delay: (_) async {},
+      );
+      expect(ok, isFalse);
+    });
+  });
 }
