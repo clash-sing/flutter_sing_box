@@ -3,6 +3,7 @@ import 'dart:io' as io;
 import 'package:flutter_sing_box/src/constants/windows_constants.dart';
 import 'package:flutter_sing_box/src/windows/helper_http_client.dart';
 import 'package:flutter_sing_box/src/windows/clash_http_client.dart';
+import 'package:flutter_sing_box/src/windows/deployment_manifest.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
@@ -25,6 +26,24 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       ..clear()
       ..addAll(digests);
   }
+
+  /// 单测覆盖用户存储根（避免 path_provider）。
+  @visibleForTesting
+  io.Directory? storageDirectoryOverride;
+
+  /// 单测覆盖 ProgramData 部署目录。
+  @visibleForTesting
+  String? programDataBinDirOverride;
+
+  /// 单测覆盖 helper version 探测。
+  @visibleForTesting
+  Future<int?> Function()? helperVersionProbe;
+
+  /// 单测覆盖服务状态探测。
+  @visibleForTesting
+  Future<WindowsServiceStatus> Function()? serviceStatusProbe;
+
+  bool? _programDataSupportedCache;
 
   /// 注册本实现为平台默认实例（由 Windows C-API 桩调用）。
   static void registerWith() {
@@ -151,20 +170,90 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     return await queryStatus() == WindowsServiceStatus.running;
   }
 
-  /// 检测 Windows 端是否存在待生效的 helper 更新（`.old` 存在且服务 running）。
+  Future<io.Directory> _storageDir() async =>
+      storageDirectoryOverride ?? await CoreStorage().getStorageDirectory();
+
+  String get _programDataBinDir =>
+      programDataBinDirOverride ?? WindowsConstants.programDataBinDir;
+
+  String get _deploymentManifestPath =>
+      p.join(_programDataBinDir, WindowsConstants.deploymentManifestFileName);
+
+  Future<bool> _supportsProgramDataDeployment(io.Directory dir) async {
+    if (_programDataSupportedCache != null) return _programDataSupportedCache!;
+    final Future<int?> Function()? probe = helperVersionProbe;
+    final int? version = probe != null ? await probe() : await _buildCli(dir).version();
+    final bool supported = version != null &&
+        version >= WindowsConstants.minHelperVersionForProgramData;
+    _programDataSupportedCache = supported;
+    return supported;
+  }
+
+  Future<bool> _programDataHasOldFiles() async {
+    try {
+      final io.Directory dir = io.Directory(_programDataBinDir);
+      if (!await dir.exists()) return false;
+      await for (final io.FileSystemEntity entity in dir.list(followLinks: false)) {
+        if (p.basename(entity.path).endsWith(WindowsConstants.helperOldSuffix)) {
+          return true;
+        }
+      }
+    } catch (_) {
+      // 目录不可读按无 .old 处理；清单读取失败会走待更新分支
+    }
+    return false;
+  }
+
+  /// 待部署判定（纯函数，便于单测）。
+  @visibleForTesting
+  static bool evaluateDeploymentUpdate({
+    required DeploymentManifest? manifest,
+    required Map<String, String> bundledDigests,
+    required bool oldFileExists,
+    required WindowsServiceStatus status,
+  }) {
+    if (manifest != null &&
+        !oldFileExists &&
+        manifest.matches(bundledDigests)) {
+      return false;
+    }
+    return status != WindowsServiceStatus.notInstalled;
+  }
+
+  /// 检测 Windows 端是否存在待生效的 helper 更新。
   ///
-  /// 命中意味着运行中的服务仍挂在旧版二进制上，需重启服务（[restartService]）
-  /// 才能应用新版；`.old` 在服务重启后由 Go 侧清理，信号自洽。异常一律返回
-  /// `false`（按无更新处理，不打扰用户）。
+  /// ProgramData 部署模式（helper >= minHelperVersionForProgramData）以
+  /// deployment.json 摘要 + `.old` + 服务状态判定；旧 helper 退回暂存目录
+  /// `.old` + running 的既有逻辑。异常一律返回 false（按无更新处理）。
   @override
   Future<bool> hasPendingHelperUpdate() async {
     try {
-      final io.Directory dir = await CoreStorage().getStorageDirectory();
-      final io.File oldFile = _oldFileIn(dir, WindowsConstants.helperFileName);
-      // await 使 evaluatePendingUpdate 内的异常落入本地 catch（否则随 Future 逃逸）
-      return await evaluatePendingUpdate(
-        oldFileExists: () => oldFile.exists(),
-        queryStatus: () => queryServiceStatus(),
+      final io.Directory dir = await _storageDir();
+      final bool supported = await _supportsProgramDataDeployment(dir);
+      if (!supported) {
+        final io.File oldFile = _oldFileIn(dir, WindowsConstants.helperFileName);
+        // await 使 evaluatePendingUpdate 内的异常落入本地 catch（否则随 Future 逃逸）
+        return await evaluatePendingUpdate(
+          oldFileExists: () => oldFile.exists(),
+          queryStatus: () => queryServiceStatus(),
+        );
+      }
+      final DeploymentManifest? manifest =
+          await DeploymentManifest.read(_deploymentManifestPath);
+      final bool oldExists = await _programDataHasOldFiles();
+      // 快路径：清单一致且无 .old，不启动 status CLI 子进程
+      if (manifest != null &&
+          !oldExists &&
+          manifest.matches(_bundledDigests)) {
+        return false;
+      }
+      final WindowsServiceStatus status =
+          await (serviceStatusProbe?.call() ?? queryServiceStatus());
+      return evaluateDeploymentUpdate(
+        manifest: manifest,
+        bundledDigests: _bundledDigests,
+        oldFileExists: oldExists,
+        status: status,
       );
     } catch (e) {
       debugPrint('检测待生效 helper 更新失败: $e');

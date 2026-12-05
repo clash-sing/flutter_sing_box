@@ -135,6 +135,17 @@ class HelperCli {
     return WindowsServiceStatus.fromHelperOutput(r.stdout);
   }
 
+  /// 查询 helper 版本（纯数字编码）；失败或输出非数字返回 null。
+  Future<int?> version() async {
+    final HelperCliResult r = await run(
+      'version',
+      elevated: false,
+      timeout: const Duration(seconds: 5),
+    );
+    if (!r.ok) return null;
+    return int.tryParse(r.stdout);
+  }
+
   /// 停止服务：`helper.exe stop`（Go 端内部走 HTTP API 同步关闭）。
   /// 成功判定：exitCode == 0。
   Future<bool> stop() async {
