@@ -190,6 +190,23 @@ void main() {
       expect(clashApi['external_controller'], '0.0.0.0:9091');
     });
 
+    test('external_controller 为 [::1]（无端口后缀）：不误拼端口、保持原样', () async {
+      await writeConfig(<String, Object?>{
+        'experimental': <String, Object?>{
+          'clash_api': <String, Object?>{'external_controller': '[::1]'},
+        },
+      });
+
+      await patcher.patch(configPath, mixed: null, clashApi: 9091);
+
+      final Map<String, dynamic> json = await readConfigJson();
+      final Map<String, dynamic> clashApi =
+          (json['experimental'] as Map<String, dynamic>)['clash_api']
+              as Map<String, dynamic>;
+      // 最后一段不是整数端口：不改写，避免把 `[::1]` 拼成 `[::9091`
+      expect(clashApi['external_controller'], '[::1]');
+    });
+
     test('mixed 与 clashApi 都为 null 时端口保持不变', () async {
       await writeConfig(sampleConfig());
 

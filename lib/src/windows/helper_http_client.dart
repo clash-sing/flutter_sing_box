@@ -170,6 +170,10 @@ class HelperHttpClient {
     ResolvedPorts ports = await initialPorts();
     String? lastError;
     for (int attempt = 0; attempt < _maxStartAttempts; attempt++) {
+      debugPrint(
+        '[HelperHttpClient] $helperPath 第 ${attempt + 1} 次尝试：'
+        'mixed=${ports.mixed}，clashApi=${ports.clashApi}，已尝试=$attempted',
+      );
       final bool patched = await _patcher.patch(
         configPath,
         mixed: ports.mixed,
@@ -194,6 +198,16 @@ class HelperHttpClient {
       final int? failedPort = failedPortFromError(error);
       if (failedPort != null) {
         attempted.add(failedPort);
+      } else {
+        // 错误文本解析不出失败端口（如 `listen tcp: bind: ...`）时，
+        // 把本次已 patch 的端口计入排除集：既避免下一轮重选回同一端口，
+        // 也保证最终错误提示不会退化为「已尝试 无」。
+        if (parsed?.mixed != null) {
+          attempted.add(ports.mixed);
+        }
+        if (parsed?.clashApi != null) {
+          attempted.add(ports.clashApi);
+        }
       }
       if (attempt == _maxStartAttempts - 1) {
         break;
@@ -320,13 +334,22 @@ class HelperHttpClient {
   }
 
   /// 持久化本次实际生效端口；null 表示该字段不存在（写 null 即清除）。
+  ///
+  /// 存储写失败（MMKV 异常等）只记录日志，绝不上抛——effective 记录是
+  /// 尽力而为，start()/restart() 的「失败不抛出」契约优先。
   void _persistEffective({int? mixed, int? clashApi}) {
-    final CsSettingsStorage storage = CsSettingsStorage();
-    storage.effectiveMixedPort = mixed;
-    storage.effectiveClashApiPort = clashApi;
+    try {
+      final CsSettingsStorage storage = CsSettingsStorage();
+      storage.effectiveMixedPort = mixed;
+      storage.effectiveClashApiPort = clashApi;
+    } catch (e) {
+      debugPrint('[HelperHttpClient] 写入 effective 端口失败（已忽略）：$e');
+    }
   }
 
   /// 清空 effective 端口：启动失败或配置不可读时调用，避免消费方沿用旧端口。
+  ///
+  /// 底层 [_persistEffective] 已兜住存储异常，本方法同样不会抛出。
   void _clearEffective() => _persistEffective();
 
   /// 格式化端口回退最终失败的错误文本，保留最后一次原始错误供诊断。

@@ -9,6 +9,12 @@ class ConfigPorts {
   const ConfigPorts({this.mixed, this.clashApi});
 
   /// mixed 入站的 `listen_port`；无 mixed inbound 或字段缺失时为 null。
+  ///
+  /// null 表示配置中「没有 mixed inbound，或 mixed inbound 没有
+  /// `listen_port`」——两者无法区分，调用方一律按「无 mixed 端口」处理。
+  /// App 生成的 `using_config.json` 一定包含 mixed inbound 端口；只有
+  /// 原生自定义配置可能缺失，此类配置无法 patch，启动时直接使用首选
+  /// 端口且不做回退。
   final int? mixed;
 
   /// `experimental.clash_api.external_controller` 的端口；字段缺失时为 null。
@@ -27,6 +33,10 @@ class ConfigPortPatcher {
   ///
   /// mixed 取第一个 `type == "mixed"` 的 inbound 的 `listen_port`；
   /// Clash API 取 `external_controller` 最后一个 `:` 后的整数。
+  /// [ConfigPorts.mixed] 为 null 表示配置中没有可改写的 mixed 端口
+  /// （无 mixed inbound，或 mixed inbound 缺少 `listen_port`）——调用方
+  /// 按「无 mixed 端口」处理，直接用首选端口、不探测、不回退；App 生成的
+  /// 配置总是带 mixed inbound 端口，仅原生自定义配置可能缺失。
   /// 文件缺失、内容非法或顶层不是 JSON 对象时返回 null。
   Future<ConfigPorts?> read(String configPath) async {
     try {
@@ -132,7 +142,12 @@ class ConfigPortPatcher {
     if (separator < 0) {
       return;
     }
-    // 保留 host 部分（含 IPv6 的 `[::1]` 写法），只替换最后一个 `:` 后的端口。
+    // 后缀必须是整数端口；`[::1]` 这类无端口后缀（lastIndexOf(':') 落在
+    // IPv6 地址内部）无法安全替换，保持原值不动，避免拼成 `[::9091`。
+    if (int.tryParse(controller.substring(separator + 1)) == null) {
+      return;
+    }
+    // 保留 host 部分（含 IPv6 的 `[::1]:9090` 写法），只替换最后一个 `:` 后的端口。
     clashApi['external_controller'] =
         '${controller.substring(0, separator + 1)}$port';
   }
