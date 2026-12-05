@@ -613,4 +613,27 @@ void main() {
       expect(ok, isFalse);
     });
   });
+
+  group('HelperCli.version', () {
+    test('解析纯数字输出', () async {
+      final cli = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 0, '1000300\n', ''),
+      );
+      expect(await cli.version(), 1000300);
+    });
+
+    test('非数字或进程失败返回 null', () async {
+      final bad = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 0, 'oops', ''),
+      );
+      expect(await bad.version(), isNull);
+      final failed = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 1, '', 'boom'),
+      );
+      expect(await failed.version(), isNull);
+    });
+  });
 }
