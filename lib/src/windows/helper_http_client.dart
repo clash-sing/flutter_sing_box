@@ -248,6 +248,64 @@ class HelperHttpClient {
     return ResolvedPorts(mixed: preferredMixed, clashApi: preferredClashApi);
   }
 
+  /// 按 D4 规则选择重启端口：旧 sing-box 仍占用实际端口，不能预检它。
+  ///
+  /// 各字段独立判断：配置无该字段 → 用首选（无法改写）；首选 == 上次实际 →
+  /// 直接沿用（不探测）；上次实际存在 → 探测首选，可用则切换、否则沿用上次实际；
+  /// 上次实际缺失 → 用配置端口（服务在跑，配置即实际）；其余 → 用首选。
+  /// Clash API 与 mixed 相等时换一个 Clash API 候选，避免两者绑定冲突。
+  Future<ResolvedPorts> _chooseRestartPorts({
+    required int preferredMixed,
+    required int? effectiveMixed,
+    required int preferredClashApi,
+    required int? effectiveClashApi,
+    required ConfigPorts? parsed,
+    required Set<int> exclude,
+  }) async {
+    final int mixed = await _chooseRestartPort(
+      preferred: preferredMixed,
+      effective: effectiveMixed,
+      parsedPort: parsed?.mixed,
+    );
+    int clashApi = await _chooseRestartPort(
+      preferred: preferredClashApi,
+      effective: effectiveClashApi,
+      parsedPort: parsed?.clashApi,
+    );
+    if (clashApi == mixed) {
+      // 两类端口相等时在 Clash API 候选里重选；mixed 已占用，必须排除。
+      clashApi = await _resolver.resolve(
+        preferred: preferredClashApi,
+        lastEffective: effectiveClashApi,
+        candidates: PortResolver.clashApiCandidates,
+        reserved: <int>{...exclude, mixed},
+      );
+    }
+    return ResolvedPorts(mixed: mixed, clashApi: clashApi);
+  }
+
+  /// D4 的单字段端口选择；[parsedPort] 为 null 表示配置中不存在该字段。
+  Future<int> _chooseRestartPort({
+    required int preferred,
+    required int? effective,
+    required int? parsedPort,
+  }) async {
+    if (parsedPort == null) {
+      // 配置中不存在：无法改写，直接用首选，不探测、不沿用 effective。
+      return preferred;
+    }
+    if (effective != null) {
+      if (preferred == effective) {
+        // 首选与上次实际一致：直接沿用，无需探测。
+        return effective;
+      }
+      // 旧 sing-box 占用的是 effective；探测首选不会误判自身进程占用。
+      return await _resolver.probe(preferred) ? preferred : effective;
+    }
+    // 服务在运行但 effective 缺失（升级/存储被清）：配置端口即实际端口。
+    return parsedPort;
+  }
+
   /// 请求一次 helper API，不 emit 任何状态；成功返回 null，失败返回错误文本。
   Future<String?> _requestOnce(String path) async {
     try {
@@ -293,18 +351,56 @@ class HelperHttpClient {
     }
   }
 
-  /// 重启 sing-box（GET /restart）；失败同样只走状态流。
+  /// 重启 sing-box（GET /restart），按 D4 规则选择端口并支持绑定失败回退。
+  ///
+  /// 旧 sing-box 仍占用当前实际端口，不能预检它；因此只在
+  /// 「用户首选 ≠ 上次实际」时探测首选，其余情况沿用实际/配置端口。
+  /// `starting` 只 emit 一次，重试期间不会闪现中间 stopped；失败不抛出。
   Future<void> restart() async {
+    _platform.emitProxyState(ProxyState.starting);
     try {
-      _platform.emitProxyState(ProxyState.starting);
-      final data = await _get('/restart');
-      if (data == successValue) {
-        _platform.emitProxyState(ProxyState.started);
+      final HelperConfig? config = await _loadConfig();
+      if (config == null) {
+        _clearEffective();
+        _platform.emitProxyState(const ProxyStopped(errMessage: 'Helper config not found'));
         return;
       }
-      throw Exception(data);
+      final String configPath = config.singBoxConfig;
+      final ConfigPorts? parsed = await _patcher.read(configPath);
+      final String? failure;
+      if (parsed == null) {
+        // 配置不可读：无法改写端口，用原配置直接重启一次；实际端口无法确认。
+        failure = await _requestOnce('/restart');
+      } else {
+        final CsSettingsStorage storage = CsSettingsStorage();
+        failure = await _runWithPortFallback(
+          helperPath: '/restart',
+          configPath: configPath,
+          parsed: parsed,
+          initialPorts: () => _chooseRestartPorts(
+            preferredMixed: storage.mixedPort,
+            effectiveMixed: storage.effectiveMixedPort,
+            preferredClashApi: storage.getClashApiPort(),
+            effectiveClashApi: storage.effectiveClashApiPort,
+            parsed: parsed,
+            exclude: const <int>{},
+          ),
+          nextPorts: (exclude) => _resolveStartPorts(parsed, exclude: exclude),
+        );
+      }
+      if (failure != null) {
+        _clearEffective();
+        _platform.emitProxyState(ProxyStopped(errMessage: failure));
+        return;
+      }
+      if (parsed == null) {
+        // 无法确认实际端口：清空 effective，消费方回退首选值。
+        _clearEffective();
+      }
+      _platform.emitProxyState(ProxyState.started);
     } catch (e) {
-      // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常
+      // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常。
+      _clearEffective();
       _platform.emitProxyState(ProxyStopped(errMessage: _errorMessage(e)));
     }
   }
