@@ -24,9 +24,11 @@ class SystemProxyService {
   SystemProxyService({this._applier});
   final SystemProxyApplier? _applier;
 
-  /// 启用系统代理（指向 mixed 入站端口）；无论成败均置位标志。
+  /// 启用系统代理（指向 mixed 入站端口，优先用上次实际生效端口）；无论成败均置位标志。
   Future<void> enable() async {
-    final proxy = '127.0.0.1:${CsSettingsStorage().mixedPort}';
+    final port =
+        CsSettingsStorage().effectiveMixedPort ?? CsSettingsStorage().mixedPort;
+    final proxy = '127.0.0.1:$port';
     try {
       await (_applier ?? _WindowsSystemProxyApplier()).enable(proxy);
     } catch (e) {

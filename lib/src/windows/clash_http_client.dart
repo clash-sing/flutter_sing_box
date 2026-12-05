@@ -20,15 +20,20 @@ class ClashHttpClient {
   /// 单例工厂构造器。
   factory ClashHttpClient() => _instance;
 
-  /// Clash API WebSocket 基地址，端口与 [dio] 同源（CsSettingsStorage），端口变更即生效。
-  String get _wsBaseUrl => 'ws://127.0.0.1:${CsSettingsStorage().getClashApiPort()}';
+  /// 实际使用的 Clash API 端口：优先上次实际生效端口，无记录时回退设置端口。
+  int get _effectiveClashApiPort =>
+      CsSettingsStorage().effectiveClashApiPort ??
+      CsSettingsStorage().getClashApiPort();
+
+  /// Clash API WebSocket 基地址，端口与 [dio] 同源（effective 端口），端口变更即生效。
+  String get _wsBaseUrl => 'ws://127.0.0.1:$_effectiveClashApiPort';
 
   Dio? _dio;
   int? _dioPort;
 
   /// Dio 实例；Clash API 端口变更时整体重建。
   Dio get dio {
-    final port = CsSettingsStorage().getClashApiPort();
+    final port = _effectiveClashApiPort;
     if (_dio == null || _dioPort != port) {
       _dio = _buildDio(port); //     端口变了 → 整个 dio 重建,新 baseUrl 含新端口
       _dioPort = port;

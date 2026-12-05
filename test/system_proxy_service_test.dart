@@ -43,4 +43,12 @@ void main() {
     await SystemProxyService(applier: fake).enable();
     expect(fake.lastProxy, '127.0.0.1:7890');
   });
+
+  test('enable 优先使用 effective 端口', () async {
+    CsSettingsStorage().mixedPort = 8890;
+    CsSettingsStorage().effectiveMixedPort = 8899;
+    final fake = _FakeApplier();
+    await SystemProxyService(applier: fake).enable();
+    expect(fake.lastProxy, '127.0.0.1:8899');
+  });
 }
