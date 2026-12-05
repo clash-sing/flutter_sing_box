@@ -15,6 +15,17 @@ import 'package:flutter_sing_box/src/windows/system_proxy_service.dart';
 /// 经内置 helper 驱动系统服务托管 sing-box；代理生命周期状态集中在
 /// [proxyStateStream]（启动失败不抛出，经该流下发）。
 class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
+  /// 本次 init 释放的三个 bundled 资产的 sha256（文件名 → 摘要）。
+  final Map<String, String> _bundledDigests = <String, String>{};
+
+  /// 单测注入 bundled 摘要。
+  @visibleForTesting
+  void setBundledDigestsForTest(Map<String, String> digests) {
+    _bundledDigests
+      ..clear()
+      ..addAll(digests);
+  }
+
   /// 注册本实现为平台默认实例（由 Windows C-API 桩调用）。
   static void registerWith() {
     FlutterSingBoxPlatform.instance = FlutterSingBoxWindows();
@@ -26,29 +37,32 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   Future<void> init() async {
     debugPrint('flutter_sing_box 插件初始化 Windows 平台 startTime = ${DateTime.now()}');
     final io.Directory dir = await CoreStorage().getStorageDirectory();
-    final singBoxResult = await AssetUtil.copyAssetToDirectory(
+    final singBoxResult = await AssetUtil.copyAssetToDirectoryWithDigest(
       WindowsConstants.singBoxAsset,
       dir.path,
     );
-    if (!singBoxResult) {
+    if (!singBoxResult.ok) {
       throw Exception('复制 sing_box.exe 资源失败');
     }
-    final libcronetResult = await AssetUtil.copyAssetToDirectory(
+    _bundledDigests[WindowsConstants.singBoxFileName] = singBoxResult.sha256!;
+    final libcronetResult = await AssetUtil.copyAssetToDirectoryWithDigest(
       WindowsConstants.libcronetAsset,
       dir.path,
     );
-    if (!libcronetResult) {
+    if (!libcronetResult.ok) {
       throw Exception('复制 libcronet.dll 资源失败');
     }
+    _bundledDigests[WindowsConstants.libcronetFileName] = libcronetResult.sha256!;
 
     // 释放独立服务程序 clash_sing_helper.exe，供 HelperCli 调用。
-    final helperResult = await AssetUtil.copyAssetToDirectory(
+    final helperResult = await AssetUtil.copyAssetToDirectoryWithDigest(
       WindowsConstants.helperAsset,
       dir.path,
     );
-    if (!helperResult) {
+    if (!helperResult.ok) {
       throw Exception('复制 clash_sing_helper.exe 资源失败');
     }
+    _bundledDigests[WindowsConstants.helperFileName] = helperResult.sha256!;
     // 释放内置分流规则集（clash_sing_app#27）：best-effort，失败只记日志；
     // 配置侧会按文件是否存在决定是否注入 initial_path
     await RuleSetAssets.ensureExtracted();
