@@ -729,4 +729,112 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(events, [ProxyState.stopped, ProxyState.started]);
   });
+
+  group('status 启动恢复：以 effective 为准', () {
+    test('effective 已存在：不读配置、不覆盖，emit started', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('running');
+      addTearDown(() => fake.server.close(force: true));
+      CsSettingsStorage().effectiveMixedPort = 8899;
+      CsSettingsStorage().effectiveClashApiPort = 9091;
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        patcher: patcher,
+      );
+
+      await client.status();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.readPaths, isEmpty);
+      expect(CsSettingsStorage().effectiveMixedPort, 8899);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9091);
+      expect(events, [ProxyState.stopped, ProxyState.started]);
+    });
+
+    test('effective 缺失：读配置兜底补齐，emit started', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('running');
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        patcher: patcher,
+      );
+
+      await client.status();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.readPaths, ['config.json']);
+      expect(CsSettingsStorage().effectiveMixedPort, 8890);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9090);
+      expect(events, [ProxyState.stopped, ProxyState.started]);
+    });
+
+    test('stopped 分支：不读配置，emit stopped', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('stopped');
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        patcher: patcher,
+      );
+
+      await client.status();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.readPaths, isEmpty);
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+      expect(events, [ProxyState.stopped, ProxyState.stopped]);
+    });
+
+    test('部分 effective 缺失：只补缺失项，不覆盖已有项', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('running');
+      addTearDown(() => fake.server.close(force: true));
+      CsSettingsStorage().effectiveMixedPort = 8899;
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        patcher: patcher,
+      );
+
+      await client.status();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.readPaths, ['config.json']);
+      expect(CsSettingsStorage().effectiveMixedPort, 8899);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9090);
+      expect(events, [ProxyState.stopped, ProxyState.started]);
+    });
+
+    test('配置不可读：缺失项保持 null，emit started', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('running');
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(parsed: null);
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        patcher: patcher,
+      );
+
+      await client.status();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.readPaths, ['config.json']);
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+      expect(events, [ProxyState.stopped, ProxyState.started]);
+    });
+  });
 }
