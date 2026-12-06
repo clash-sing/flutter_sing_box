@@ -50,6 +50,11 @@ class HelperCli {
   /// 构造通过 PowerShell 以管理员权限(runas)启动 [helperExePath] 执行
   /// [subCommand] 的命令行参数。抽成独立方法便于单测参数形状。
   ///
+  /// 用 `-Wait -PassThru` 等提权 helper **真正退出**，并把它的退出码透传为
+  /// powershell 的退出码（`exit $p.ExitCode`）。否则 powershell 在 UAC 同意、
+  /// 提权进程刚启动后就返回：更新已安装服务时，调用方的状态轮询会先看到
+  /// 「旧服务刚停」的 stopped，把操作误判为完成（实测早返回 786ms）。
+  ///
   /// 安全前提：[helperExePath] 来自受控 asset 释放路径、假定不含单引号；
   /// [subCommand] 为封闭枚举（install/uninstall/start/restart/stop/status），
   /// 故直接单引号插值无需转义。
@@ -59,7 +64,7 @@ class HelperCli {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      "Start-Process -FilePath '$helperExePath' -ArgumentList '$subCommand' -Verb RunAs",
+      "\$p = Start-Process -FilePath '$helperExePath' -ArgumentList '$subCommand' -Verb RunAs -Wait -PassThru; exit \$p.ExitCode",
     ];
   }
 
@@ -88,9 +93,10 @@ class HelperCli {
 
   /// 执行 helper 子命令。
   ///
-  /// - [elevated] 为 `true` 时通过 PowerShell `Start-Process -Verb RunAs`
-  ///   触发 UAC 提权（用于 install/uninstall/start），等的是 powershell.exe
-  ///   自身退出码（0=同意 UAC，非 0=拒绝/路径无效）；最终状态需靠轮询确认。
+  /// - [elevated] 为 `true` 时通过 PowerShell `Start-Process -Verb RunAs -Wait`
+  ///   触发 UAC 提权，并等待提权 helper 退出：退出码 0=helper 成功，非 0=用户
+  ///   拒绝 UAC 或 helper 失败；[timeout] 必须覆盖「UAC 等待点击 + helper 完整
+  ///   执行」。最终服务状态仍需靠轮询确认（SCM 启动是异步的）。
   /// - [elevated] 为 `false` 时直接运行 helper.exe（用于 status/stop）。
   /// 任何异常（超时、ProcessException）一律 catch 成 `ok:false` 的结果。
   @visibleForTesting
@@ -148,8 +154,9 @@ class HelperCli {
 
   /// 提权执行 `install` 部署更新，并轮询到清单生效 + 服务 running/stopped。
   ///
-  /// runas 只保证 UAC 已同意且进程已启动；完成判定靠 [isCurrent]（部署清单摘要）
-  /// 与 [queryStatus]，deadline 默认 60s（覆盖停服务、复制/换名、SCM 重试与启动）。
+  /// runas 带 -Wait：返回时提权 install 已退出（退出码透传），旧服务停止态不会
+  /// 被误判为完成；随后的轮询确认 [isCurrent]（部署清单摘要）与 [queryStatus]
+  /// 的 SCM 最终状态，deadline 默认 60s。
   Future<bool> deploy({
     required Future<bool> Function() isCurrent,
     required Future<WindowsServiceStatus> Function() queryStatus,
@@ -160,7 +167,7 @@ class HelperCli {
     final HelperCliResult r = await run(
       'install',
       elevated: true,
-      timeout: const Duration(seconds: 30),
+      timeout: const Duration(seconds: 90),
     );
     if (!r.ok) {
       debugPrint('helper deploy runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
@@ -205,8 +212,8 @@ class HelperCli {
     await file.writeAsString(jsonEncode(config.toJson()));
   }
 
-  /// 安装并启动服务：先写 helper.json → `helper.exe install`（UAC 提权）
-  /// → 轮询直到 running/stopped。
+  /// 安装并启动服务：先写 helper.json → `helper.exe install`（UAC 提权，
+  /// runas 带 -Wait，返回时安装已完成）→ 轮询确认 SCM 最终状态 running/stopped。
   ///
   /// [queryStatus]/[delay]/[now] 仅供测试注入；默认用自身 [status] 与真实时间。
   Future<bool> install(
@@ -219,7 +226,7 @@ class HelperCli {
     final HelperCliResult r = await run(
       'install',
       elevated: true,
-      timeout: const Duration(seconds: 15),
+      timeout: const Duration(seconds: 60),
     );
     if (!r.ok) {
       debugPrint(
@@ -235,7 +242,8 @@ class HelperCli {
     );
   }
 
-  /// 卸载服务：`helper.exe uninstall`（UAC 提权）→ 轮询直到 notInstalled。
+  /// 卸载服务：`helper.exe uninstall`（UAC 提权，runas 带 -Wait，返回时卸载
+  /// 与 ProgramData 清理已完成）→ 轮询直到 notInstalled。
   ///
   /// [queryStatus]/[delay]/[now] 仅供测试注入；默认用自身 [status] 与真实时间。
   Future<bool> uninstall({
@@ -246,7 +254,7 @@ class HelperCli {
     final HelperCliResult r = await run(
       'uninstall',
       elevated: true,
-      timeout: const Duration(seconds: 15),
+      timeout: const Duration(seconds: 60),
     );
     if (!r.ok) {
       debugPrint(
@@ -261,7 +269,8 @@ class HelperCli {
     );
   }
 
-  /// 启动已安装的服务：`helper.exe start`（UAC 提权）→ 轮询直到 running。
+  /// 启动已安装的服务：`helper.exe start`（UAC 提权，runas 带 -Wait）→
+  /// 轮询直到 running。
   ///
   /// [queryStatus]/[delay]/[now] 仅供测试注入；默认用自身 [status] 与真实时间。
   Future<bool> start({
@@ -272,7 +281,7 @@ class HelperCli {
     final HelperCliResult r = await run(
       'start',
       elevated: true,
-      timeout: const Duration(seconds: 15),
+      timeout: const Duration(seconds: 30),
     );
     if (!r.ok) {
       debugPrint(
@@ -299,9 +308,9 @@ class HelperCli {
   /// 消失是唯一可靠信号——新服务的 Program.Start 在进入 running 前必删
   /// `<helper>.old`。第二段（deadline 15s）等「回到 running」。
   ///
-  /// [run] 失败（UAC 拒绝、30s 超时——注意 runas 无 -Wait，该超时只覆盖
-  /// 「UAC 等待用户点击 + 提权进程启动」）直接返回 false；任一段超时同样返回
-  /// false——调用方降级用旧版服务继续业务，不打断用户。
+  /// [run] 失败（UAC 拒绝、超时——runas 带 -Wait，该超时须覆盖「UAC 等待用户
+  /// 点击 + 提权 helper 完整执行（Go 侧停止超时 30s + 启动）」）直接返回 false；
+  /// 任一段超时同样返回 false——调用方降级用旧版服务继续业务，不打断用户。
   ///
   /// [queryStatus]/[oldFileExists]/[delay]/[now] 仅供测试注入；默认用自身
   /// [status]、helper 同目录 `.old` 文件与真实时间。
@@ -314,7 +323,7 @@ class HelperCli {
     final HelperCliResult r = await run(
       'restart',
       elevated: true,
-      timeout: const Duration(seconds: 30),
+      timeout: const Duration(seconds: 90),
     );
     if (!r.ok) {
       debugPrint(

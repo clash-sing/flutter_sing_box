@@ -39,6 +39,15 @@ void main() {
       final args = HelperCli.buildRunasArgs(r'C:\Program Files\app\helper.exe', 'install');
       expect(args.last, contains(r"'C:\Program Files\app\helper.exe'"));
     });
+
+    test('等待提权 helper 退出并透传其退出码（-Wait -PassThru + exit）', () {
+      // 无 -Wait 时 powershell 在 UAC 同意、提权进程刚启动后就退出，
+      // install 的状态轮询会把旧服务刚停的 stopped 误判为操作完成。
+      final args = HelperCli.buildRunasArgs(r'C:\app\helper.exe', 'install');
+      expect(args.last, contains('-Wait'));
+      expect(args.last, contains('-PassThru'));
+      expect(args.last, contains(r'exit $p.ExitCode'));
+    });
   });
 
   group('HelperCli.waitUntilStatus', () {
