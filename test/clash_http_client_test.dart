@@ -96,4 +96,98 @@ void main() {
       await serverSocket.done.timeout(const Duration(seconds: 5));
     });
   });
+  group('Clash API 鉴权', () {
+    test('HTTP 请求带上 secret', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+
+      final authorization = Completer<String?>();
+      server.listen((request) async {
+        authorization.complete(request.headers.value(HttpHeaders.authorizationHeader));
+        request.response.statusCode = HttpStatus.noContent;
+        await request.response.close();
+      });
+
+      await ClashHttpClient().setClashMode('rule');
+
+      expect(
+        await authorization.future.timeout(const Duration(seconds: 5)),
+        'Bearer ${CsSettingsStorage().getClashApiSecret()}',
+      );
+    });
+
+    test('端口不变、secret 变化后，HTTP 请求带新的值', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      final authorizations = <String?>[];
+      server.listen((request) async {
+        authorizations.add(request.headers.value(HttpHeaders.authorizationHeader));
+        request.response.statusCode = HttpStatus.noContent;
+        await request.response.close();
+      });
+
+      CsSettingsStorage().setClashApiPort(server.port);
+      await ClashHttpClient().setClashMode('rule');
+      // 换一个存储：端口相同，secret 重新生成
+      CsSettingsStorage.mockInit();
+      CsSettingsStorage().setClashApiPort(server.port);
+      final secret = CsSettingsStorage().getClashApiSecret();
+      await ClashHttpClient().setClashMode('rule');
+
+      expect(authorizations.last, 'Bearer $secret');
+    });
+
+    test('HTTP 请求日志不输出 secret', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+
+      final authorization = Completer<String?>();
+      server.listen((request) async {
+        authorization.complete(request.headers.value(HttpHeaders.authorizationHeader));
+        request.response.statusCode = HttpStatus.noContent;
+        await request.response.close();
+      });
+
+      final printed = <String>[];
+      await runZoned(
+        () => ClashHttpClient().setClashMode('rule'),
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) => printed.add(line),
+        ),
+      );
+
+      final secret = CsSettingsStorage().getClashApiSecret();
+      expect(secret, isNotEmpty);
+      // 确认请求日志确实经过了截获的 print，否则下面的断言不能说明任何事。
+      expect(printed.join('\n'), contains('/configs'));
+      expect(printed.where((line) => line.contains(secret)), isEmpty);
+      expect(
+        await authorization.future.timeout(const Duration(seconds: 5)),
+        'Bearer $secret',
+      );
+    });
+
+    test('日志 WebSocket 带上 secret', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+
+      final authorization = Completer<String?>();
+      server.listen((request) async {
+        authorization.complete(request.headers.value(HttpHeaders.authorizationHeader));
+        final socket = await WebSocketTransformer.upgrade(request);
+        await socket.close();
+      });
+
+      final subscription = ClashHttpClient().subscribeLogs().listen((_) {}, onError: (_) {});
+      addTearDown(subscription.cancel);
+
+      expect(
+        await authorization.future.timeout(const Duration(seconds: 5)),
+        'Bearer ${CsSettingsStorage().getClashApiSecret()}',
+      );
+    });
+  });
 }

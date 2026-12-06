@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 
@@ -14,7 +15,10 @@ class CsSettingsStorage {
   factory CsSettingsStorage() => _instance;
 
   /// 仅用于单元测试, 用 [MemoryStorage] 代替默认的 [MmkvStorage]
-  static void mockInit() => _storage = MemoryStorage();
+  static void mockInit([KeyValueStorage? storage]) {
+    _storage = storage ?? MemoryStorage();
+    _clashApiSecret = null;
+  }
 
   static KeyValueStorage? _storage;
   /// 底层键值存储；缺省惰性初始化为 MMKV。
@@ -83,6 +87,27 @@ class CsSettingsStorage {
     storage.setInt(_Keys.clashApiPort, port);
   }
 
+  /// 本进程里已读到或生成的 secret。保存失败时，同一进程里写进内核配置的值和
+  /// 访问 Clash API 带的值仍然一致。
+  static String? _clashApiSecret;
+
+  /// Clash API 的访问密钥。第一次读取时随机生成（32 字节，十六进制）并保存，之后保持不变：
+  /// 内核可能在 App 退出后继续运行，重启后的 App 仍要用同一个值访问它。
+  String getClashApiSecret() {
+    final cached = _clashApiSecret;
+    if (cached != null) return cached;
+    final saved = storage.getString(_Keys.clashApiSecret);
+    if (saved != null && saved.isNotEmpty) {
+      return _clashApiSecret = saved;
+    }
+    final random = Random.secure();
+    final secret = List.generate(32, (_) => random.nextInt(256))
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+    storage.setString(_Keys.clashApiSecret, secret);
+    return _clashApiSecret = secret;
+  }
+
   /// 测速 URL，缺省 [FlutterSingBoxConstants.defaultTestUrl]。
   String getTestUrl() {
     return storage.getString(_Keys.testUrl) ?? FlutterSingBoxConstants.defaultTestUrl;
@@ -124,9 +149,11 @@ class CsSettingsStorage {
     storage.setBool(_Keys.systemProxyActive, value);
   }
 
-  /// 清空全部设置。
+  /// 清空全部设置，包括 Clash API 的端口和 secret；下次读取时重新生成 secret。
+  /// 内核在运行时调用的话，要重启内核，新的端口和 secret 才生效。
   void clear() {
     storage.clearAll();
+    _clashApiSecret = null;
   }
 }
 
@@ -139,6 +166,7 @@ class _Keys {
   static const String includeAppList = "per_app_proxy_include_list";
   static const String excludeAppList = "per_app_proxy_exclude_list";
   static const String clashApiPort = "clash_api_port";
+  static const String clashApiSecret = "clash_api_secret";
   static const String testUrl = "test_url";
 
   static const String proxyMode = "proxy_mode";

@@ -33,4 +33,43 @@ void main() {
       expect(CsSettingsStorage().systemProxyActive, isTrue);
     });
   });
+  group('clashApiSecret', () {
+    test('第一次读取时生成，之后读到同一个值', () {
+      final first = CsSettingsStorage().getClashApiSecret();
+      expect(first, matches(RegExp(r'^[0-9a-f]{64}$')));
+      expect(CsSettingsStorage().getClashApiSecret(), first);
+    });
+
+    test('生成的值写入存储，清掉进程内缓存后从同一存储读回同一个值', () {
+      final storage = MemoryStorage();
+      CsSettingsStorage.mockInit(storage);
+      final first = CsSettingsStorage().getClashApiSecret();
+      CsSettingsStorage.mockInit(storage); // 换回同一个存储，同时清掉缓存
+      expect(CsSettingsStorage().getClashApiSecret(), first);
+    });
+
+    test('保存失败时，同一进程里每次读到的仍是同一个值', () {
+      CsSettingsStorage.mockInit(_WriteFailingStorage());
+      final first = CsSettingsStorage().getClashApiSecret();
+      expect(CsSettingsStorage().getClashApiSecret(), first);
+    });
+
+    test('clear() 之后重新生成', () {
+      final first = CsSettingsStorage().getClashApiSecret();
+      CsSettingsStorage().clear();
+      expect(CsSettingsStorage().getClashApiSecret(), isNot(first));
+    });
+
+    test('不同的存储各自生成，取值不同', () {
+      final first = CsSettingsStorage().getClashApiSecret();
+      CsSettingsStorage.mockInit();
+      expect(CsSettingsStorage().getClashApiSecret(), isNot(first));
+    });
+  });
+}
+
+/// 写入字符串总是失败的存储（例如磁盘写满）。
+class _WriteFailingStorage extends MemoryStorage {
+  @override
+  bool setString(String key, String? value) => false;
 }
