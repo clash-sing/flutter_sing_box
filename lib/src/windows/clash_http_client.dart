@@ -25,13 +25,21 @@ class ClashHttpClient {
 
   Dio? _dio;
   int? _dioPort;
+  String? _dioSecret;
 
-  /// Dio 实例；Clash API 端口变更时整体重建。
+  /// 访问 Clash API 的鉴权头，取值与写进内核配置的 secret 同源（CsSettingsStorage）。
+  Map<String, String> get _authHeaders => {
+        io.HttpHeaders.authorizationHeader: 'Bearer ${CsSettingsStorage().getClashApiSecret()}',
+      };
+
+  /// Dio 实例；Clash API 端口或 secret 变更时整体重建。
   Dio get dio {
     final port = CsSettingsStorage().getClashApiPort();
-    if (_dio == null || _dioPort != port) {
-      _dio = _buildDio(port); //     端口变了 → 整个 dio 重建,新 baseUrl 含新端口
+    final secret = CsSettingsStorage().getClashApiSecret();
+    if (_dio == null || _dioPort != port || _dioSecret != secret) {
+      _dio = _buildDio(port); // baseUrl 含端口，默认请求头含 secret
       _dioPort = port;
+      _dioSecret = secret;
     }
     return _dio!;
   }
@@ -41,10 +49,15 @@ class ClashHttpClient {
       baseUrl: 'http://127.0.0.1:$port',
       connectTimeout: Duration(seconds: 5),
       receiveTimeout: Duration(seconds: 5),
-      headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        ..._authHeaders,
+      },
     );
     final Dio dio = Dio(options);
-    dio.interceptors.add(LogInterceptor());
+    // 请求头含 Clash API secret，日志不打印请求头。
+    dio.interceptors.add(LogInterceptor(requestHeader: false));
     return dio;
   }
 
@@ -129,7 +142,7 @@ class ClashHttpClient {
     var cancelled = false;
     controller.onListen = () async {
       try {
-        final s = await io.WebSocket.connect('$_wsBaseUrl/logs');
+        final s = await io.WebSocket.connect('$_wsBaseUrl/logs', headers: _authHeaders);
         // 连接建立期间已被取消：直接关闭新连接，避免泄漏。
         if (cancelled) {
           await s.close();
