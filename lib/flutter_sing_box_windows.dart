@@ -614,7 +614,8 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     }
   }
 
-  /// TODO: async* 的理论竞态，可改为 Stream.multi。但竞态窗口极窄，无需 Stream.multi。
+  /// 注：`async*` 在首帧与订阅广播流之间存在极窄的事件丢失窗口；当前窗口
+  /// 可接受，暂不改为 `Stream.multi`。
   /// 代理状态流；新订阅者立即获得当前状态。
   @override
   Stream<ProxyState> get proxyStateStream async* {
@@ -636,7 +637,8 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     _clashModeController.add(mode);
   }
 
-  /// TODO: async* 的理论竞态,可改为 Stream.multi。但竞态窗口极窄,与 proxyStateStream 一致。
+  /// 注：`async*` 在首帧与订阅广播流之间存在极窄的事件丢失窗口，与
+  /// `proxyStateStream` 一致；暂不改为 `Stream.multi`。
   /// Clash 模式流；新订阅者立即获得最近一次模式。
   @override
   Stream<ClientClashMode> get clashModeStream async* {
