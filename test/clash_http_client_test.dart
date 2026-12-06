@@ -96,4 +96,38 @@ void main() {
       await serverSocket.done.timeout(const Duration(seconds: 5));
     });
   });
+
+  group('ClashHttpClient HTTP 端口', () {
+    test('首选端口不可达时 getClashMode 回退到 effective 端口', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        expect(request.uri.path, '/configs');
+        request.response
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({
+            'port': 0,
+            'socks-port': 0,
+            'redir-port': 0,
+            'tproxy-port': 0,
+            'mixed-port': 8890,
+            'allow-lan': false,
+            'bind-address': '127.0.0.1',
+            'mode': 'rule',
+            'mode-list': ['rule', 'global', 'direct'],
+            'log-level': 'info',
+            'ipv6': false,
+          }));
+        await request.response.close();
+      });
+
+      // 首选端口 1 不可达；effective 指向真实假服务器端口。
+      CsSettingsStorage().setClashApiPort(1);
+      CsSettingsStorage().effectiveClashApiPort = server.port;
+
+      final mode = await ClashHttpClient().getClashMode();
+      expect(mode.currentMode, isNotNull);
+      expect(mode.currentMode, 'rule');
+    });
+  });
 }

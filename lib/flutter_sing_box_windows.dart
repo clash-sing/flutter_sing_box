@@ -3,6 +3,7 @@ import 'dart:io' as io;
 import 'package:flutter_sing_box/src/constants/windows_constants.dart';
 import 'package:flutter_sing_box/src/windows/helper_http_client.dart';
 import 'package:flutter_sing_box/src/windows/clash_http_client.dart';
+import 'package:flutter_sing_box/src/windows/deployment_manifest.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
@@ -15,6 +16,35 @@ import 'package:flutter_sing_box/src/windows/system_proxy_service.dart';
 /// 经内置 helper 驱动系统服务托管 sing-box；代理生命周期状态集中在
 /// [proxyStateStream]（启动失败不抛出，经该流下发）。
 class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
+  /// 本次 init 释放的三个 bundled 资产的 sha256（文件名 → 摘要）。
+  final Map<String, String> _bundledDigests = <String, String>{};
+
+  /// 单测注入 bundled 摘要。
+  @visibleForTesting
+  void setBundledDigestsForTest(Map<String, String> digests) {
+    _bundledDigests
+      ..clear()
+      ..addAll(digests);
+  }
+
+  /// 单测覆盖用户存储根（避免 path_provider）。
+  @visibleForTesting
+  io.Directory? storageDirectoryOverride;
+
+  /// 单测覆盖 ProgramData 部署目录。
+  @visibleForTesting
+  String? programDataBinDirOverride;
+
+  /// 单测覆盖 helper version 探测。
+  @visibleForTesting
+  Future<int?> Function()? helperVersionProbe;
+
+  /// 单测覆盖服务状态探测。
+  @visibleForTesting
+  Future<WindowsServiceStatus> Function()? serviceStatusProbe;
+
+  bool? _programDataSupportedCache;
+
   /// 注册本实现为平台默认实例（由 Windows C-API 桩调用）。
   static void registerWith() {
     FlutterSingBoxPlatform.instance = FlutterSingBoxWindows();
@@ -26,29 +56,32 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   Future<void> init() async {
     debugPrint('flutter_sing_box 插件初始化 Windows 平台 startTime = ${DateTime.now()}');
     final io.Directory dir = await CoreStorage().getStorageDirectory();
-    final singBoxResult = await AssetUtil.copyAssetToDirectory(
+    final singBoxResult = await AssetUtil.copyAssetToDirectoryWithDigest(
       WindowsConstants.singBoxAsset,
       dir.path,
     );
-    if (!singBoxResult) {
+    if (!singBoxResult.ok) {
       throw Exception('复制 sing_box.exe 资源失败');
     }
-    final libcronetResult = await AssetUtil.copyAssetToDirectory(
+    _bundledDigests[WindowsConstants.singBoxFileName] = singBoxResult.sha256!;
+    final libcronetResult = await AssetUtil.copyAssetToDirectoryWithDigest(
       WindowsConstants.libcronetAsset,
       dir.path,
     );
-    if (!libcronetResult) {
+    if (!libcronetResult.ok) {
       throw Exception('复制 libcronet.dll 资源失败');
     }
+    _bundledDigests[WindowsConstants.libcronetFileName] = libcronetResult.sha256!;
 
     // 释放独立服务程序 clash_sing_helper.exe，供 HelperCli 调用。
-    final helperResult = await AssetUtil.copyAssetToDirectory(
+    final helperResult = await AssetUtil.copyAssetToDirectoryWithDigest(
       WindowsConstants.helperAsset,
       dir.path,
     );
-    if (!helperResult) {
+    if (!helperResult.ok) {
       throw Exception('复制 clash_sing_helper.exe 资源失败');
     }
+    _bundledDigests[WindowsConstants.helperFileName] = helperResult.sha256!;
     // 释放内置分流规则集（clash_sing_app#27）：best-effort，失败只记日志；
     // 配置侧会按文件是否存在决定是否注入 initial_path
     await RuleSetAssets.ensureExtracted();
@@ -137,20 +170,90 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     return await queryStatus() == WindowsServiceStatus.running;
   }
 
-  /// 检测 Windows 端是否存在待生效的 helper 更新（`.old` 存在且服务 running）。
+  Future<io.Directory> _storageDir() async =>
+      storageDirectoryOverride ?? await CoreStorage().getStorageDirectory();
+
+  String get _programDataBinDir =>
+      programDataBinDirOverride ?? WindowsConstants.programDataBinDir;
+
+  String get _deploymentManifestPath =>
+      p.join(_programDataBinDir, WindowsConstants.deploymentManifestFileName);
+
+  Future<bool> _supportsProgramDataDeployment(io.Directory dir) async {
+    if (_programDataSupportedCache != null) return _programDataSupportedCache!;
+    final Future<int?> Function()? probe = helperVersionProbe;
+    final int? version = probe != null ? await probe() : await _buildCli(dir).version();
+    final bool supported = version != null &&
+        version >= WindowsConstants.minHelperVersionForProgramData;
+    _programDataSupportedCache = supported;
+    return supported;
+  }
+
+  Future<bool> _programDataHasOldFiles() async {
+    try {
+      final io.Directory dir = io.Directory(_programDataBinDir);
+      if (!await dir.exists()) return false;
+      await for (final io.FileSystemEntity entity in dir.list(followLinks: false)) {
+        if (p.basename(entity.path).endsWith(WindowsConstants.helperOldSuffix)) {
+          return true;
+        }
+      }
+    } catch (_) {
+      // 目录不可读按无 .old 处理；清单读取失败会走待更新分支
+    }
+    return false;
+  }
+
+  /// 待部署判定（纯函数，便于单测）。
+  @visibleForTesting
+  static bool evaluateDeploymentUpdate({
+    required DeploymentManifest? manifest,
+    required Map<String, String> bundledDigests,
+    required bool oldFileExists,
+    required WindowsServiceStatus status,
+  }) {
+    if (manifest != null &&
+        !oldFileExists &&
+        manifest.matches(bundledDigests)) {
+      return false;
+    }
+    return status != WindowsServiceStatus.notInstalled;
+  }
+
+  /// 检测 Windows 端是否存在待生效的 helper 更新。
   ///
-  /// 命中意味着运行中的服务仍挂在旧版二进制上，需重启服务（[restartService]）
-  /// 才能应用新版；`.old` 在服务重启后由 Go 侧清理，信号自洽。异常一律返回
-  /// `false`（按无更新处理，不打扰用户）。
+  /// ProgramData 部署模式（helper >= minHelperVersionForProgramData）以
+  /// deployment.json 摘要 + `.old` + 服务状态判定；旧 helper 退回暂存目录
+  /// `.old` + running 的既有逻辑。异常一律返回 false（按无更新处理）。
   @override
   Future<bool> hasPendingHelperUpdate() async {
     try {
-      final io.Directory dir = await CoreStorage().getStorageDirectory();
-      final io.File oldFile = _oldFileIn(dir, WindowsConstants.helperFileName);
-      // await 使 evaluatePendingUpdate 内的异常落入本地 catch（否则随 Future 逃逸）
-      return await evaluatePendingUpdate(
-        oldFileExists: () => oldFile.exists(),
-        queryStatus: () => queryServiceStatus(),
+      final io.Directory dir = await _storageDir();
+      final bool supported = await _supportsProgramDataDeployment(dir);
+      if (!supported) {
+        final io.File oldFile = _oldFileIn(dir, WindowsConstants.helperFileName);
+        // await 使 evaluatePendingUpdate 内的异常落入本地 catch（否则随 Future 逃逸）
+        return await evaluatePendingUpdate(
+          oldFileExists: () => oldFile.exists(),
+          queryStatus: () => queryServiceStatus(),
+        );
+      }
+      final DeploymentManifest? manifest =
+          await DeploymentManifest.read(_deploymentManifestPath);
+      final bool oldExists = await _programDataHasOldFiles();
+      // 快路径：清单一致且无 .old，不启动 status CLI 子进程
+      if (manifest != null &&
+          !oldExists &&
+          manifest.matches(_bundledDigests)) {
+        return false;
+      }
+      final WindowsServiceStatus status =
+          await (serviceStatusProbe?.call() ?? queryServiceStatus());
+      return evaluateDeploymentUpdate(
+        manifest: manifest,
+        bundledDigests: _bundledDigests,
+        oldFileExists: oldExists,
+        status: status,
       );
     } catch (e) {
       debugPrint('检测待生效 helper 更新失败: $e');
@@ -186,19 +289,47 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     }
   }
 
-  /// 重启 Windows 系统服务（UAC 提权 + 两段式状态迁移轮询确认完成），
-  /// 供 helper 更新落盘后使新版服务无感生效。
+  Future<bool> _isDeploymentCurrent() async {
+    final DeploymentManifest? manifest =
+        await DeploymentManifest.read(_deploymentManifestPath);
+    return manifest != null && manifest.matches(_bundledDigests);
+  }
+
+  /// 是否需要先部署再重启（支持 ProgramData 且部署未当前）。
+  @visibleForTesting
+  static bool shouldDeployBeforeRestart({
+    required bool supportsProgramData,
+    required bool deploymentCurrent,
+  }) =>
+      supportsProgramData && !deploymentCurrent;
+
+  /// 重启 Windows 系统服务（UAC 提权 + 两段式状态迁移轮询确认完成）。
   ///
-  /// helper.exe 缺失或任何异常返回 `false`；调用方应降级用旧版继续业务。
+  /// 支持 ProgramData 部署时，若部署清单未与 bundled 摘要一致，则改走提权
+  /// `install`（部署 + 重新注册 + 启动）；否则沿用两段式 `restart`。
+  /// 供 helper 更新落盘后使新版服务无感生效。
   @override
   Future<bool> restartService() async {
     try {
-      final io.Directory dir = await CoreStorage().getStorageDirectory();
+      final io.Directory dir = await _storageDir();
       final io.File helperExe = io.File(p.join(dir.path, WindowsConstants.helperFileName));
       if (!await helperExe.exists()) {
         return false;
       }
       final cli = _buildCli(dir);
+      final bool supported = await _supportsProgramDataDeployment(dir);
+      if (supported) {
+        final bool current = await _isDeploymentCurrent();
+        if (shouldDeployBeforeRestart(
+          supportsProgramData: supported,
+          deploymentCurrent: current,
+        )) {
+          return await cli.deploy(
+            isCurrent: _isDeploymentCurrent,
+            queryStatus: queryServiceStatus,
+          );
+        }
+      }
       return await cli.restart();
     } catch (e) {
       debugPrint('flutter_sing_box 插件重启服务失败, $e');
@@ -483,7 +614,8 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     }
   }
 
-  /// TODO: async* 的理论竞态，可改为 Stream.multi。但竞态窗口极窄，无需 Stream.multi。
+  /// 注：`async*` 在首帧与订阅广播流之间存在极窄的事件丢失窗口；当前窗口
+  /// 可接受，暂不改为 `Stream.multi`。
   /// 代理状态流；新订阅者立即获得当前状态。
   @override
   Stream<ProxyState> get proxyStateStream async* {
@@ -505,7 +637,8 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     _clashModeController.add(mode);
   }
 
-  /// TODO: async* 的理论竞态,可改为 Stream.multi。但竞态窗口极窄,与 proxyStateStream 一致。
+  /// 注：`async*` 在首帧与订阅广播流之间存在极窄的事件丢失窗口，与
+  /// `proxyStateStream` 一致；暂不改为 `Stream.multi`。
   /// Clash 模式流；新订阅者立即获得最近一次模式。
   @override
   Stream<ClientClashMode> get clashModeStream async* {

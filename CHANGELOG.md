@@ -1,3 +1,36 @@
+## 4.1.0
+
+### Features
+
+**Windows：端口被占用时自动回退**
+
+* 启动 / 重启前由 `PortResolver` 解析可用端口：用户首选 → 上次实际生效 → 固定候选（mixed：7890 / 7897 / 8890 / 8891 / 8892 / 8899 / 10800；Clash API：9090 / 9091 / 9092 / 9097 / 9099）→ 操作系统随机分配。成对解析保证 mixed 与 Clash API 不相等，并跳过 1024 以下的端口；探测使用 loopback 绑定，与 sing-box 对「占用 / 系统排除段」的判断一致
+* `ConfigPortPatcher` 把选中的端口写回 `using_config.json`：改写所有 `type == "mixed"` inbound 的 `listen_port`，以及 `experimental.clash_api.external_controller` 的端口部分（保留 host，兼容 `[::1]:9090` 写法）。配置不可读 / 不可写时跳过改写，只按原配置启动一次
+* 启动 / 重启返回端口绑定错误（WSAEADDRINUSE / WSAEACCES / `address already in use` / `permission denied`）时换端口重试，最多 3 次；TOCTOU 抢占与 Windows 系统排除段都能自动恢复，最终失败的错误文本保留已尝试端口列表
+* 实际生效端口写入 `CsSettingsStorage.effectiveMixedPort` / `effectiveClashApiPort`，系统代理注册表、Clash HTTP / WebSocket 客户端、启动期状态恢复都优先读取 effective；断开连接时保留上次 effective，每次 start / restart 重新解析
+* 重启（配置重载）时旧 sing-box 仍占用当前实际端口，不能预检它：仅在「用户首选 ≠ 上次实际」时探测首选，其余情况沿用实际 / 配置端口
+
+**Windows：ProgramData 部署与 helper 更新门**
+
+* 新增 `DeploymentManifest` 模型读取 `%ProgramData%\ClashSing\bin\deployment.json`（schema / helperVersion / 各文件 sha256 + size），与 bundled 三个二进制的摘要比对判断部署是否最新
+* 新增 `AssetUtil.copyAssetToDirectoryWithDigest()`，释放资产时返回 bundled 字节的 sha256；原 `copyAssetToDirectory()` 保留为薄封装。`init()` 缓存三个资产的摘要供更新判定
+* `hasPendingHelperUpdate()` 升级为双轨判定：helper >= 0.3.0（`WindowsConstants.minHelperVersionForProgramData`）时以部署清单摘要 + `.old` + 服务状态判定；旧 helper 继续使用暂存目录 `.old` + running 的既有逻辑
+* `restartService()` 在支持 ProgramData 部署且清单与 bundled 摘要不一致时改走提权 `install`（部署 + 重新注册 + 启动），并轮询到清单生效且服务 running / stopped；否则沿用两段式 `restart`
+
+**Windows：提权 helper 退出码透传**
+
+* PowerShell 提权命令改用 `Start-Process -Verb RunAs -Wait -PassThru`，并通过 `exit $p.ExitCode` 把提权 helper 的真实退出码透传给调用方：安装 / 更新服务时不再在 UAC 同意后立即返回，避免状态轮询把「旧服务刚停」误判为完成
+* 提权进程未能启动（用户拒绝 UAC、可执行文件不存在）时确保非 0 退出：`$ErrorActionPreference = 'Stop'` 防止 Windows PowerShell 5.1 把 `Start-Process` 的 ShellExecute 失败当成非终止错误继续执行 `exit $null`（退出码 0），从而把「用户拒绝提权」误报为成功
+* 提权子命令超时相应放宽（install / uninstall 15s → 60s，start 15s → 30s，restart 30s → 90s），覆盖「UAC 等待用户点击 + 提权 helper 完整执行」
+
+### Fixes
+
+* 加固 Windows 端口回退失败路径：Clash API 端口后缀不是整数时不再改写 `external_controller`（避免 `[::1]` 这类 IPv6 写法被拼坏）；错误文本解析不出失败端口时把本次已 patch 的端口计入排除集（避免重复选回同一端口、最终提示退化为「已尝试 无」）；effective 端口写入失败不再让 `start()` / `restart()` 抛出，保持「失败只走状态流」的契约
+
+### Dependencies
+
+* 打包的 `clash_sing_helper.exe`（amd64 / arm64）升级到 **v0.3.0**（version `1000300`）：新增 `version` / `cleanup` 子命令、ProgramData 部署（资产落盘 + `deployment.json` 清单 + 目录 ACL 校验）、服务从自身目录派生并校验 `sing-box.exe` 路径、控制接口只监听回环地址、启动内核前先 `check` 配置并经标准输入交给内核
+
 ## 4.0.0
 
 ### ⚠️ Breaking change

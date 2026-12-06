@@ -115,6 +115,27 @@ class CsSettingsStorage {
     storage.setInt(_Keys.mixedPort, port);
   }
 
+  /// 上次 mixed 入站实际生效端口；无记录时为 null。
+  int? get effectiveMixedPort => _getOptionalPort(_Keys.effectiveMixedPort);
+
+  set effectiveMixedPort(int? port) {
+    storage.setInt(_Keys.effectiveMixedPort, port);
+  }
+
+  /// 上次 Clash API 实际生效端口；无记录时为 null。
+  int? get effectiveClashApiPort => _getOptionalPort(_Keys.effectiveClashApiPort);
+
+  set effectiveClashApiPort(int? port) {
+    storage.setInt(_Keys.effectiveClashApiPort, port);
+  }
+
+  /// 读取可选端口：底层 [KeyValueStorage.getInt] 恒返回 int，
+  /// 以 [_Keys.portUnset] 作为「未记录」哨兵（端口不可能为负）。
+  int? _getOptionalPort(String key) {
+    final port = storage.getInt(key, defaultValue: _Keys.portUnset);
+    return port < 0 ? null : port;
+  }
+
   /// 系统代理是否处于已设状态（崩溃自愈用标志）。
   bool get systemProxyActive {
     return storage.getBool(_Keys.systemProxyActive, defaultValue: false);
@@ -143,5 +164,10 @@ class _Keys {
 
   static const String proxyMode = "proxy_mode";
   static const String mixedPort = "mixed_port";
+  static const String effectiveMixedPort = "effective_mixed_port";
+  static const String effectiveClashApiPort = "effective_clash_api_port";
   static const String systemProxyActive = "system_proxy_active";
+
+  /// 可选端口未记录时的哨兵值。
+  static const int portUnset = -1;
 }

@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_sing_box/flutter_sing_box.dart';
+import 'package:flutter_sing_box/src/constants/windows_constants.dart';
+import 'package:flutter_sing_box/src/windows/deployment_manifest.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 import 'test_utils.dart';
 
@@ -247,5 +250,125 @@ void main() {
       );
       expect(httpCalls, 1);
     });
+  });
+
+  group('FlutterSingBoxWindows.evaluateDeploymentUpdate', () {
+    final manifest = DeploymentManifest.fromJson({
+      'schema': 1,
+      'helperVersion': '0.3.0',
+      'files': {
+        'clash_sing_helper.exe': {'sha256': 'a', 'size': 1},
+        'sing-box.exe': {'sha256': 'b', 'size': 2},
+        'libcronet.dll': {'sha256': 'c', 'size': 3},
+      },
+    });
+    const digests = {
+      'clash_sing_helper.exe': 'a',
+      'sing-box.exe': 'b',
+      'libcronet.dll': 'c',
+    };
+
+    test('一致且无 .old → false', () {
+      expect(
+        FlutterSingBoxWindows.evaluateDeploymentUpdate(
+          manifest: manifest,
+          bundledDigests: digests,
+          oldFileExists: false,
+          status: WindowsServiceStatus.running,
+        ),
+        isFalse,
+      );
+    });
+
+    test('.old 存在 → 已安装即 true', () {
+      expect(
+        FlutterSingBoxWindows.evaluateDeploymentUpdate(
+          manifest: manifest,
+          bundledDigests: digests,
+          oldFileExists: true,
+          status: WindowsServiceStatus.running,
+        ),
+        isTrue,
+      );
+    });
+
+    test('清单缺失且服务未安装 → false', () {
+      expect(
+        FlutterSingBoxWindows.evaluateDeploymentUpdate(
+          manifest: null,
+          bundledDigests: digests,
+          oldFileExists: false,
+          status: WindowsServiceStatus.notInstalled,
+        ),
+        isFalse,
+      );
+    });
+
+    test('清单缺失且服务已安装 → true', () {
+      expect(
+        FlutterSingBoxWindows.evaluateDeploymentUpdate(
+          manifest: null,
+          bundledDigests: digests,
+          oldFileExists: false,
+          status: WindowsServiceStatus.stopped,
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  test('hasPendingHelperUpdate 在清单一致且无 .old 时短路，不查服务状态', () async {
+    final dir = await Directory.systemTemp.createTemp('fsb_pending_');
+    addTearDown(() => dir.delete(recursive: true));
+    await File(p.join(dir.path, WindowsConstants.deploymentManifestFileName))
+        .writeAsString(jsonEncode({
+      'schema': 1,
+      'helperVersion': '0.3.0',
+      'files': {
+        'clash_sing_helper.exe': {'sha256': 'a', 'size': 1},
+        'sing-box.exe': {'sha256': 'b', 'size': 2},
+        'libcronet.dll': {'sha256': 'c', 'size': 3},
+      },
+    }));
+    final platform = FlutterSingBoxWindows()
+      ..storageDirectoryOverride = dir
+      ..programDataBinDirOverride = dir.path
+      ..helperVersionProbe = (() async => 1000300)
+      ..setBundledDigestsForTest(const {
+        'clash_sing_helper.exe': 'a',
+        'sing-box.exe': 'b',
+        'libcronet.dll': 'c',
+      });
+    var statusCalls = 0;
+    platform.serviceStatusProbe = () async {
+      statusCalls += 1;
+      return WindowsServiceStatus.running;
+    };
+    expect(await platform.hasPendingHelperUpdate(), isFalse);
+    expect(statusCalls, 0);
+  });
+
+  test('shouldDeployBeforeRestart 仅在支持 ProgramData 且部署非当前时为 true', () {
+    expect(
+      FlutterSingBoxWindows.shouldDeployBeforeRestart(
+        supportsProgramData: true,
+        deploymentCurrent: false,
+      ),
+      isTrue,
+    );
+    expect(
+      FlutterSingBoxWindows.shouldDeployBeforeRestart(
+        supportsProgramData: true,
+        deploymentCurrent: true,
+      ),
+      isFalse,
+    );
+    expect(
+      FlutterSingBoxWindows.shouldDeployBeforeRestart(
+        supportsProgramData: false,
+        deploymentCurrent: false,
+      ),
+      isFalse,
+    );
   });
 }
