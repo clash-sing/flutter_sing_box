@@ -55,6 +55,13 @@ class HelperCli {
   /// 提权进程刚启动后就返回：更新已安装服务时，调用方的状态轮询会先看到
   /// 「旧服务刚停」的 stopped，把操作误判为完成（实测早返回 786ms）。
   ///
+  /// 提权进程**未能启动**时（用户在 UAC 上点否 = ERROR_CANCELLED、可执行文件不存在）
+  /// 也必须以非 0 退出：Windows PowerShell 5.1 对 Start-Process 的 ShellExecute 失败
+  /// 只写非终止性错误，脚本会继续执行到 `exit $p.ExitCode`，而此时 `$p` 为 `$null`，
+  /// `exit $null` 即退出码 0——不设防时「用户拒绝了提权」会被调用方当成成功（实测
+  /// UAC 点否后 restartService 误报 true）。故先置 `$ErrorActionPreference = 'Stop'`
+  /// 让这类错误终止脚本并以非 0 退出；`-ErrorAction Stop` 实测对该错误无效。
+  ///
   /// 安全前提：[helperExePath] 来自受控 asset 释放路径、假定不含单引号；
   /// [subCommand] 为封闭枚举（install/uninstall/start/restart/stop/status），
   /// 故直接单引号插值无需转义。
@@ -64,7 +71,7 @@ class HelperCli {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      "\$p = Start-Process -FilePath '$helperExePath' -ArgumentList '$subCommand' -Verb RunAs -Wait -PassThru; exit \$p.ExitCode",
+      "\$ErrorActionPreference = 'Stop'; \$p = Start-Process -FilePath '$helperExePath' -ArgumentList '$subCommand' -Verb RunAs -Wait -PassThru; exit \$p.ExitCode",
     ];
   }
 

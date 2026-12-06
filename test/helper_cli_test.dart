@@ -50,6 +50,27 @@ void main() {
     });
   });
 
+  group('HelperCli.run 提权启动失败（真实 powershell.exe，仅 Windows）', () {
+    // 回归：Windows PowerShell 5.1 对 Start-Process 的 ShellExecute 失败（用户在 UAC 上
+    // 点否、可执行文件不存在等）只写非终止性错误，脚本会继续执行到 exit $p.ExitCode；
+    // 此时 $p 为 $null，exit $null 即退出码 0，调用方会把「提权根本没启动」当成成功。
+    // 这里让 helper 路径不存在，走真实的 powershell.exe（ShellExecute 在提权之前就失败，
+    // 不会弹 UAC），验证真实退出码——这是注入假 runner 的单测覆盖不到的。
+    test('提权进程未能启动：退出码非 0 且 ok=false', () async {
+      final cli = HelperCli(
+        helperExePath: p.join(
+          io.Directory.systemTemp.path,
+          'cs_verify_no_such_dir',
+          'clash_sing_helper.exe',
+        ),
+      );
+      final r = await cli.run('install', elevated: true, timeout: const Duration(seconds: 30));
+      expect(r.timedOut, isFalse, reason: '启动失败应立即返回而非超时');
+      expect(r.exitCode, isNot(0), reason: '提权未启动时 powershell 必须以非 0 退出');
+      expect(r.ok, isFalse);
+    }, skip: !io.Platform.isWindows ? '真实 powershell.exe 仅 Windows 可执行' : false);
+  });
+
   group('HelperCli.waitUntilStatus', () {
     late HelperCli cli;
     setUp(() {
