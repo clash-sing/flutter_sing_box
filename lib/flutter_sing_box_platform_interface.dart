@@ -104,16 +104,23 @@ abstract class FlutterSingBoxPlatform extends PlatformInterface {
     throw UnimplementedError('stopService() has not been implemented.');
   }
 
-  /// 检测是否存在待生效的 helper 更新（`.old` 存在且服务 running）。
+  /// 检测是否存在待生效的 helper 更新。
   ///
-  /// 仅 Windows 平台实现；其他平台未覆写本方法，调用抛 [UnimplementedError]。
+  /// helper >= 0.3.0 时按 ProgramData 部署清单（`deployment.json`）的 sha256
+  /// 与打包资产摘要对比，并检查遗留的 `.old` 与服务安装状态（服务已安装但
+  /// stopped 时也可能返回 true）；旧版 helper 退回「`.old` 存在且服务 running」
+  /// 的兼容判定。仅 Windows 平台实现；其他平台未覆写本方法，调用抛
+  /// [UnimplementedError]。
   Future<bool> hasPendingHelperUpdate() async {
     throw UnimplementedError('hasPendingHelperUpdate() has not been implemented.');
   }
 
   /// 重启 Windows 系统服务（UAC 提权 + 轮询确认），使已落盘的新版 helper 生效。
   ///
-  /// 仅 Windows 平台实现；其他平台未覆写本方法，调用抛 [UnimplementedError]。
+  /// helper >= 0.3.0 且 ProgramData 部署清单与打包资产摘要不一致时，改走
+  /// 提权 `install`（部署 + 重新注册 + 启动）并等待清单生效；否则执行普通
+  /// 重启。仅 Windows 平台实现；其他平台未覆写本方法，调用抛
+  /// [UnimplementedError]。
   Future<bool> restartService() async {
     throw UnimplementedError('restartService() has not been implemented.');
   }

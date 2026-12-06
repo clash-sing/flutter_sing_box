@@ -13,7 +13,7 @@ A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), 
 
 ## Features
 
-- **VPN / Service Management**: Start and stop VPN services on Android (VpnService); on Windows, sing-box is hosted as a system service, with `installService()` / `uninstallService()` / `queryServiceStatus()` for service lifecycle management.
+- **VPN / Service Management**: Start and stop VPN services on Android (VpnService); on Windows, sing-box is hosted as a system service, with `installService()` / `uninstallService()` / `startService()` / `stopService()` / `queryServiceStatus()` for service lifecycle management.
 - **Dual Proxy Modes (Windows)**: Tun mode (system-wide transparent proxying via a virtual network adapter) and System Proxy mode (registry-based, covering apps that respect the system proxy).
 - **Advanced Configuration Support**:
     - **Native sing-box**: Direct support for native JSON configurations. Legacy DNS server formats (removed from the core in 1.14.0) are upgraded automatically on import.
@@ -22,7 +22,7 @@ A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), 
     - **Bundled Rule Sets**: Official `geoip-cn.srs` / `geosite-cn.srs` are bundled and extracted on `init()`; generated configurations reference the local copies via `initial_path`, so the first connection no longer downloads rule sets synchronously (remote copies still update in the background).
 - **Subscription Fetching & Parsing**: Download remote subscriptions (or read local subscription files) and parse them into sing-box configurations — native JSON, Clash YAML and Base64 link lists. Parsing is side-effect free: nothing is persisted, and profile storage belongs to the host app (`ProfileService.fetchAndParse`).
 - **Clash API Support**: Full support for the Clash-compatible API — manage proxies and groups, select outbounds, test latency, and stream real-time logs over WebSocket (with automatic reconnection).
-- **Real-time Monitoring**: Monitor connection status, traffic (uplink/downlink), and logs in real-time via streams; the proxy lifecycle is exposed as a `ProxyState` sealed class, whose `ProxyStopped.errMessage` carries the reason of an abnormal stop (start failure, core crash, etc.).
+- **Real-time Monitoring**: Monitor logs, proxy state, groups and Clash mode via streams on Android and Windows, and connection status / traffic (uplink/downlink) on Android; `connectedStatusStream` is currently Android-only. The proxy lifecycle is exposed as a `ProxyState` sealed class, whose `ProxyStopped.errMessage` carries the reason of an abnormal stop (start failure, core crash, etc.).
 - **Multi-Protocol Support**: Inherits support for various protocols from sing-box, including Hysteria, TUIC, WireGuard, Shadowsocks, and more.
 
 ## Platform Support
@@ -83,6 +83,8 @@ FlutterSingBox().connectedStatusStream.listen((status) {
 });
 ```
 
+> `connectedStatusStream` is currently implemented on Android only; on Windows it throws `UnimplementedError`.
+
 #### Listen to Proxy State
 
 The proxy lifecycle is exposed as a `ProxyState` **sealed class** — `ProxyStopped` / `ProxyStarting` / `ProxyStarted` / `ProxyStopping` — best consumed with exhaustive pattern matching:
@@ -111,11 +113,11 @@ FlutterSingBox().proxyStateStream.listen((state) {
 On Windows, sing-box runs as a system service (`clash_sing_service`) instead of a VPN service:
 
 - Call `installService()` once to install the service (this triggers a UAC elevation prompt). Use `queryServiceStatus()` to check its state and `uninstallService()` to remove it.
-- `startVpn()` / `stopVpn()` map to starting and stopping the service.
+- `startVpn()` / `stopVpn()` control the sing-box process through the helper HTTP API (`/start` / `/stop`); the Windows service itself is started and stopped with `startService()` / `stopService()`.
 - Since 2.0.0, `startVpn()` / `serviceReload()` failures no longer throw; the reason is emitted as `ProxyStopped(errMessage: ...)` on `proxyStateStream`.
-- Two proxy modes are available via `ProxyMode`: `tun` (default, system-wide transparent proxying) and `systemProxy` (registry-based system proxy, default mixed port `8890`).
+- Two proxy modes are available via `ProxyMode`: `tun` (default, system-wide transparent proxying) and `systemProxy` (registry-based system proxy). The preferred mixed port is `8890`; if it is occupied (or falls in a Windows excluded port range), the plugin falls back to the last effective port, a fixed candidate list, and finally an OS-assigned free port, rewriting `using_config.json`. The system proxy and Clash API clients follow the actual effective port.
 - **Dual-architecture binaries (amd64 / arm64)**: the plugin bundles `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe` for both architectures; at startup `init()` detects the machine's **native** architecture (via `GetNativeSystemInfo`) and extracts only the matching set. Your app keeps building as amd64 with zero changes — on arm64 devices (e.g. Snapdragon laptops) the app UI runs under Windows' built-in x64 emulation while the core and the system service run natively as arm64. Note that bundling both architectures increases the packaged size accordingly.
-- **Helper self-update**: when an app update replaces the bundled helper while the service is running, the running service locks the binary so the new file lands as `clash_sing_helper.exe.old`. `hasPendingHelperUpdate()` detects that pending update (it also requires the service to be running) and `restartService()` (UAC-elevated) activates it without a manual service restart. `restartService()` returns `false` on any failure (UAC declined, timeout, restart error) instead of throwing, so callers can keep using the old service.
+- **Helper self-update**: with helper >= 0.3.0, installing or updating the service deploys `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe` to `%ProgramData%\ClashSing\bin` and records their sha256 in `deployment.json`. `hasPendingHelperUpdate()` compares that manifest with the bundled asset digests (plus leftover `.old` files and the service's installed state; older helpers fall back to the legacy `.old` + running check). `restartService()` (UAC-elevated) routes to an `install` when the deployment is stale — deploying, re-registering and starting the service, then waiting for the new manifest to take effect — and otherwise performs a normal restart. It returns `false` on any failure (UAC declined, timeout, restart error) instead of throwing, so callers can keep using the old service.
 
 ### Android 32-bit (armeabi-v7a) Builds
 
