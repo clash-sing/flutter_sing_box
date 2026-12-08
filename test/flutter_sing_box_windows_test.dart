@@ -77,6 +77,113 @@ void main() {
     });
   });
 
+  group('FlutterSingBoxWindows.connectedStatusStream', () {
+    setUp(CsSettingsStorage.mockInit);
+
+    test('emitClientStatus 后 stream 推送状态（无缓存，事件流）', () async {
+      final platform = FlutterSingBoxWindows();
+
+      final firstStatus = platform.connectedStatusStream.first;
+      platform.emitClientStatus(
+        ClientStatus(
+          memory: 0,
+          goroutines: 0,
+          connectionsIn: 0,
+          connectionsOut: 0,
+          trafficAvailable: true,
+          uplink: 128,
+          downlink: 512,
+          uplinkTotal: 128,
+          downlinkTotal: 512,
+        ),
+      );
+      final status = await firstStatus.timeout(const Duration(seconds: 5));
+      expect(status.trafficAvailable, isTrue);
+      expect(status.uplink, 128);
+      expect(status.downlink, 512);
+      platform.dispose();
+    });
+
+    test('started 后订阅 Clash API /traffic，stopped 后断开订阅', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+
+      final connected = Completer<WebSocket>();
+      server.listen((request) async {
+        if (request.uri.path == '/traffic') {
+          connected.complete(await WebSocketTransformer.upgrade(request));
+        } else {
+          request.response.statusCode = 404;
+          await request.response.close();
+        }
+      });
+
+      final platform = FlutterSingBoxWindows();
+      final received = <ClientStatus>[];
+      final sub = platform.connectedStatusStream.listen(received.add);
+
+      platform.emitProxyState(ProxyState.started);
+      final serverSocket = await connected.future;
+      serverSocket.listen((_) {});
+      serverSocket.add(jsonEncode({'up': 1024, 'down': 2048}));
+      await until(() => received.isNotEmpty);
+      expect(received.single.trafficAvailable, isTrue);
+      expect(received.single.uplink, 1024);
+      expect(received.single.downlink, 2048);
+
+      platform.emitProxyState(ProxyState.stopped);
+      await serverSocket.done.timeout(const Duration(seconds: 5));
+
+      await sub.cancel();
+      platform.dispose();
+    });
+
+    test('started 时 /traffic 初次握手失败后自动重连并恢复推送', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+
+      var attempts = 0;
+      final connected = Completer<WebSocket>();
+      server.listen((request) async {
+        if (request.uri.path == '/traffic') {
+          attempts++;
+          if (attempts == 1) {
+            request.response.statusCode = 503;
+            await request.response.close();
+            return;
+          }
+          if (!connected.isCompleted) {
+            connected.complete(await WebSocketTransformer.upgrade(request));
+          }
+        } else {
+          request.response.statusCode = 404;
+          await request.response.close();
+        }
+      });
+
+      final platform = FlutterSingBoxWindows()
+        ..trafficReconnectDelay = const Duration(milliseconds: 50);
+      final received = <ClientStatus>[];
+      final sub = platform.connectedStatusStream.listen(received.add);
+
+      platform.emitProxyState(ProxyState.started);
+      final serverSocket = await connected.future.timeout(const Duration(seconds: 5));
+      serverSocket.listen((_) {});
+      serverSocket.add(jsonEncode({'up': 512, 'down': 4096}));
+      await until(() => received.isNotEmpty);
+      expect(attempts, greaterThanOrEqualTo(2));
+      expect(received.single.uplink, 512);
+      expect(received.single.downlink, 4096);
+
+      platform.emitProxyState(ProxyState.stopped);
+      await serverSocket.done.timeout(const Duration(seconds: 5));
+      await sub.cancel();
+      platform.dispose();
+    });
+  });
+
   group('FlutterSingBoxWindows.helper 存活轮询', () {
     setUp(CsSettingsStorage.mockInit);
 

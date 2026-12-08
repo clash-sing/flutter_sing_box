@@ -485,6 +485,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       unawaited(_refreshClashMode());
       _startGroupRefresh();
       _startLogSubscribe();
+      _startTrafficSubscribe();
       _startHelperWatch();
       // 系统代理模式：sing-box 已起，设系统代理
       if (CsSettingsStorage().proxyMode == ProxyMode.systemProxy) {
@@ -498,6 +499,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       if (state is ProxyStopped) {
         _cancelGroupRefresh();
         _cancelLogSubscribe();
+        _cancelTrafficSubscribe();
         // 只要标志位说系统代理还开着就清(覆盖断开/切换重启/崩溃后停止)
         if (CsSettingsStorage().systemProxyActive) {
           unawaited(SystemProxyService().disable());
@@ -721,11 +723,61 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     });
   }
 
+  StreamController<ClientStatus>? _clientStatusStreamController;
+
+  StreamController<ClientStatus> get _clientStatusController {
+    _clientStatusStreamController ??= StreamController<ClientStatus>.broadcast();
+    return _clientStatusStreamController!;
+  }
+
+  /// 推送实时流量状态到 [connectedStatusStream]（事件流，不做旧值缓存重放）。
+  void emitClientStatus(ClientStatus status) {
+    _clientStatusController.add(status);
+  }
+
+  /// 连接实时流量状态流（事件型，不做缓存重放）。
+  @override
+  Stream<ClientStatus> get connectedStatusStream => _clientStatusController.stream;
+
+  StreamSubscription<ClientStatus>? _trafficSubscription;
+  Timer? _trafficReconnectTimer;
+
+  /// 流量流断线重连延迟；默认 2 秒，测试可缩短。
+  @visibleForTesting
+  Duration trafficReconnectDelay = const Duration(seconds: 2);
+
+  void _startTrafficSubscribe() {
+    _cancelTrafficSubscribe();
+    _trafficSubscription = ClashHttpClient().subscribeTraffic().listen(
+      emitClientStatus,
+      onError: (Object e) => debugPrint('流量流订阅出错: $e'),
+      onDone: _scheduleTrafficReconnect,
+    );
+  }
+
+  void _cancelTrafficSubscribe() {
+    _trafficReconnectTimer?.cancel();
+    _trafficReconnectTimer = null;
+    unawaited(_trafficSubscription?.cancel());
+    _trafficSubscription = null;
+  }
+
+  void _scheduleTrafficReconnect() {
+    if (_lastProxyState != ProxyState.started) return;
+    _trafficReconnectTimer?.cancel();
+    _trafficReconnectTimer = Timer(trafficReconnectDelay, () {
+      if (_lastProxyState == ProxyState.started) {
+        _startTrafficSubscribe();
+      }
+    });
+  }
+
   /// 释放全部轮询任务与广播流控制器。
   void dispose() {
     _cancelGroupRefresh();
     _cancelHelperWatch();
     _cancelLogSubscribe();
+    _cancelTrafficSubscribe();
     _proxyStateStreamController?.close();
     _proxyStateStreamController = null;
     _clashModeStreamController?.close();
@@ -734,5 +786,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     _clientGroupStreamController = null;
     _logStreamController?.close();
     _logStreamController = null;
+    _clientStatusStreamController?.close();
+    _clientStatusStreamController = null;
   }
 }
