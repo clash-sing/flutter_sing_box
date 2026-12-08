@@ -1,3 +1,12 @@
+## 4.1.1
+
+### Features
+
+**Windows：实时流量状态流（`connectedStatusStream`）**
+
+* `ClashHttpClient` 新增 `subscribeTraffic()`，连接 Clash API WebSocket `/traffic` 端点（使用当前生效的 `effectiveClashApiPort`），将每秒推送的 `{"up": ..., "down": ...}` 解析为 `ClientStatus`（`trafficAvailable: true`，含实时上下行速率与会话累计总量）；复用 `StreamController` 桥接并在 `onCancel` 显式关闭底层 WebSocket，避免取消订阅挂起
+* `FlutterSingBoxWindows` 覆写 `connectedStatusStream` 并新增 `emitClientStatus()`，补齐此前 Windows 端调用该流抛出 `UnimplementedError` 的缺口；代理进入 `ProxyStarted` 时自动订阅并支持断线后延迟重连，`ProxyStopped` 与 `dispose()` 时取消订阅并释放资源
+
 ## 4.1.0
 
 ### Features
