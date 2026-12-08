@@ -97,6 +97,65 @@ void main() {
     });
   });
 
+  group('ClashHttpClient.subscribeTraffic', () {
+    test('连接设置端口的 /traffic 并将 up/down 帧解析为 ClientStatus 且累计总量', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+
+      final connected = Completer<WebSocket>();
+      late Uri requestUri;
+      server.listen((request) async {
+        requestUri = request.uri;
+        connected.complete(await WebSocketTransformer.upgrade(request));
+      });
+
+      final received = <ClientStatus>[];
+      final subscription = ClashHttpClient().subscribeTraffic().listen(received.add);
+
+      final serverSocket = await connected.future;
+      addTearDown(serverSocket.close);
+      serverSocket.add(jsonEncode({'up': 120, 'down': 450}));
+      serverSocket.add(jsonEncode({'up': 80, 'down': 550}));
+
+      await until(() => received.length >= 2);
+      expect(requestUri.path, '/traffic');
+      expect(received[0].trafficAvailable, isTrue);
+      expect(received[0].uplink, 120);
+      expect(received[0].downlink, 450);
+      expect(received[0].uplinkTotal, 120);
+      expect(received[0].downlinkTotal, 450);
+      expect(received[1].uplink, 80);
+      expect(received[1].downlink, 550);
+      expect(received[1].uplinkTotal, 200);
+      expect(received[1].downlinkTotal, 1000);
+      expect(identical(received[0], received[1]), isFalse);
+      await subscription.cancel();
+    });
+
+    test('取消订阅后断开底层 /traffic WebSocket 连接', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+
+      final connected = Completer<WebSocket>();
+      server.listen((request) async {
+        connected.complete(await WebSocketTransformer.upgrade(request));
+      });
+
+      final firstStatus = Completer<ClientStatus>();
+      final subscription = ClashHttpClient().subscribeTraffic().listen(firstStatus.complete);
+
+      final serverSocket = await connected.future;
+      serverSocket.listen((_) {});
+      serverSocket.add(jsonEncode({'up': 10, 'down': 20}));
+      await firstStatus.future.timeout(const Duration(seconds: 5));
+
+      await subscription.cancel().timeout(const Duration(seconds: 2));
+      await serverSocket.done.timeout(const Duration(seconds: 5));
+    });
+  });
+
   group('ClashHttpClient HTTP 端口', () {
     test('首选端口不可达时 getClashMode 回退到 effective 端口', () async {
       final server = await HttpServer.bind('127.0.0.1', 0);

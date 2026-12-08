@@ -170,6 +170,69 @@ class ClashHttpClient {
     return controller.stream;
   }
 
+  /// 订阅 sing-box 实时流量流（Clash API GET /traffic WebSocket）。
+  ///
+  /// 每秒收到 `{"up": <bytes>, "down": <bytes>}`，转为 [ClientStatus] 并累计总量。
+  /// 复用 [subscribeLogs] 的 controller 桥接模式，在 onCancel 中显式关闭 socket。
+  Stream<ClientStatus> subscribeTraffic() {
+    final controller = StreamController<ClientStatus>();
+    io.WebSocket? socket;
+    var cancelled = false;
+    var uplinkTotal = 0;
+    var downlinkTotal = 0;
+    controller.onListen = () async {
+      try {
+        final s = await io.WebSocket.connect('$_wsBaseUrl/traffic');
+        if (cancelled) {
+          await s.close();
+          return;
+        }
+        socket = s;
+        s.listen(
+          (message) {
+            if (controller.isClosed) return;
+            final map = jsonDecode(message as String) as Map<String, dynamic>;
+            final uplink = (map['up'] as num?)?.toInt() ?? 0;
+            final downlink = (map['down'] as num?)?.toInt() ?? 0;
+            uplinkTotal += uplink;
+            downlinkTotal += downlink;
+            controller.add(
+              ClientStatus(
+                memory: 0,
+                goroutines: 0,
+                connectionsIn: 0,
+                connectionsOut: 0,
+                trafficAvailable: true,
+                uplink: uplink,
+                downlink: downlink,
+                uplinkTotal: uplinkTotal,
+                downlinkTotal: downlinkTotal,
+              ),
+            );
+          },
+          onError: (Object error) {
+            if (controller.isClosed) return;
+            controller.addError(error);
+            unawaited(controller.close());
+          },
+          onDone: () {
+            if (!controller.isClosed) unawaited(controller.close());
+          },
+        );
+      } catch (error) {
+        if (!controller.isClosed) {
+          controller.addError(error);
+          await controller.close();
+        }
+      }
+    };
+    controller.onCancel = () async {
+      cancelled = true;
+      await socket?.close();
+    };
+    return controller.stream;
+  }
+
   /// Clash 日志 type 字符串 → ClientLog.level 数字（0=Panic..6=Trace），未知按 info 处理。
   ///
   /// warn 同时匹配 'warn'（sing-box 实际发送）与 'warning'（Clash 生态惯例）。
