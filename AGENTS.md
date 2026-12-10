@@ -37,7 +37,7 @@ flutter test --plain-name "用例名称"
 
 - `build.yaml` excludes `example/**` on purpose: desktop builds create `example/windows/flutter/ephemeral/.plugin_symlinks` symlinks that make build_runner pick up third-party plugin sources as this package's, breaking the build — don't remove that exclusion.
 - Android native (Kotlin) unit tests run through the example app: `cd example/android && ./gradlew testDebugUnitTest` (see `android/AGENTS.md`, including the known-failing template test documented there).
-- CI（`.github/workflows/ci.yml`，仅 `v*` tag 触发）四个 job 依次把关：`build`（`flutter analyze --fatal-infos` + `flutter test`）→ `subcheck`（订阅样本回归门，见下节）→ `publish`（pub.dev，走官方 dart-lang workflow）→ `release`（从 `CHANGELOG.md` 提取本版本 `## x.y.z` 段落创建 GitHub Release，缺段落则回退自动生成）。发版动作即：更新 `pubspec.yaml` 版本号 + `CHANGELOG.md` 新段落 → 本机跑 subcheck 对比 → 推 `v*` tag。
+- CI（`.github/workflows/ci.yml`，PR 合入 `main` 与 `v*` tag 触发）：PR 阶段并行跑 `build`（`flutter analyze --fatal-infos` + `flutter test`）与 `subcheck`（对比当前 `main` 与合入后结果）；推 `v*` tag 时在 `build` 与 `subcheck`（对比上一个 `v*` tag）通过后继续执行 `publish`（pub.dev，走官方 dart-lang workflow）→ `release`（从 `CHANGELOG.md` 提取本版本 `## x.y.z` 段落创建 GitHub Release，缺段落则回退自动生成）。发版动作即：更新 `pubspec.yaml` 版本号 + `CHANGELOG.md` 新段落 → 本机跑 subcheck 对比 → 推 `v*` tag。
 
 ### 订阅样本回归门（`tool/subcheck/`）
 
