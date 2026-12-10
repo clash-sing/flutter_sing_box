@@ -7,11 +7,9 @@ name: Dart CI & Publish
 
 on:
   push:
-#    branches: [ "main" ]
     tags: [ "v*" ]
-#  pull_request:
-#    branches: [ "main" ]
-#  workflow_dispatch:
+  pull_request:
+    branches: [ "main" ]
 
 jobs:
   build:
@@ -28,18 +26,23 @@ jobs:
       - name: Run tests
         run: flutter test
 
-  # 订阅样本对比：上一个 v* tag → 这次的 tag，有样本变坏就不发布（说明见 tool/subcheck/README.md）
+  # 订阅样本对比：PR 对比当前 main → 本次合并结果，发版 tag 对比上一个 v* tag → 本次 tag（说明见 tool/subcheck/README.md）
   subcheck:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # 要拿到上一个 tag
+          fetch-depth: 0 # 要拿到上一个 tag / 基线提交
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
       - name: 订阅样本对比
-        run: bash tool/subcheck/ci-compare.sh
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            bash tool/subcheck/ci-compare.sh HEAD HEAD^1
+          else
+            bash tool/subcheck/ci-compare.sh
+          fi
 
   publish:
     needs: [build, subcheck]
