@@ -549,13 +549,20 @@ proxy-groups:
           },
         ]);
         input['services'] = [
-          {'type': 'derp', 'tag': 'svc-derp', 'detour': 'node-bad'},
+          {
+            'type': 'derp', 'tag': 'svc-derp', 'detour': 'node-bad',
+            'verify_client_url': [{'url': 'https://example.com/verify', 'detour': 'node-bad'}],
+            'mesh_with': [{'server': 'example.com', 'server_port': 443, 'detour': 'node-bad'}],
+          },
         ];
         final json = (await SingBoxConfigProvider.provideWithSkipped(input)).singBox.toJson();
         final inbounds = {for (final inbound in json['inbounds'] as List) inbound['tag']: inbound};
         expect(inbounds['in-socks']['detour'], 'node-bad');
         expect(inbounds['in-shadowtls']['handshake']['detour'], 'node-bad');
-        expect((json['services'] as List).single['detour'], 'node-bad');
+        final derp = (json['services'] as List).single;
+        expect(derp['detour'], 'node-bad');
+        expect((derp['verify_client_url'] as List).single['detour'], 'node-bad');
+        expect((derp['mesh_with'] as List).single['detour'], 'node-bad');
       });
 
       test('clash_api 的 external_ui_download_detour 改经替代出站，没有替代时去掉', () async {
