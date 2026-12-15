@@ -35,7 +35,8 @@ class SubscriptionFetchResult {
   /// 订阅用量信息（响应头 `subscription-userinfo` 解析所得，可空）。
   final UserInfo? userInfo;
 
-  /// 导入时跳过的节点。
+  /// 导入时跳过的节点：内核会拒收的节点，以及经它们转发（detour）的节点。被一并去掉的分组，
+  /// 以及回退路径里原本就会丢弃的出站（类型未建模、解析失败），不在其中。
   final List<SkippedOutbound> skippedOutbounds;
 
   /// 构造抓取结果快照。

@@ -28,7 +28,8 @@ class SingBoxConfigProvider {
 
     // 原生 sing-box 配置：先把旧版写法升级成当前内核认的写法。模型读得进时走主路径，在模型
     // 输出上去掉坏节点（订阅自己的分组、路由、DNS 原样保留）；读不进时整份交给回退路径，
-    // 坏节点由回退路径逐个校验时跳过
+    // 与改动前一样不跳过节点：回退路径会换掉路由、删掉只剩一个成员的分组，去掉坏节点后
+    // 默认出站可能改成直连，交给内核判定
     Future<SingBox?> fromNative(Map<String, dynamic> raw) async {
       final config = SingBoxLegacyUpgrader.upgrade(raw);
       final SingBox parsed;
@@ -36,7 +37,7 @@ class SingBoxConfigProvider {
         parsed = SingBox.fromJson(config);
       } catch (e) {
         exception = e is Error ? Exception('Error: $e') : e as Exception;
-        return _fixSingBoxConfig(config, skipped);
+        return _fixSingBoxConfig(config, skipped, skipInvalid: false);
       }
       final json = jsonDecode(jsonEncode(parsed.toJson())) as Map<String, dynamic>;
       final cleaned = _dropInvalidOutbounds(json, skipped);
@@ -161,7 +162,7 @@ class SingBoxConfigProvider {
   ///   代理的成员的分组（原本就只有直连的分组不算）；成员全被去掉的分组。分组成员里去掉它们。
   /// - 导入失败（报错写明节点、原因和引用位置）：被去掉的出站还被分组成员以外的地方引用
   ///   （route.final、路由规则的 outbound，以及任意位置的 detour / external_ui_download_detour，
-  ///   入站自己的 detour 和指向同名入站的 detour 除外）；selector 的默认选中项
+  ///   入站自己的 detour 和 services 里指向同名入站的 detour 除外）；selector 的默认选中项
   ///   （default，没写或为空时是第一个成员）被去掉而剩下的第一个成员默认不走代理；没写
   ///   route.final 时第一个出站（内核的默认出站）被去掉而新的第一个出站默认不走代理；能走
   ///   代理的出站全被去掉。这些情况下留下来的配置会把原来经代理的流量改走直连，或指向
@@ -297,8 +298,8 @@ class SingBoxConfigProvider {
     }
 
     // 分组成员以外的引用：route.final、路由规则的 outbound，以及配置里任意位置（去掉的出站除外）
-    // 的 detour / external_ui_download_detour。入站自己的 detour 指向入站，不算；值同时是某个入站
-    // 的标签时（部分服务的 detour 指向入站）也不算
+    // 的 detour / external_ui_download_detour。入站自己的 detour 指向入站，不算；services 里值同时
+    // 是某个入站标签的 detour 也不算（部分服务的 detour 指向入站）
     final route = copy['route'];
     final inboundTags = {for (final item in copy['inbounds'] is List ? copy['inbounds'] as List : const []) if (hasTag(item)) (item as Map)['tag']};
     void checkReference(String where, Object? tag) {
@@ -315,7 +316,7 @@ class SingBoxConfigProvider {
         for (final MapEntry(:key, :value) in node.entries) {
           final where = path.isEmpty ? '$key' : '$path.$key';
           if ((key == 'detour' && !RegExp(r'^inbounds\[\d+\]$').hasMatch(path)) || key == 'external_ui_download_detour') {
-            if (!inboundTags.contains(value)) checkReference(where, value);
+            if (!(path.startsWith('services[') && inboundTags.contains(value))) checkReference(where, value);
           } else {
             walk(value, where);
           }
@@ -375,8 +376,9 @@ class SingBoxConfigProvider {
 
   static Future<SingBox?> _fixSingBoxConfig(
     Map<String, dynamic> data,
-    List<SkippedOutbound> skipped,
-  ) async {
+    List<SkippedOutbound> skipped, {
+    bool skipInvalid = true,
+  }) async {
     final defaultConfig = await rootBundle.loadString(FlutterSingBoxConstants.templateConfig);
     final jsonConfig = jsonDecode(defaultConfig);
     final defaultSingBox = SingBox.fromJson(jsonConfig);
@@ -430,7 +432,7 @@ class SingBoxConfigProvider {
             type != OutboundType.block &&
             kOutboundTypeNames.contains(type)) {
           // 内核会拒收的节点跳过：留着会让整份配置起不来
-          final reason = OutboundValidator.rejectReason(outbound);
+          final reason = skipInvalid ? OutboundValidator.rejectReason(outbound) : null;
           if (reason == null) {
             sbOutbound = Outbound.fromJson(outbound);
           } else {
@@ -444,17 +446,6 @@ class SingBoxConfigProvider {
       if (sbOutbound != null) {
         defaultSingBox.outbounds.add(sbOutbound);
       }
-    }
-    // 经被跳过的出站转发（detour）的节点一并跳过：留着 detour 会指向不存在的出站，内核拒收
-    for (var changed = true; changed;) {
-      changed = false;
-      defaultSingBox.outbounds.removeWhere((outbound) {
-        final detour = outbound.toJson()['detour'];
-        if (detour is! String || !errorTags.contains(detour)) return false;
-        errorTags.add(outbound.tag);
-        skipped.add(SkippedOutbound(tag: outbound.tag, type: outbound.type, reason: 'detour outbound skipped: $detour'));
-        return changed = true;
-      });
     }
     final allTags = defaultSingBox.outbounds.map((outbound) => outbound.tag).toList();
     final groups = defaultSingBox.outbounds.takeWhile(_isGroupOutbound).toList();

@@ -578,20 +578,27 @@ proxy-groups:
           {'type': 'derp', 'tag': 'svc-derp', 'detour': 'node-bad'},
         ];
         final json = (await SingBoxConfigProvider.provideWithSkipped(input)).singBox.toJson();
+
+        // 同名入站只在 services 里可能是被引用的对象：DNS 服务器的 detour 指向出站，照样导入失败
+        final dns = config();
+        (dns['inbounds'] as List).add({'type': 'socks', 'tag': 'node-bad', 'listen': '127.0.0.1', 'listen_port': 1083});
+        (dns['dns']['servers'] as List).add({'type': 'udp', 'tag': 'via-bad', 'server': '192.0.2.53', 'detour': 'node-bad'});
+        await expectRejected(dns, ['dns.servers', 'node-bad', badReason]);
+
         final inbound = (json['inbounds'] as List).firstWhere((inbound) => inbound['tag'] == 'in-socks');
         expect(inbound['detour'], 'node-bad');
         expect((json['services'] as List).single['detour'], 'node-bad');
       });
 
-      test('模型读不进的配置照旧交给回退路径：坏节点由回退路径跳过，不因引用而导入失败', () async {
+      test('模型读不进的配置照旧交给回退路径，不跳过节点（与改动前一致，交给内核判定）', () async {
         final input = config();
         // tun 入站缺 tag → SingBox.fromJson 失败 → 回退路径换用模板的路由与 DNS
         (input['inbounds'] as List).add({'type': 'tun', 'address': ['172.19.0.1/30'], 'auto_route': true});
         input['route']['final'] = 'node-bad';
         final result = await SingBoxConfigProvider.provideWithSkipped(input);
-        expect(result.skipped.map((skipped) => skipped.tag), ['node-bad', 'node-chained'],
-            reason: '经坏节点转发的节点也一并跳过，否则 detour 悬空');
-        expect(jsonEncode(result.singBox.toJson()), isNot(contains('node-bad')));
+        expect(result.skipped, isEmpty);
+        final tags = (result.singBox.toJson()['outbounds'] as List).map((outbound) => outbound['tag']);
+        expect(tags, containsAll(['node-bad', 'node-chained']));
       });
 
       test('JSON 字符串与 Map 两种输入结果相同', () async {
