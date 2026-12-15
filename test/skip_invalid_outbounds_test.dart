@@ -510,6 +510,11 @@ proxy-groups:
           final endpoint = config();
           endpoint['endpoints'] = [wireguard('wg-a'), wireguard('', detour: detour)];
           await expectRejected(endpoint, ['endpoints[1]', detour, badReason]);
+
+          // endpoint 没有 tag 键（不是空串）时同样导入失败
+          final noTagKey = config();
+          noTagKey['endpoints'] = [wireguard('wg-a'), wireguard('', detour: detour)..remove('tag')];
+          await expectRejected(noTagKey, ['endpoints[1]', detour, badReason]);
         }
       });
 
@@ -588,6 +593,15 @@ proxy-groups:
         final inbound = (json['inbounds'] as List).firstWhere((inbound) => inbound['tag'] == 'in-socks');
         expect(inbound['detour'], 'node-bad');
         expect((json['services'] as List).single['detour'], 'node-bad');
+      });
+
+      test('services 里的 external_ui_download_detour 指向被跳过的出站时导入失败，即使有同名入站', () async {
+        final input = config();
+        (input['inbounds'] as List).add({'type': 'socks', 'tag': 'node-bad', 'listen': '127.0.0.1', 'listen_port': 1083});
+        input['services'] = [
+          {'type': 'derp', 'tag': 'svc-derp', 'external_ui_download_detour': 'node-bad'},
+        ];
+        await expectRejected(input, ['services[0].external_ui_download_detour', 'node-bad', badReason]);
       });
 
       test('模型读不进的配置照旧交给回退路径，不跳过节点（与改动前一致，交给内核判定）', () async {

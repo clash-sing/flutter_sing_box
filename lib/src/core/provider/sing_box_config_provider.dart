@@ -316,7 +316,7 @@ class SingBoxConfigProvider {
         for (final MapEntry(:key, :value) in node.entries) {
           final where = path.isEmpty ? '$key' : '$path.$key';
           if ((key == 'detour' && !RegExp(r'^inbounds\[\d+\]$').hasMatch(path)) || key == 'external_ui_download_detour') {
-            if (!(path.startsWith('services[') && inboundTags.contains(value))) checkReference(where, value);
+            if (!(key == 'detour' && path.startsWith('services[') && inboundTags.contains(value))) checkReference(where, value);
           } else {
             walk(value, where);
           }
