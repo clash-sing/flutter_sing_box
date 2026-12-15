@@ -400,6 +400,50 @@ proxy-groups:
         );
       });
 
+      group('默认出站不因跳过坏节点顺移到直连', () {
+        Map<String, dynamic> withOutbounds(List<Map<String, dynamic>> outbounds) {
+          final input = config();
+          input['outbounds'] = outbounds;
+          dropRulesTo(input, 'proxy');
+          (input['route'] as Map).remove('final');
+          return input;
+        }
+        final bad = {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'};
+        const direct = {'type': 'direct', 'tag': 'direct'};
+
+        test('没写 route.final、第一个出站被跳过、新的第一个出站是直连时，final 写成替代出站', () async {
+          final result = await SingBoxConfigProvider.provideWithSkipped(withOutbounds([bad, direct, trojan('node-a')]));
+          expect(result.singBox.toJson()['route']['final'], 'node-a');
+        });
+
+        test('没写 route.final、新的第一个出站能走代理时不写 final', () async {
+          final result = await SingBoxConfigProvider.provideWithSkipped(withOutbounds([bad, trojan('node-a'), direct]));
+          expect((result.singBox.toJson()['route'] as Map).containsKey('final'), isFalse);
+        });
+
+        test('selector 的默认项（没写 default 时为第一个成员）被跳过、剩下的第一个成员是直连时，default 设成第一个能走代理的成员', () async {
+          for (final selector in [
+            {'type': 'selector', 'tag': 'proxy', 'outbounds': ['node-bad', 'direct', 'node-a']},
+            {'type': 'selector', 'tag': 'proxy', 'outbounds': ['direct', 'node-bad', 'node-a'], 'default': 'node-bad'},
+          ]) {
+            final input = withOutbounds([selector, bad, trojan('node-a'), direct]);
+            final result = await SingBoxConfigProvider.provideWithSkipped(input);
+            final proxy = (result.singBox.toJson()['outbounds'] as List).firstWhere((o) => o['tag'] == 'proxy');
+            expect(proxy['default'], 'node-a', reason: '$selector');
+          }
+        });
+
+        test('selector 剩下的第一个成员能走代理时不写 default', () async {
+          final input = withOutbounds([
+            {'type': 'selector', 'tag': 'proxy', 'outbounds': ['node-bad', 'node-a', 'direct']},
+            bad, trojan('node-a'), direct,
+          ]);
+          final result = await SingBoxConfigProvider.provideWithSkipped(input);
+          final proxy = (result.singBox.toJson()['outbounds'] as List).firstWhere((o) => o['tag'] == 'proxy');
+          expect(proxy.containsKey('default'), isFalse);
+        });
+      });
+
       group('跳过坏节点后只剩没有标签的代理出站', () {
         /// tag 为空串的 trojan 节点、坏节点 node-bad、direct；没有 route.final，规则与 detour
         /// 都不指向 node-bad。
@@ -444,6 +488,16 @@ proxy-groups:
           final json = result.singBox.toJson();
           expect(jsonEncode(json), isNot(contains('node-bad')));
           expect((json['endpoints'] as List).single['type'], 'wireguard');
+        });
+
+        test('没有 type 的空对象不算没有标签的代理：代理全被跳过时仍然导入失败', () async {
+          final input = untaggedOnly();
+          input['outbounds'] = [
+            {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
+            {'type': 'direct', 'tag': 'direct'},
+          ];
+          input['endpoints'] = [<String, dynamic>{}];
+          await expectLater(SingBoxConfigProvider.provideWithSkipped(input), throwsA(isA<Exception>()));
         });
 
         test('有引用指向坏节点时导入失败（没有带标签的出站可以改经），报错带节点名和拒收原因', () async {

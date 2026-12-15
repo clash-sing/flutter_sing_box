@@ -157,6 +157,10 @@ class SingBoxConfigProvider {
   /// 一并去掉的：经被去掉的出站转发（detour）的节点与 endpoint、成员全被去掉的
   /// 分组。分组成员里去掉它们；selector 的 default 指向它们时去掉 default。
   ///
+  /// 默认项不顺移到直连：selector 的默认选中项（default，没写时为第一个成员）被去掉、
+  /// 剩下的第一个成员不能走代理时，default 设成第一个能走代理的成员；没写 route.final
+  /// 而原来的第一个出站被去掉、新的第一个出站不能走代理时，final 写成替代出站。
+  ///
   /// 其余指向它们的引用改经替代出站：route.final、路由规则的 outbound，以及客户端
   /// 配置里指向出站的 detour（DNS 服务器、http_clients、规则集的 http_client、ntp、
   /// clash_api 的 external_ui_download_detour）。入站、服务里的 detour 不处理。
@@ -207,12 +211,20 @@ class SingBoxConfigProvider {
       }
     }
     bool isDropped(Object? outbound) => outbound is Map && dropped.contains(outbound['tag']);
+    // 原来的第一个出站被去掉时，没写 route.final 的默认出站会顺移到新的第一个出站
+    final firstOutboundDropped = isDropped(copyOutbounds.firstOrNull);
     copyOutbounds.removeWhere(isDropped);
     copyEndpoints.removeWhere(isDropped);
+    // 默认选中项（default，没写时为第一个成员）被去掉的 selector
+    final reselect = <Map>[];
     for (final outbound in copyOutbounds) {
       if (outbound is! Map) continue;
       final members = outbound['outbounds'];
-      if (members is List) members.removeWhere(dropped.contains);
+      if (members is List) {
+        final selected = outbound['default'] ?? members.firstOrNull;
+        members.removeWhere(dropped.contains);
+        if (outbound['type'] == 'selector' && dropped.contains(selected)) reselect.add(outbound);
+      }
       if (dropped.contains(outbound['default'])) outbound.remove('default');
     }
 
@@ -249,6 +261,17 @@ class SingBoxConfigProvider {
     bool isProxy(Map outbound) => groupTypes.contains(outbound['type'])
         ? reachesProxy(outbound, {})
         : !nonProxyTypes.contains(outbound['type']);
+    bool memberIsProxy(Object? member) {
+      final outbound = byTag[member];
+      return outbound == null || isProxy(outbound);
+    }
+    // 剩下的第一个成员不能走代理时，default 设成第一个能走代理的成员，不让默认选中项落到直连
+    for (final selector in reselect) {
+      final members = selector['outbounds'] as List;
+      if (members.isEmpty || memberIsProxy(members.first)) continue;
+      final pick = members.where(memberIsProxy).firstOrNull;
+      if (pick != null) selector['default'] = pick;
+    }
     final finalOutbound = byTag[finalTag];
     final usableFinal = finalOutbound != null
         ? (isProxy(finalOutbound) ? finalTag : null)
@@ -280,11 +303,15 @@ class SingBoxConfigProvider {
     if (replacement == null) {
       // 没有标签的代理出站或 endpoint 内核照常加载（没有 route.final 时内核用第一个出站），
       // 但不能按标签改经，有引用指向被去掉的出站时无法处理
-      bool untagged(Map outbound) => outbound['tag'] is! String || (outbound['tag'] as String).isEmpty;
+      // 没有标签：没有 tag 键或 tag 为空串；type 要是非空字符串，空对象这类无效项不算
+      bool untaggedWithType(Map outbound) =>
+          (!outbound.containsKey('tag') || outbound['tag'] == '') &&
+          outbound['type'] is String &&
+          (outbound['type'] as String).isNotEmpty;
       final hasUntaggedProxy =
-          copyOutbounds.whereType<Map>().any((outbound) => untagged(outbound) &&
+          copyOutbounds.whereType<Map>().any((outbound) => untaggedWithType(outbound) &&
               !groupTypes.contains(outbound['type']) && !nonProxyTypes.contains(outbound['type'])) ||
-          copyEndpoints.whereType<Map>().any(untagged);
+          copyEndpoints.whereType<Map>().any(untaggedWithType);
       // 没有能走代理的出站时不返回只剩直连的配置：那样导入看似成功，流量和 DNS 实际全部直连
       if (!hasUntaggedProxy || references.any(pointsToDropped)) {
         throw Exception('No usable proxy outbound left after skipping invalid nodes: ${skipped.join('; ')}');
@@ -294,6 +321,10 @@ class SingBoxConfigProvider {
 
     for (final (holder, key) in references) {
       if (holder is Map && dropped.contains(holder[key])) holder[key] = replacement;
+    }
+    final newFirst = copyOutbounds.firstOrNull;
+    if (route is Map && finalTag == null && firstOutboundDropped && !(newFirst is Map && isProxy(newFirst))) {
+      route['final'] = replacement;
     }
     return copy;
   }
