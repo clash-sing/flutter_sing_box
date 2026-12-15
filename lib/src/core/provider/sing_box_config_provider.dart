@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:yaml/yaml.dart';
 
+import 'node_tags.dart';
 import 'sing_box_legacy_upgrader.dart';
 
 /// Builds a normalized [SingBox] config from raw subscription content.
@@ -57,6 +58,12 @@ class SingBoxConfigProvider {
           if (outbounds.isEmpty) {
             throw Exception("Invalid base64 string");
           }
+          // 下面生成的两个分组和回退时补的 direct 要用这几个 tag
+          NodeTags.uniquify(outbounds, reserved: {
+            FlutterSingBoxConstants.defaultGroup,
+            'Auto',
+            OutboundType.direct,
+          });
           outbounds.insert(
             0,
             UrltestOutbound(tag: 'Auto')
@@ -204,7 +211,6 @@ class SingBoxConfigProvider {
     }
     final allTags = defaultSingBox.outbounds.map((outbound) => outbound.tag).toList();
     final groups = defaultSingBox.outbounds.takeWhile(_isGroupOutbound).toList();
-    final List<String> emptyGroups = [];
     for (var group in groups) {
       if (group is SelectorOutbound) {
         final defaultTag = group.default_;
@@ -215,13 +221,40 @@ class SingBoxConfigProvider {
       }
       final members = _groupMembers(group);
       members?.removeWhere((tag) => !allTags.contains(tag));
-      // sing-box 不支持只有一个出站的代理组 ！！
-      if (members?.isEmpty == true || members?.length == 1) {
-        emptyGroups.add(group.tag);
-      }
     }
+    // 按原来的规则删组：没有成员或只剩一个成员的组都删。按这个规则删完后
+    // 既没有 route.final 指向的出站、也没有 selector 时（例如只有一个节点的
+    // 订阅），后面 [_fixOutboundInRoute] 报 Bad state: No element，这时改为
+    // 只删 [_isRemovableGroup] 判定的组：sing-box 接受只有一个成员的
+    // selector / urltest。只在这种情况下放宽，原来能导入的订阅删组结果不变
+    bool removableByOldRule(Outbound group, List<String> members) => members.length <= 1;
+    final removedByOldRule = _groupsRemovedBy(groups, removableByOldRule);
+    final oldRuleImports = defaultSingBox.outbounds.any(
+      (outbound) =>
+          !removedByOldRule.contains(outbound.tag) &&
+          (outbound is SelectorOutbound || outbound.tag == defaultSingBox.route.final_),
+    );
+    final bool Function(Outbound, List<String>) removable = oldRuleImports
+        ? removableByOldRule
+        : (group, members) => _isRemovableGroup(group, members, defaultSingBox.outbounds);
+    final List<String> emptyGroups = [
+      for (final group in groups)
+        if (_groupMembers(group) case final members? when removable(group, members)) group.tag,
+    ];
     if (emptyGroups.isNotEmpty) {
-      _removeEmptyGroup(emptyGroups: emptyGroups, allGroups: groups, singBox: defaultSingBox);
+      _removeEmptyGroup(
+        emptyGroups: emptyGroups,
+        allGroups: groups,
+        singBox: defaultSingBox,
+        removable: removable,
+      );
+    }
+    // 默认成员被删（空组、被丢弃的出站）后不再指向它：内核 check 不查，
+    // 启动时报 default outbound not found
+    for (final group in groups.whereType<SelectorOutbound>()) {
+      if (group.default_ != null && !(group.outbounds?.contains(group.default_) ?? false)) {
+        group.default_ = null;
+      }
     }
 
     if (defaultSingBox.outbounds.indexWhere((outbound) => outbound.type == OutboundType.direct) ==
@@ -236,11 +269,45 @@ class SingBoxConfigProvider {
     return defaultSingBox;
   }
 
+  /// 原来的规则一个 selector 都留不下时要删的组：没有成员的组。只剩一个
+  /// 成员的组保留，只有一个节点的订阅靠它导入；以下两种仍删：唯一成员是
+  /// 直连出站（保留的话默认出站可能落到这个组上，原本走代理的流量变成
+  /// 直连），组名是 direct（和回退时补进来的 direct 出站撞名）。
+  static bool _isRemovableGroup(Outbound group, List<String> members, List<Outbound> outbounds) {
+    if (members.isEmpty) return true;
+    if (members.length > 1) return false;
+    return group.tag == OutboundType.direct ||
+        outbounds.any((outbound) => outbound.tag == members.single && outbound is DirectOutbound);
+  }
+
+  /// 按 [removable] 反复判定（删掉的组从其他组的成员里去掉后再判定），
+  /// 返回会被删的组，结果和 [_removeEmptyGroup] 一致。只读，不改 [groups]。
+  static Set<String> _groupsRemovedBy(
+    List<Outbound> groups,
+    bool Function(Outbound group, List<String> members) removable,
+  ) {
+    final removed = <String>{};
+    var changed = true;
+    while (changed) {
+      changed = false;
+      for (final group in groups) {
+        final members = _groupMembers(group);
+        if (members == null || removed.contains(group.tag)) continue;
+        if (removable(group, members.where((tag) => !removed.contains(tag)).toList())) {
+          removed.add(group.tag);
+          changed = true;
+        }
+      }
+    }
+    return removed;
+  }
+
   /// 删除空代理组
   static void _removeEmptyGroup({
     required List<String> emptyGroups,
     required List<Outbound> allGroups,
     required SingBox singBox,
+    required bool Function(Outbound group, List<String> members) removable,
   }) {
     final List<String> tempEmptyGroups = [];
     allGroups.removeWhere((group) => emptyGroups.contains(group.tag));
@@ -248,8 +315,7 @@ class SingBoxConfigProvider {
     for (var group in allGroups) {
       final members = _groupMembers(group);
       members?.removeWhere((tag) => emptyGroups.contains(tag));
-      // sing-box 不支持只有一个出站的代理组 ！！
-      if (members?.isEmpty == true || members?.length == 1) {
+      if (members != null && removable(group, members)) {
         tempEmptyGroups.add(group.tag);
       }
     }
@@ -257,7 +323,12 @@ class SingBoxConfigProvider {
       emptyGroups.clear();
       emptyGroups.addAll(tempEmptyGroups);
       // 递归删除空代理组，直到没有空代理组为止
-      _removeEmptyGroup(emptyGroups: emptyGroups, allGroups: allGroups, singBox: singBox);
+      _removeEmptyGroup(
+        emptyGroups: emptyGroups,
+        allGroups: allGroups,
+        singBox: singBox,
+        removable: removable,
+      );
     }
   }
 
