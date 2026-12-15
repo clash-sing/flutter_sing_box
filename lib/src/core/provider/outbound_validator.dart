@@ -140,7 +140,10 @@ class OutboundValidator {
     if (reality is! Map || reality['enabled'] != true) return null;
     if (!utlsEnabled) return 'uTLS is required by reality client';
     final publicKey = reality['public_key'];
-    if (publicKey is! String || !_rawUrlBase64Key.hasMatch(publicKey)) return 'invalid public_key';
+    // 内核用 Go 的 base64.RawURLEncoding 解码，会忽略 \r 与 \n
+    if (publicKey is! String || !_rawUrlBase64Key.hasMatch(publicKey.replaceAll(RegExp(r'[\r\n]'), ''))) {
+      return 'invalid public_key';
+    }
     final shortId = reality['short_id'] ?? '';
     if (shortId is! String || !_shortId.hasMatch(shortId)) return 'invalid short_id: $shortId';
     return null;

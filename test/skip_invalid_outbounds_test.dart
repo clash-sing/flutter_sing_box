@@ -157,6 +157,18 @@ void main() {
           reason: '超过 16 位：sing-box 1.14.9 会直接崩溃');
     });
 
+    test('reality：public_key 里的 \\r、\\n 按内核的做法忽略；short_id 里的换行仍拒收', () {
+      // 内核用 Go 的 base64.RawURLEncoding 解码 public_key，会忽略 \r 与 \n
+      expect(reason(vless(reality(publicKey: '$realityKey\n'))), isNull, reason: '末尾带 \\n');
+      expect(reason(vless(reality(publicKey: '${'m' * 20}\r\n${'m' * 23}'))), isNull, reason: '中间带 \\r\\n');
+
+      expect(reason(vless(reality(publicKey: '\n'))), isNotNull, reason: '只有换行');
+      expect(reason(vless(reality(publicKey: '$realityKey '))), isNotNull, reason: '末尾带空格');
+      expect(reason(vless(reality(publicKey: '${'m' * 42}=\n'))), isNotNull, reason: '带填充');
+      // short_id 按十六进制解码，换行不被忽略
+      expect(reason(vless(reality(shortId: 'ab\n'))), isNotNull, reason: 'short_id 带换行');
+    });
+
     test('reality 没启用、或 TLS 没启用时不检查 reality 字段', () {
       expect(reason(vless({'enabled': true, 'reality': {'enabled': false, 'public_key': 'bad'}})), isNull);
       expect(reason(vless({'enabled': false, 'reality': {'enabled': true, 'public_key': 'bad'}})), isNull);
