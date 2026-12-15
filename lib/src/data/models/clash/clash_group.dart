@@ -14,6 +14,7 @@ class ClashGroup {
   /// 测速 URL（url-test 类分组使用）。
   String? url;
   /// 测速间隔（秒）。
+  @JsonKey(fromJson: _intFromJson)
   int? interval;
   /// 容差（毫秒，url-test 类分组使用）：新节点比当前节点快不到这个值时不换。
   @JsonKey(fromJson: _toleranceFromJson)
@@ -35,14 +36,18 @@ class ClashGroup {
   /// 序列化为 JSON。
   Map<String, dynamic> toJson() => _$ClashGroupToJson(this);
 
-  /// 容差可以写成数字或带引号的数字；其他写法以及不在 0..65535（内核按
-  /// uint16 读取）内的值返回 null，按没写处理。
+  /// 整数字段可以写成数字或带引号的数字；其他写法（含 `.inf`、`.nan`）返回
+  /// null，按没写处理。
+  static int? _intFromJson(Object? value) => switch (value) {
+    final num number when number.isFinite => number.toInt(),
+    final String text => int.tryParse(text.trim()),
+    _ => null,
+  };
+
+  /// 容差按 [_intFromJson] 读取；不在 0..65535（内核按 uint16 读取）内的值
+  /// 返回 null，按没写处理。
   static int? _toleranceFromJson(Object? value) {
-    final tolerance = switch (value) {
-      final num number => number.toInt(),
-      final String text => int.tryParse(text.trim()),
-      _ => null,
-    };
+    final tolerance = _intFromJson(value);
     return tolerance != null && tolerance >= 0 && tolerance <= 65535 ? tolerance : null;
   }
 }

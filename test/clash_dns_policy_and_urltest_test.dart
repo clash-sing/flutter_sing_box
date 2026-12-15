@@ -84,6 +84,34 @@ $proxies$groups''');
     });
   });
 
+  group('nameserver-policy 的值（续）', () {
+    test('列表里第一个服务器没有对应转换时用后面第一个能转换的', () {
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    '+.corp.example.com': ['system', 'dhcp://en0', '192.0.2.53', '192.0.2.54']
+$proxies$groups''');
+
+      final servers = serversOf(dns);
+      expect(servers, hasLength(1));
+      expect(servers.single['server'], '192.0.2.53');
+    });
+
+    test('带协议前缀但没有主机的写法跳过，不写出空地址的服务器', () {
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    'a.example.com': 'tls://:853'
+    'b.example.com': 'https:///dns-query'
+    'c.example.com': '192.0.2.53'
+$proxies$groups''');
+
+      final servers = serversOf(dns);
+      expect(servers, hasLength(1));
+      expect(servers.single['server'], '192.0.2.53');
+    });
+  });
+
   group('nameserver-policy 的键', () {
     test('geosite: / rule-set: 开头的键跳过，不会变成匹配不到任何域名的关键字', () {
       final (_, dns) = provide('''
@@ -165,8 +193,7 @@ dns:
     'geosite:cn': '192.0.2.53'
 $proxies$groups''');
 
-      expect(serversOf(dns), isEmpty);
-      expect(dns?.rules ?? [], isEmpty);
+      expect(dns, isNull);
     });
   });
 
@@ -220,6 +247,8 @@ proxy-groups:
       expect(toleranceOf('~'), 50);
       expect(toleranceOf('150'), 150);
       expect(toleranceOf('150.0'), 150);
+      expect(toleranceOf('.inf'), 50);
+      expect(toleranceOf('.nan'), 50);
     });
 
     test('tolerance 超出 0..65535 时按没写（50），边界值原样', () {
@@ -246,6 +275,13 @@ proxy-groups:
         expect((group.interval, group.idleTimeout), (expectedInterval, expectedIdle),
             reason: '订阅写 "$interval"');
       }
+    });
+
+    test('interval 写成带引号的数字时照常导入，其他写法按没写（3m）', () {
+      expect(withInterval('interval: "300",').interval, '5m');
+      expect(withInterval('interval: " 90 ",').interval, '90s');
+      expect(withInterval('interval: "fast",').interval, '3m');
+      expect(withInterval('interval: .inf,').interval, '3m');
     });
 
     test('interval 为 0 或负数时按没写（3m），也不写 idle_timeout', () {

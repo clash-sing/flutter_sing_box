@@ -72,8 +72,12 @@ class ClashProvider {
       // 认不出的键或服务器只跳过这一条策略：这些域名改走默认的 DNS，
       // 不让一条策略写出内核拒收的配置、整份订阅起不来
       final domains = _policyDomains(entry.key);
-      final uri = entry.value.isEmpty ? null : _policyUri(entry.value.first);
-      final dnsServer = uri == null ? null : _policyDnsServer(uri, i);
+      // 值是列表时用第一个能转换的服务器
+      final dnsServer = entry.value
+          .map(_policyUri)
+          .map((uri) => uri == null ? null : _policyDnsServer(uri, i))
+          .nonNulls
+          .firstOrNull;
       if (domains.isEmpty || dnsServer == null) {
         debugPrint('nameserver-policy 跳过：${entry.key}');
         continue;
@@ -127,10 +131,14 @@ class ClashProvider {
   }
 
   /// nameserver-policy 的服务器地址。没有协议前缀时按 mihomo 的约定当 UDP
-  /// 服务器，只认 IP（可带端口）；`system` 等其他写法返回 null。
+  /// 服务器，只认 IP（可带端口）；`system` 等其他写法、带前缀但没有主机的
+  /// 写法返回 null。
   static Uri? _policyUri(String value) {
     final text = value.trim();
-    if (text.contains('://')) return Uri.tryParse(text);
+    if (text.contains('://')) {
+      final uri = Uri.tryParse(text);
+      return uri != null && uri.host.isNotEmpty ? uri : null;
+    }
     if (InternetAddress.tryParse(text) != null) return Uri(scheme: 'udp', host: text);
     final uri = Uri.tryParse('udp://$text');
     return uri != null && InternetAddress.tryParse(uri.host) != null ? uri : null;
