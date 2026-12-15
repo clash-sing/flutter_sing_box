@@ -1,4 +1,4 @@
-import 'dart:convert';
+import '../../data/models/singbox/gen/outbound/outbound.dart' show kOutboundTypeNames;
 
 /// 导入时被跳过的出站。
 class SkippedOutbound {
@@ -43,6 +43,12 @@ class OutboundValidator {
     '2022-blake3-chacha20-poly1305': 32,
   };
 
+  /// 生成模型会输出 tls 字段的出站类型（模型里带 OutboundTLSOptions 字段）。
+  /// 其余已建模的类型读入时丢掉 tls，它不进最终配置，不用检查。
+  static const _typesWithTls = {
+    'anytls', 'http', 'hysteria', 'hysteria2', 'naive', 'shadowtls', 'trojan', 'tuic', 'vless', 'vmess',
+  };
+
   static const _vmessSecurities = {'', 'auto', 'none', 'zero', 'aes-128-cfb', 'aes-128-gcm', 'chacha20-poly1305'};
   static const _vlessFlows = {'', 'xtls-rprx-vision'};
   static const _tuicCongestionControls = {'', 'cubic', 'new_reno', 'bbr'};
@@ -77,7 +83,11 @@ class OutboundValidator {
       'tuic' => _checkTuic(outbound),
       _ => null,
     };
-    return reason ?? _checkTls(outbound['tls']);
+    if (reason != null) return reason;
+    // 未建模的类型由 UnknownOutbound 原样透传 tls，照样检查
+    final type = outbound['type'];
+    if (kOutboundTypeNames.contains(type) && !_typesWithTls.contains(type)) return null;
+    return _checkTls(outbound['tls']);
   }
 
   static String? _checkIn(String field, Object? value, Set<String> allowed) =>
@@ -99,7 +109,10 @@ class OutboundValidator {
     }
     for (final key in keys) {
       if (!_stdBase64.hasMatch(key)) return 'decode key: illegal base64 data';
-      final length = base64.decode(key).length;
+      // 按字符数与填充数算解码长度，不实际解码：填充前的未使用位不为零时 Dart 的
+      // base64 解码器会抛 FormatException
+      final padding = key.length - key.replaceAll('=', '').length;
+      final length = key.length ~/ 4 * 3 - padding;
       if (length != keyLength) return 'bad key length, required $keyLength, got $length';
     }
     return null;

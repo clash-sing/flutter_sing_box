@@ -156,8 +156,13 @@ class SingBoxConfigProvider {
   ///
   /// 一并去掉的：经被去掉的出站转发（detour）的节点、成员全被去掉的分组。清理的
   /// 引用：分组成员与 selector 的 default、route.final（不写时内核用第一个出站）、
-  /// 指向它们的路由规则（流量走后面的规则或 final）、DNS 服务器的 detour（改经
-  /// route.final 或第一个分组，不改成直连，避免原来经代理的 DNS 查询改走本地网络）。
+  /// 指向它们的路由规则（流量走后面的规则或 final）、DNS 服务器的 detour。
+  ///
+  /// DNS 服务器的 detour 按顺序改经：route.final（不是空 direct 时；指向 outbounds
+  /// 里找不到的标签时照用）→ 第一个分组 → 第一个存活的代理节点（不是分组，type
+  /// 不是 direct / block / dns）；三者都没有时才去掉 detour。不改成直连，避免原来
+  /// 经代理的 DNS 查询改走本地网络；不改经空 direct，内核对指向空 direct 的 detour
+  /// 报错（见 [SingBoxLegacyUpgrader.isEmptyDirect]）。
   static Map<String, dynamic> _dropInvalidOutbounds(
     Map<String, dynamic> config,
     List<SkippedOutbound> skipped,
@@ -215,10 +220,38 @@ class SingBoxConfigProvider {
     final servers = dns is Map ? dns['servers'] : null;
     if (servers is List) {
       final finalTag = route is Map ? route['final'] : null;
+      final finalOutbound = copyOutbounds
+          .whereType<Map<String, dynamic>>()
+          .where((outbound) => outbound['tag'] == finalTag)
+          .firstOrNull;
+      // 按生成模型序列化后的字段判断空 direct：模型没有的字段在最终配置里会消失
+      bool isEmptyDirect(Map<String, dynamic> outbound) {
+        try {
+          return SingBoxLegacyUpgrader.isEmptyDirect(Outbound.fromJson(outbound).toJson());
+        } catch (_) {
+          return SingBoxLegacyUpgrader.isEmptyDirect(outbound);
+        }
+      }
+      final usableFinal = finalTag is String &&
+              finalTag.isNotEmpty &&
+              (finalOutbound == null || !isEmptyDirect(finalOutbound))
+          ? finalTag
+          : null;
       final firstGroup = copyOutbounds
           .whereType<Map>()
           .firstWhere((outbound) => outbound['outbounds'] is List, orElse: () => {})['tag'];
-      final replacement = finalTag ?? firstGroup;
+      const nonProxyTypes = {'direct', 'block', 'dns'};
+      final firstProxy = copyOutbounds
+          .whereType<Map>()
+          .firstWhere(
+            (outbound) =>
+                outbound['outbounds'] is! List &&
+                !nonProxyTypes.contains(outbound['type']) &&
+                outbound['tag'] is String &&
+                (outbound['tag'] as String).isNotEmpty,
+            orElse: () => {},
+          )['tag'];
+      final replacement = usableFinal ?? firstGroup ?? firstProxy;
       for (final server in servers) {
         if (server is! Map || !dropped.contains(server['detour'])) continue;
         if (replacement is String) {

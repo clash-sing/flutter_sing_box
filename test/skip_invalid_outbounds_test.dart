@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
+import 'package:flutter_sing_box/src/core/provider/sing_box_legacy_upgrader.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 
@@ -93,6 +94,14 @@ void main() {
       expect(reason(ss('2022-blake3-aes-128-gcm', '$key16:')), isNotNull, reason: '空的一段');
     });
 
+    test('shadowsocks 2022：填充前的未使用位不为零时不抛异常，按字符数算解码长度', () {
+      final key = '${'A' * 21}B==';
+      String? Function() check(String method) => () => reason(ss(method, key));
+      expect(check('2022-blake3-aes-128-gcm'), returnsNormally);
+      expect(check('2022-blake3-aes-128-gcm')(), isNull, reason: '解码长度 16');
+      expect(check('2022-blake3-aes-256-gcm')(), 'bad key length, required 32, got 16');
+    });
+
     test('vless：flow 只能为空或 xtls-rprx-vision', () {
       final tls = {'enabled': true, 'server_name': 'example.com'};
       expect(reason(vless(tls)), isNull);
@@ -158,6 +167,16 @@ void main() {
       expect(reason(trojan({'enabled': false, 'fingerprint': 'bogus'})), isNull);
     });
 
+    test('生成模型不输出 tls 的类型不检查 tls 字段，输出 tls 的类型照旧检查', () {
+      const badTls = {'enabled': true, 'utls': {'enabled': true, 'fingerprint': 'none'}};
+      expect(reason({...ss('aes-128-gcm', 'pw'), 'tls': badTls}), isNull,
+          reason: 'shadowsocks 的 tls 字段不进最终配置');
+      expect(
+        reason({'type': 'trojan', 'tag': 'tj', 'server': '192.0.2.1', 'server_port': 443, 'password': 'pw', 'tls': badTls}),
+        isNotNull,
+      );
+    });
+
     test('分组和其他类型不检查', () {
       expect(reason({'type': 'selector', 'tag': 'proxy', 'outbounds': ['a']}), isNull);
       expect(reason({'type': 'direct', 'tag': 'direct'}), isNull);
@@ -207,8 +226,13 @@ proxy-groups:
       ]);
       final result = await SingBoxConfigProvider.provideWithSkipped(data);
       expect(result.skipped, isEmpty);
-      expect(jsonEncode(result.singBox.toJson()),
-          jsonEncode((await SingBoxConfigProvider.provide(data)).toJson()));
+      final json = result.singBox.toJson();
+      final outbounds = {for (final outbound in json['outbounds'] as List) outbound['tag']: outbound};
+      expect(outbounds.keys, containsAll(['node-a', 'node-b']));
+      expect(outbounds['proxy']['outbounds'], ['Auto', 'node-a', 'node-b']);
+      expect(outbounds['Auto']['outbounds'], ['node-a', 'node-b']);
+      expect(json['route']['final'], 'proxy');
+      expect(jsonEncode(json), jsonEncode((await SingBoxConfigProvider.provide(data)).toJson()));
     });
 
     group('原生 sing-box 配置（主路径，不换成模板）', () {
@@ -265,6 +289,65 @@ proxy-groups:
         expect(remote['detour'], 'proxy', reason: '原来经坏节点查询的 DNS 改经第一个分组，不改成直连');
       });
 
+      Map<String, dynamic> remoteServer(SingBox singBox) => (singBox.toJson()['dns']['servers'] as List)
+          .firstWhere((server) => server['tag'] == 'remote-node') as Map<String, dynamic>;
+
+      test('DNS 改经的出站：route.final 是空 direct 时不用它，改经第一个分组', () async {
+        for (final direct in [
+          {'type': 'direct', 'tag': 'direct'},
+          {'type': 'direct', 'tag': 'direct', 'domain_strategy': 'prefer_ipv4'},
+        ]) {
+          final input = config();
+          final outbounds = input['outbounds'] as List;
+          outbounds[outbounds.length - 1] = direct;
+          input['route']['final'] = 'direct';
+          final result = await SingBoxConfigProvider.provideWithSkipped(input);
+          expect(remoteServer(result.singBox)['detour'], 'proxy', reason: '$direct');
+        }
+      });
+
+      test('DNS 改经的出站：final 被去掉且没有分组时改经存活的代理节点，不改成直连', () async {
+        final input = config();
+        input['outbounds'] = [
+          {'type': 'direct', 'tag': 'direct'},
+          {'type': 'block', 'tag': 'block'},
+          {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
+          trojan('node-a'),
+        ];
+        final result = await SingBoxConfigProvider.provideWithSkipped(input);
+        expect(result.skipped.map((skipped) => skipped.tag), ['node-bad']);
+        expect(remoteServer(result.singBox)['detour'], 'node-a');
+      });
+
+      test('DNS 改经的出站：route.final 指向读不进模型的 direct 时导入不失败，DNS 不改经空 direct', () async {
+        final input = config();
+        final outbounds = input['outbounds'] as List;
+        outbounds[outbounds.length - 1] = {'type': 'direct', 'tag': 'direct', 'connect_timeout': 5};
+        input['route']['final'] = 'direct';
+        final result = await SingBoxConfigProvider.provideWithSkipped(input);
+        final json = result.singBox.toJson();
+        final byTag = {for (final outbound in json['outbounds'] as List) outbound['tag']: outbound};
+        final detour = remoteServer(result.singBox)['detour'];
+        expect(detour == null || !SingBoxLegacyUpgrader.isEmptyDirect(byTag[detour]), isTrue, reason: '$detour');
+      });
+
+      test('DNS 改经的出站：route.final 有效时照用 final', () async {
+        final input = config();
+        input['route']['final'] = 'node-a';
+        final result = await SingBoxConfigProvider.provideWithSkipped(input);
+        expect(remoteServer(result.singBox)['detour'], 'node-a');
+      });
+
+      test('DNS 改经的出站：没有分组也没有存活的代理节点时去掉 detour', () async {
+        final input = config();
+        input['outbounds'] = [
+          {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
+          {'type': 'direct', 'tag': 'direct'},
+        ];
+        final result = await SingBoxConfigProvider.provideWithSkipped(input);
+        expect(remoteServer(result.singBox).containsKey('detour'), isFalse);
+      });
+
       test('JSON 字符串与 Map 两种输入结果相同', () async {
         final fromMap = await SingBoxConfigProvider.provideWithSkipped(config());
         final fromString = await SingBoxConfigProvider.provideWithSkipped(jsonEncode(config()));
@@ -280,6 +363,9 @@ proxy-groups:
         expect((json['outbounds'] as List).map((outbound) => outbound['tag']),
             (clean['outbounds'] as List).map((outbound) => outbound['tag']));
         expect(json['route']['final'], 'node-bad');
+        expect(jsonEncode(json),
+            jsonEncode(SingBox.fromJson(SingBoxLegacyUpgrader.upgrade(config(ssKey: key16))).toJson()),
+            reason: '与只经升级器、不经跳过逻辑的结果相同');
         expect(jsonEncode(json), jsonEncode((await SingBoxConfigProvider.provide(config(ssKey: key16))).toJson()));
       });
     });
