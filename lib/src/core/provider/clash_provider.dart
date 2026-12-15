@@ -36,10 +36,9 @@ class ClashProvider {
                 if (rule.domainSuffix case final List suffixes when suffixes.isNotEmpty) {
                   for (var domain in suffixes) {
                     // 按域名后缀匹配：等于该域名或是它的子域，不按子串匹配；
-                    // 末尾表示根域的点不参与比较
+                    // 节点地址末尾表示根域的点不参与比较
                     final server = _withoutRootDot(element.server);
-                    final suffix = _withoutRootDot('$domain');
-                    if (server != null && (server == suffix || server.endsWith('.$suffix'))) {
+                    if (server != null && (server == domain || server.endsWith('.$domain'))) {
                       dialer.domainResolver = rule.server;
                       break;
                     }
@@ -126,14 +125,14 @@ class ClashProvider {
   /// nameserver-policy 的键拆成域名：以 `^` 开头的正则键整条保留；带前缀的
   /// 键（`geosite:`、`rule-set:` 等）要靠分类数据匹配，这里没有可转换的数据，
   /// 整条跳过，拆开的话前缀后的部分会被当成域名关键字；其余键按逗号拆成
-  /// 多个域名。
+  /// 多个域名，末尾表示根域的点去掉（内核按不带点的域名匹配）。
   static List<String> _policyDomains(String key) {
     final text = key.trim();
     if (text.startsWith('^')) return [text];
     if (text.contains(':')) return [];
     return text
         .split(',')
-        .map((part) => part.trim())
+        .map((part) => _withoutRootDot(part.trim())!)
         .where((part) => part.isNotEmpty)
         .toList();
   }

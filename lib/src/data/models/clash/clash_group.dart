@@ -45,8 +45,9 @@ class ClashGroup {
   };
 
   /// 容差按 [_intFromJson] 读取；不在 0..65535（内核按 uint16 读取）内的值
-  /// 返回 null，按没写处理。
+  /// 返回 null，按没写处理。小数先判断范围再取整。
   static int? _toleranceFromJson(Object? value) {
+    if (value is num && !(value >= 0 && value <= 65535)) return null;
     final tolerance = _intFromJson(value);
     return tolerance != null && tolerance >= 0 && tolerance <= 65535 ? tolerance : null;
   }

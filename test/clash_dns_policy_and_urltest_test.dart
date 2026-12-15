@@ -230,6 +230,8 @@ $groups''');
           (outbounds.firstWhere((outbound) => outbound.tag == tag) as DialerFields).domainResolver;
       expect(resolverOf('node-a'), isNotNull);
       expect(resolverOf('node-b'), isNotNull);
+      // 策略键末尾的点也不写进规则：内核按不带点的域名匹配
+      expect(routeRuleFor(dns, resolverOf('node-b') as String)['domain_suffix'], ['example.org']);
     });
   });
 
@@ -291,6 +293,8 @@ proxy-groups:
       expect(toleranceOf('-1'), 50);
       expect(toleranceOf('65536'), 50);
       expect(toleranceOf('"70000"'), 50);
+      expect(toleranceOf('-0.5'), 50);
+      expect(toleranceOf('65535.9'), 50);
       expect(toleranceOf('0'), 0);
       expect(toleranceOf('65535'), 65535);
     });
