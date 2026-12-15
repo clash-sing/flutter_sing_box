@@ -219,6 +219,21 @@ $proxies$groups''');
       }
       List<Object?> domainsOf(String field) => [for (final rule in rules) ...?(rule[field] as List?)];
       expect(domainsOf('domain'), containsAll(['example.com', 'a.example.com', 'b.example.com', 'c.example.com']));
+      expect(serversOf(dns).map((server) => server['server']).toList(),
+          ['192.0.2.55', '192.0.2.56', '192.0.2.57', '192.0.2.58'],
+          reason: '没有域名字符的键整条跳过，不生成这些策略的服务器');
+    });
+
+    test('所有键都没有域名字符时不生成 DNS 段', () {
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    '..': '192.0.2.53'
+    '+..,*..': '192.0.2.54'
+    ' +. ': '192.0.2.59'
+$proxies$groups''');
+
+      expect(dns, isNull);
     });
   });
 
