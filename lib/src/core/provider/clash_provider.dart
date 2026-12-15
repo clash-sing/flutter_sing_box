@@ -35,9 +35,11 @@ class ClashProvider {
               for (var rule in dnsRules.where((rule) => rule.action == 'evaluate')) {
                 if (rule.domainSuffix case final List suffixes when suffixes.isNotEmpty) {
                   for (var domain in suffixes) {
-                    // 按域名后缀匹配：等于该域名或是它的子域，不按子串匹配
-                    final server = element.server;
-                    if (server != null && (server == domain || server.endsWith('.$domain'))) {
+                    // 按域名后缀匹配：等于该域名或是它的子域，不按子串匹配；
+                    // 末尾表示根域的点不参与比较
+                    final server = _withoutRootDot(element.server);
+                    final suffix = _withoutRootDot('$domain');
+                    if (server != null && (server == suffix || server.endsWith('.$suffix'))) {
                       dialer.domainResolver = rule.server;
                       break;
                     }
@@ -117,10 +119,14 @@ class ClashProvider {
     }
   }
 
+  /// 去掉域名末尾表示根域的点（`example.com.` → `example.com`）。
+  static String? _withoutRootDot(String? domain) =>
+      domain != null && domain.endsWith('.') ? domain.substring(0, domain.length - 1) : domain;
+
   /// nameserver-policy 的键拆成域名：以 `^` 开头的正则键整条保留；带前缀的
-  /// 键（`geosite:`、`rule-set:` 等）整条跳过——mihomo 把这类键里逗号后的
-  /// 部分都当成分类名，这里没有分类数据可转换，拆开会被当成域名关键字；
-  /// 其余键按逗号拆成多个域名。
+  /// 键（`geosite:`、`rule-set:` 等）要靠分类数据匹配，这里没有可转换的数据，
+  /// 整条跳过，拆开的话前缀后的部分会被当成域名关键字；其余键按逗号拆成
+  /// 多个域名。
   static List<String> _policyDomains(String key) {
     final text = key.trim();
     if (text.startsWith('^')) return [text];
@@ -132,8 +138,8 @@ class ClashProvider {
         .toList();
   }
 
-  /// nameserver-policy 的服务器地址。没有协议前缀时按 mihomo 的约定当 UDP
-  /// 服务器，只认 IP（可带端口）；`system` 等其他写法、带前缀但没有主机的
+  /// nameserver-policy 的服务器地址。没有协议前缀时当 UDP 服务器，只认 IP
+  /// （可带端口）；`system` 等其他写法、带前缀但没有主机的
   /// 写法返回 null。
   static Uri? _policyUri(String value) {
     final text = value.trim();
@@ -650,8 +656,8 @@ extension ClashGroupExt on ClashGroup {
           ..interval = _singBoxInterval()
           // 内核要求 interval 不大于 idle_timeout（默认 30m），超过时一起调大
           ..idleTimeout = (interval ?? 0) > 1800 ? _singBoxInterval() : null
-          // 换节点时不断开已有连接（sing-box 与 mihomo 的默认行为）：断开会让
-          // 下载、通话、长连接在每次自动换节点时中断
+          // 不写 interrupt_exist_connections（sing-box 默认 false）：换节点时不断开
+          // 已有连接，断开会让下载、通话、长连接在每次自动换节点时中断
           ..tolerance = tolerance ?? 50;
       default:
         break;

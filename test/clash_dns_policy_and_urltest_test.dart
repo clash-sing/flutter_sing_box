@@ -214,6 +214,23 @@ $groups''');
       expect(resolverOf('node-a'), policyServer);
       expect(resolverOf('node-b'), isNull);
     });
+
+    test('节点地址或策略域名末尾带根域的点时照样匹配', () {
+      final (outbounds, dns) = provide('''
+dns:
+  nameserver-policy:
+    '+.example.cn': '192.0.2.53'
+    '+.example.org.': '192.0.2.54'
+proxies:
+  - {name: node-a, type: trojan, server: a.example.cn., port: 443, password: pw, sni: a.example.cn}
+  - {name: node-b, type: trojan, server: b.example.org, port: 443, password: pw, sni: b.example.org}
+$groups''');
+
+      Object? resolverOf(String tag) =>
+          (outbounds.firstWhere((outbound) => outbound.tag == tag) as DialerFields).domainResolver;
+      expect(resolverOf('node-a'), isNotNull);
+      expect(resolverOf('node-b'), isNotNull);
+    });
   });
 
   group('url-test 分组', () {
@@ -226,7 +243,7 @@ proxy-groups:
       return outbounds.whereType<UrltestOutbound>().single;
     }
 
-    test('换节点时不断开已有连接（与 sing-box、mihomo 的默认行为一致）', () {
+    test('换节点时不断开已有连接（sing-box 的默认值）', () {
       final group = urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, proxies: [node-a, node-b]}');
 
       expect(group.interruptExistConnections, isNot(isTrue));
