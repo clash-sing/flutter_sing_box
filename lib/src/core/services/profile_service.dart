@@ -36,6 +36,7 @@ class SubscriptionFetchResult {
   final UserInfo? userInfo;
 
   /// 导入时跳过的节点：内核会拒收的节点；原生 sing-box 配置还包括经它们转发（detour）的节点。
+  /// 原生配置读不进插件的配置模型时整份交给内核判定，不跳过节点，列表为空。
   /// 被一并去掉的分组，以及回退路径里原本就会丢弃的出站（类型未建模、解析失败），不在其中。
   final List<SkippedOutbound> skippedOutbounds;
 
