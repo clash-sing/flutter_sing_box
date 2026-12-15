@@ -391,10 +391,93 @@ proxy-groups:
           {'type': 'direct', 'tag': 'direct'},
         ];
         dropRulesTo(input, 'proxy');
+        final badReason = reason(input['outbounds'][0])!;
         await expectLater(
           SingBoxConfigProvider.provideWithSkipped(input),
-          throwsA(isA<Exception>().having((e) => '$e', 'message', contains('node-bad'))),
+          throwsA(isA<Exception>()
+              .having((e) => '$e', 'message', contains('node-bad'))
+              .having((e) => '$e', 'message', contains(badReason))),
         );
+      });
+
+      group('跳过坏节点后只剩没有标签的代理出站', () {
+        /// tag 为空串的 trojan 节点、坏节点 node-bad、direct；没有 route.final，规则与 detour
+        /// 都不指向 node-bad。
+        Map<String, dynamic> untaggedOnly() {
+          final input = config();
+          input['outbounds'] = [
+            trojan(''),
+            {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
+            {'type': 'direct', 'tag': 'direct'},
+          ];
+          dropRulesTo(input, 'proxy');
+          dropRulesTo(input, 'node-bad');
+          (input['route'] as Map).remove('final');
+          (input['dns']['servers'] as List).removeWhere((server) => server['tag'] == 'remote-node');
+          return input;
+        }
+
+        test('没有引用指向坏节点时导入不失败，坏节点去掉，没有标签的代理节点保留', () async {
+          final result = await SingBoxConfigProvider.provideWithSkipped(untaggedOnly());
+          final json = result.singBox.toJson();
+          expect(result.skipped.map((skipped) => skipped.tag), ['node-bad']);
+          expect(jsonEncode(json), isNot(contains('node-bad')));
+          final outbounds = json['outbounds'] as List;
+          expect(outbounds.where((outbound) => outbound['type'] == 'trojan').single['tag'], '');
+        });
+
+        test('只剩没有标签的 endpoint 时同样导入不失败', () async {
+          final input = untaggedOnly();
+          input['outbounds'] = [
+            {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
+            {'type': 'direct', 'tag': 'direct'},
+          ];
+          input['endpoints'] = [
+            {
+              'type': 'wireguard', 'address': ['10.0.0.2/32'], 'private_key': key32,
+              'peers': [
+                {'address': '192.0.2.1', 'port': 51820, 'public_key': key32, 'allowed_ips': ['0.0.0.0/0']},
+              ],
+            },
+          ];
+          final result = await SingBoxConfigProvider.provideWithSkipped(input);
+          final json = result.singBox.toJson();
+          expect(jsonEncode(json), isNot(contains('node-bad')));
+          expect((json['endpoints'] as List).single['type'], 'wireguard');
+        });
+
+        test('有引用指向坏节点时导入失败（没有带标签的出站可以改经），报错带节点名和拒收原因', () async {
+          final badReason = reason(ss('2022-blake3-aes-128-gcm', 'bad-key'))!;
+          final cases = <String, void Function(Map<String, dynamic>)>{
+            'route.final': (input) => input['route']['final'] = 'node-bad',
+            '路由规则的 outbound': (input) =>
+                (input['route']['rules'] as List).insert(0, {'domain_suffix': ['example.org'], 'outbound': 'node-bad'}),
+            'DNS 服务器的 detour': (input) => (input['dns']['servers'] as List)
+                .add({'type': 'https', 'tag': 'remote-node', 'server': '1.1.1.1', 'detour': 'node-bad'}),
+            'http_clients 的 detour': (input) => input['http_clients'] = [
+              {'tag': 'via-node', 'detour': 'node-bad'},
+            ],
+            '规则集 http_client 的 detour': (input) => (input['route']['rule_set'] as List).add({
+              'type': 'remote', 'tag': 'rs-example', 'format': 'binary', 'url': 'https://example.com/a.srs',
+              'http_client': {'detour': 'node-bad'},
+            }),
+            'ntp 的 detour': (input) =>
+                input['ntp'] = {'enabled': true, 'server': 'time.example.com', 'detour': 'node-bad'},
+            'clash_api 的 external_ui_download_detour': (input) =>
+                input['experimental']['clash_api']['external_ui_download_detour'] = 'node-bad',
+          };
+          for (final MapEntry(key: name, value: addReference) in cases.entries) {
+            final input = untaggedOnly();
+            addReference(input);
+            await expectLater(
+              SingBoxConfigProvider.provideWithSkipped(input),
+              throwsA(isA<Exception>()
+                  .having((e) => '$e', 'message', contains('node-bad'))
+                  .having((e) => '$e', 'message', contains(badReason))),
+              reason: name,
+            );
+          }
+        });
       });
 
       test('替代出站：route.final 是清理后只剩直连的分组时不用它，改经有代理成员的分组', () async {

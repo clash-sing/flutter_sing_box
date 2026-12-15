@@ -163,7 +163,8 @@ class SingBoxConfigProvider {
   /// 替代出站按顺序取 route.final（指向能走代理的出站或 endpoint 时）→ 第一个清理后
   /// 仍有能走代理的成员的 selector / urltest 分组 → 第一个代理节点（type 不是
   /// direct / block / dns）→ 第一个 endpoint。不改成直连，避免原来经代理的流量和
-  /// DNS 查询改走本地网络；都没有时抛出异常，带上跳过原因。
+  /// DNS 查询改走本地网络。都没有时：还剩没有标签的代理节点或 endpoint、而且上面这些
+  /// 引用都不指向被去掉的出站，照常返回；否则抛出异常，带上跳过原因。
   static Map<String, dynamic> _dropInvalidOutbounds(
     Map<String, dynamic> config,
     List<SkippedOutbound> skipped,
@@ -256,33 +257,44 @@ class SingBoxConfigProvider {
         remaining.where((outbound) => groupTypes.contains(outbound['type']) && isProxy(outbound)).firstOrNull?['tag'] ??
         remaining.where((outbound) => !groupTypes.contains(outbound['type']) && isProxy(outbound)).firstOrNull?['tag'] ??
         endpointTags.firstOrNull;
-    // 没有能走代理的出站时不返回只剩直连的配置：那样导入看似成功，流量和 DNS 实际全部直连
-    if (replacement == null) {
-      throw Exception('No usable proxy outbound left after skipping invalid nodes: ${skipped.join('; ')}');
-    }
 
-    if (route is Map) {
-      if (dropped.contains(route['final'])) route['final'] = replacement;
-      final rules = route['rules'];
-      if (rules is List) {
-        for (final rule in rules) {
-          if (rule is Map && dropped.contains(rule['outbound'])) rule['outbound'] = replacement;
-        }
-      }
-    }
-    void redirect(Object? holder, String key) {
-      if (holder is Map && dropped.contains(holder[key])) holder[key] = replacement;
-    }
+    // 指向出站的引用：route.final、路由规则的 outbound、客户端配置里的五处 detour
     Iterable<Object?> items(Object? list) => list is List ? list : const [];
     final dns = copy['dns'];
-    items(dns is Map ? dns['servers'] : null).forEach((server) => redirect(server, 'detour'));
-    items(copy['http_clients']).forEach((client) => redirect(client, 'detour'));
-    for (final ruleSet in items(route is Map ? route['rule_set'] : null)) {
-      if (ruleSet is Map) redirect(ruleSet['http_client'], 'detour');
-    }
-    redirect(copy['ntp'], 'detour');
     final experimental = copy['experimental'];
-    redirect(experimental is Map ? experimental['clash_api'] : null, 'external_ui_download_detour');
+    final references = <(Object?, String)>[
+      (route, 'final'),
+      for (final rule in items(route is Map ? route['rules'] : null)) (rule, 'outbound'),
+      for (final server in items(dns is Map ? dns['servers'] : null)) (server, 'detour'),
+      for (final client in items(copy['http_clients'])) (client, 'detour'),
+      for (final ruleSet in items(route is Map ? route['rule_set'] : null))
+        (ruleSet is Map ? ruleSet['http_client'] : null, 'detour'),
+      (copy['ntp'], 'detour'),
+      (experimental is Map ? experimental['clash_api'] : null, 'external_ui_download_detour'),
+    ];
+    bool pointsToDropped((Object?, String) reference) {
+      final (holder, key) = reference;
+      return holder is Map && dropped.contains(holder[key]);
+    }
+
+    if (replacement == null) {
+      // 没有标签的代理出站或 endpoint 内核照常加载（没有 route.final 时内核用第一个出站），
+      // 但不能按标签改经，有引用指向被去掉的出站时无法处理
+      bool untagged(Map outbound) => outbound['tag'] is! String || (outbound['tag'] as String).isEmpty;
+      final hasUntaggedProxy =
+          copyOutbounds.whereType<Map>().any((outbound) => untagged(outbound) &&
+              !groupTypes.contains(outbound['type']) && !nonProxyTypes.contains(outbound['type'])) ||
+          copyEndpoints.whereType<Map>().any(untagged);
+      // 没有能走代理的出站时不返回只剩直连的配置：那样导入看似成功，流量和 DNS 实际全部直连
+      if (!hasUntaggedProxy || references.any(pointsToDropped)) {
+        throw Exception('No usable proxy outbound left after skipping invalid nodes: ${skipped.join('; ')}');
+      }
+      return copy;
+    }
+
+    for (final (holder, key) in references) {
+      if (holder is Map && dropped.contains(holder[key])) holder[key] = replacement;
+    }
     return copy;
   }
 
