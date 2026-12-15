@@ -198,13 +198,17 @@ $proxies$groups''');
   });
 
   group('nameserver-policy 的键（末尾的点）', () {
-    test('只有点的段不会变成空的 domain_suffix（内核拒收空项）', () {
+    test('只有点或通配前缀的段跳过，不会变成空的 domain_suffix（内核拒收空项）', () {
       final (_, dns) = provide('''
 dns:
   nameserver-policy:
     '..': '192.0.2.53'
     '+..,*..': '192.0.2.54'
     'example.com.': '192.0.2.55'
+    'a.example.com,+.': '192.0.2.56'
+    'b.example.com, *.': '192.0.2.57'
+    'c.example.com,.': '192.0.2.58'
+    ' +. ': '192.0.2.59'
 $proxies$groups''');
 
       final rules = dns!.rules!.map((rule) => rule.toJson()).toList();
@@ -213,7 +217,8 @@ $proxies$groups''');
           expect((rule[field] as List?) ?? [], isNot(contains('')), reason: '$field 里有空项：$rule');
         }
       }
-      expect(rules.any((rule) => (rule['domain'] as List?)?.contains('example.com') ?? false), isTrue);
+      List<Object?> domainsOf(String field) => [for (final rule in rules) ...?(rule[field] as List?)];
+      expect(domainsOf('domain'), containsAll(['example.com', 'a.example.com', 'b.example.com', 'c.example.com']));
     });
   });
 

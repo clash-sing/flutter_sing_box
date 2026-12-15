@@ -136,7 +136,9 @@ class ClashProvider {
     return text
         .split(',')
         .map((part) => _withoutRootDot(part.trim())!)
-        .where((part) => part.isNotEmpty)
+        // 只有点或通配前缀的段（`.`、`+.`、`..`）没有域名，跳过：去掉前缀后是
+        // 空串，内核拒收空的 domain_suffix
+        .where((part) => RegExp(r'[^.+*]').hasMatch(part))
         .toList();
   }
 
