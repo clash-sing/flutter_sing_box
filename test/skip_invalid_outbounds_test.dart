@@ -126,10 +126,14 @@ void main() {
         'uuid': id, 'congestion_control': ?congestion,
         'tls': {'enabled': true, 'server_name': 'example.com'},
       };
-      for (final id in [uuid, uuid.replaceAll('-', ''), '{$uuid}', 'urn:uuid:$uuid', uuid.toUpperCase()]) {
+      final hex = uuid.replaceAll('-', '');
+      for (final id in [uuid, hex, '{$uuid}', '{$hex}', 'urn:uuid:$uuid', 'urn:uuid:$hex', uuid.toUpperCase()]) {
         expect(reason(tuic(id)), isNull, reason: id);
       }
-      expect(reason(tuic('abc')), isNotNull);
+      // urn:uuid: 前缀区分大小写
+      for (final id in ['abc', 'URN:UUID:$uuid', 'urn:uuid:{$uuid}', '{urn:uuid:$uuid}']) {
+        expect(reason(tuic(id)), isNotNull, reason: id);
+      }
       expect(reason(tuic(uuid, 'bbr')), isNull);
       expect(reason(tuic(uuid, 'BBR')), isNotNull);
     });
@@ -280,10 +284,9 @@ proxy-groups:
 
         final route = json['route'] as Map;
         final rules = route['rules'] as List;
-        expect(rules.where((rule) => rule['outbound'] == 'node-bad'), isEmpty,
-            reason: '指向坏节点的规则去掉，流量走后面的规则或 final');
-        expect(rules.length, (config()['route']['rules'] as List).length - 1, reason: '其余规则保留');
-        expect(route.containsKey('final'), isFalse, reason: 'final 不写时内核用第一个出站（这里是 proxy）');
+        expect(rules.length, (config()['route']['rules'] as List).length, reason: '规则一条不少');
+        expect(rules.first['outbound'], 'proxy', reason: '指向坏节点的规则改经第一个分组，不落到后面的规则或直连');
+        expect(route['final'], 'proxy', reason: 'final 指向坏节点时改经第一个分组');
 
         final remote = (json['dns']['servers'] as List).firstWhere((server) => server['tag'] == 'remote-node');
         expect(remote['detour'], 'proxy', reason: '原来经坏节点查询的 DNS 改经第一个分组，不改成直连');
@@ -292,10 +295,11 @@ proxy-groups:
       Map<String, dynamic> remoteServer(SingBox singBox) => (singBox.toJson()['dns']['servers'] as List)
           .firstWhere((server) => server['tag'] == 'remote-node') as Map<String, dynamic>;
 
-      test('DNS 改经的出站：route.final 是空 direct 时不用它，改经第一个分组', () async {
+      test('DNS 改经的出站：route.final 是 direct（空的或带字段的）时不用它，改经第一个分组', () async {
         for (final direct in [
           {'type': 'direct', 'tag': 'direct'},
           {'type': 'direct', 'tag': 'direct', 'domain_strategy': 'prefer_ipv4'},
+          {'type': 'direct', 'tag': 'direct', 'bind_interface': 'eth0'},
         ]) {
           final input = config();
           final outbounds = input['outbounds'] as List;
@@ -331,9 +335,21 @@ proxy-groups:
         expect(detour == null || !SingBoxLegacyUpgrader.isEmptyDirect(byTag[detour]), isTrue, reason: '$detour');
       });
 
-      test('DNS 改经的出站：route.final 有效时照用 final', () async {
+      test('DNS 改经的出站：route.final 有效时照用 final，指向坏节点的规则也改经 final', () async {
         final input = config();
         input['route']['final'] = 'node-a';
+        final result = await SingBoxConfigProvider.provideWithSkipped(input);
+        expect(remoteServer(result.singBox)['detour'], 'node-a');
+        expect((result.singBox.toJson()['route']['rules'] as List).first['outbound'], 'node-a');
+      });
+
+      test('DNS 改经的出站：带 outbounds 字段的 direct 不当作分组', () async {
+        final input = config();
+        input['outbounds'] = [
+          {'type': 'direct', 'tag': 'direct', 'outbounds': ['node-a']},
+          {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
+          trojan('node-a'),
+        ];
         final result = await SingBoxConfigProvider.provideWithSkipped(input);
         expect(remoteServer(result.singBox)['detour'], 'node-a');
       });
@@ -346,6 +362,47 @@ proxy-groups:
         ];
         final result = await SingBoxConfigProvider.provideWithSkipped(input);
         expect(remoteServer(result.singBox).containsKey('detour'), isFalse);
+        final route = result.singBox.toJson()['route'] as Map;
+        expect(route.containsKey('final'), isFalse);
+        expect(route['rules'] as List, hasLength((config()['route']['rules'] as List).length - 1),
+            reason: '没有可改经的出站时，指向坏节点的规则去掉');
+      });
+
+      test('其他位置的 detour（http_clients、规则集的 http_client、ntp）也改经第一个分组', () async {
+        final input = config();
+        input['http_clients'] = [
+          {'tag': 'default'},
+          {'tag': 'via-node', 'detour': 'node-bad'},
+        ];
+        (input['route']['rule_set'] as List).add({
+          'type': 'remote', 'tag': 'rs-example', 'format': 'binary', 'url': 'https://example.com/a.srs',
+          'http_client': {'detour': 'node-bad'},
+        });
+        input['ntp'] = {'enabled': true, 'server': 'time.example.com', 'detour': 'node-bad'};
+        final result = await SingBoxConfigProvider.provideWithSkipped(input);
+        final json = result.singBox.toJson();
+        expect(jsonEncode(json), isNot(contains('node-bad')));
+        expect((json['http_clients'] as List).last['detour'], 'proxy');
+        expect((json['route']['rule_set'] as List).last['http_client']['detour'], 'proxy');
+        expect(json['ntp']['detour'], 'proxy');
+      });
+
+      test('经坏节点转发的 endpoint 一起跳过，分组里也不再引用它', () async {
+        Map<String, dynamic> wireguard(String tag, {String? detour}) => {
+          'type': 'wireguard', 'tag': tag, 'address': ['10.0.0.2/32'], 'private_key': key32,
+          'peers': [
+            {'address': '192.0.2.1', 'port': 51820, 'public_key': key32, 'allowed_ips': ['0.0.0.0/0']},
+          ],
+          'detour': ?detour,
+        };
+        final input = config();
+        input['endpoints'] = [wireguard('wg-chained', detour: 'node-bad'), wireguard('wg-a')];
+        input['outbounds'][0]['outbounds'] = [...input['outbounds'][0]['outbounds'], 'wg-chained', 'wg-a'];
+        final result = await SingBoxConfigProvider.provideWithSkipped(input);
+        final json = result.singBox.toJson();
+        expect(result.skipped.map((skipped) => skipped.tag), containsAll(['node-bad', 'wg-chained']));
+        expect((json['endpoints'] as List).map((endpoint) => endpoint['tag']), ['wg-a']);
+        expect(json['outbounds'][0]['outbounds'], ['auto', 'node-a', 'wg-a']);
       });
 
       test('JSON 字符串与 Map 两种输入结果相同', () async {

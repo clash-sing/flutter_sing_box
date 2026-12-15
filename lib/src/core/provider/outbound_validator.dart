@@ -67,11 +67,11 @@ class OutboundValidator {
   /// sing-box 1.14.9 解码时越界、进程直接崩溃（common/tls/reality_client.go）。
   static final _shortId = RegExp(r'^(?:[0-9A-Fa-f]{2}){0,8}$');
 
-  /// 内核认的 UUID 写法：标准格式、32 位十六进制、带花括号或 urn:uuid: 前缀。
+  /// 内核认的 UUID 写法（gofrs/uuid 的 FromString）：标准格式或 32 位十六进制，
+  /// 可带花括号或 urn:uuid: 前缀（前缀区分大小写，十六进制不区分）。
   static final _uuid = RegExp(
-    r'^(?:(?:urn:uuid:)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})'
-    r'|\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}|[0-9a-f]{32})$',
-    caseSensitive: false,
+    r'^(?:urn:uuid:)?(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})$'
+    r'|^\{(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})\}$',
   );
 
   /// 内核会拒收 [outbound] 时返回原因，否则返回 null。

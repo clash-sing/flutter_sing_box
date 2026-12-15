@@ -154,15 +154,15 @@ class SingBoxConfigProvider {
   /// 主路径（订阅自带完整的 sing-box 配置）：去掉内核会拒收的节点，并清理对它们的
   /// 引用，订阅自己的分组、路由、DNS 原样保留（不换成模板）。
   ///
-  /// 一并去掉的：经被去掉的出站转发（detour）的节点、成员全被去掉的分组。清理的
-  /// 引用：分组成员与 selector 的 default、route.final（不写时内核用第一个出站）、
-  /// 指向它们的路由规则（流量走后面的规则或 final）、DNS 服务器的 detour。
+  /// 一并去掉的：经被去掉的出站转发（detour）的节点与 endpoint、成员全被去掉的
+  /// 分组。分组成员里去掉它们；selector 的 default 指向它们时去掉 default。
   ///
-  /// DNS 服务器的 detour 按顺序改经：route.final（不是空 direct 时；指向 outbounds
-  /// 里找不到的标签时照用）→ 第一个分组 → 第一个存活的代理节点（不是分组，type
-  /// 不是 direct / block / dns）；三者都没有时才去掉 detour。不改成直连，避免原来
-  /// 经代理的 DNS 查询改走本地网络；不改经空 direct，内核对指向空 direct 的 detour
-  /// 报错（见 [SingBoxLegacyUpgrader.isEmptyDirect]）。
+  /// 其余指向它们的引用（route.final、路由规则的 outbound、inbounds 以外各处的
+  /// detour，如 DNS 服务器、http_clients、规则集的 http_client、ntp）改经替代出站：
+  /// 按顺序取 route.final（指向保留下来的代理类出站或 endpoint 时）→ 第一个
+  /// selector / urltest 分组 → 第一个代理节点（type 不是 direct / block / dns）。
+  /// 不改成直连，避免原来经代理的流量和 DNS 查询改走本地网络。三者都没有时，
+  /// 去掉 final、这些规则和 detour。
   static Map<String, dynamic> _dropInvalidOutbounds(
     Map<String, dynamic> config,
     List<SkippedOutbound> skipped,
@@ -182,10 +182,11 @@ class SingBoxConfigProvider {
 
     final copy = jsonDecode(jsonEncode(config)) as Map<String, dynamic>;
     final List<dynamic> copyOutbounds = copy['outbounds'];
+    final List<dynamic> copyEndpoints = copy['endpoints'] is List ? copy['endpoints'] : [];
     var changed = true;
     while (changed) {
       changed = false;
-      for (final outbound in copyOutbounds) {
+      for (final outbound in [...copyOutbounds, ...copyEndpoints]) {
         if (outbound is! Map || outbound['tag'] is! String || dropped.contains(outbound['tag'])) continue;
         final detour = outbound['detour'];
         final members = outbound['outbounds'];
@@ -203,63 +204,63 @@ class SingBoxConfigProvider {
         }
       }
     }
-    copyOutbounds.removeWhere((outbound) => outbound is Map && dropped.contains(outbound['tag']));
+    bool isDropped(Object? outbound) => outbound is Map && dropped.contains(outbound['tag']);
+    copyOutbounds.removeWhere(isDropped);
+    copyEndpoints.removeWhere(isDropped);
     for (final outbound in copyOutbounds) {
       if (outbound is! Map) continue;
       final members = outbound['outbounds'];
       if (members is List) members.removeWhere(dropped.contains);
       if (dropped.contains(outbound['default'])) outbound.remove('default');
     }
+
+    const groupTypes = {'selector', 'urltest'};
+    const nonProxyTypes = {'direct', 'block', 'dns'};
+    final remaining = copyOutbounds
+        .whereType<Map>()
+        .where((outbound) => outbound['tag'] is String && (outbound['tag'] as String).isNotEmpty)
+        .toList();
     final route = copy['route'];
+    final finalTag = route is Map ? route['final'] : null;
+    final finalOutbound = remaining.where((outbound) => outbound['tag'] == finalTag).firstOrNull;
+    final usableFinal = finalOutbound != null
+        ? (nonProxyTypes.contains(finalOutbound['type']) ? null : finalTag as String)
+        : copyEndpoints.any((endpoint) => endpoint is Map && endpoint['tag'] == finalTag)
+            ? finalTag as String
+            : null;
+    final String? replacement = usableFinal ??
+        remaining.where((outbound) => groupTypes.contains(outbound['type'])).firstOrNull?['tag'] ??
+        remaining
+            .where((outbound) => !groupTypes.contains(outbound['type']) && !nonProxyTypes.contains(outbound['type']))
+            .firstOrNull?['tag'];
+
     if (route is Map) {
-      if (dropped.contains(route['final'])) route.remove('final');
+      if (dropped.contains(route['final'])) {
+        replacement != null ? route['final'] = replacement : route.remove('final');
+      }
       final rules = route['rules'];
-      if (rules is List) rules.removeWhere((rule) => rule is Map && dropped.contains(rule['outbound']));
+      if (rules is List) {
+        for (final rule in rules) {
+          if (rule is Map && dropped.contains(rule['outbound']) && replacement != null) {
+            rule['outbound'] = replacement;
+          }
+        }
+        rules.removeWhere((rule) => rule is Map && dropped.contains(rule['outbound']));
+      }
     }
-    final dns = copy['dns'];
-    final servers = dns is Map ? dns['servers'] : null;
-    if (servers is List) {
-      final finalTag = route is Map ? route['final'] : null;
-      final finalOutbound = copyOutbounds
-          .whereType<Map<String, dynamic>>()
-          .where((outbound) => outbound['tag'] == finalTag)
-          .firstOrNull;
-      // 按生成模型序列化后的字段判断空 direct：模型没有的字段在最终配置里会消失
-      bool isEmptyDirect(Map<String, dynamic> outbound) {
-        try {
-          return SingBoxLegacyUpgrader.isEmptyDirect(Outbound.fromJson(outbound).toJson());
-        } catch (_) {
-          return SingBoxLegacyUpgrader.isEmptyDirect(outbound);
+    void redirectDetours(Object? node) {
+      if (node is Map) {
+        if (dropped.contains(node['detour'])) {
+          replacement != null ? node['detour'] = replacement : node.remove('detour');
         }
+        node.values.forEach(redirectDetours);
+      } else if (node is List) {
+        node.forEach(redirectDetours);
       }
-      final usableFinal = finalTag is String &&
-              finalTag.isNotEmpty &&
-              (finalOutbound == null || !isEmptyDirect(finalOutbound))
-          ? finalTag
-          : null;
-      final firstGroup = copyOutbounds
-          .whereType<Map>()
-          .firstWhere((outbound) => outbound['outbounds'] is List, orElse: () => {})['tag'];
-      const nonProxyTypes = {'direct', 'block', 'dns'};
-      final firstProxy = copyOutbounds
-          .whereType<Map>()
-          .firstWhere(
-            (outbound) =>
-                outbound['outbounds'] is! List &&
-                !nonProxyTypes.contains(outbound['type']) &&
-                outbound['tag'] is String &&
-                (outbound['tag'] as String).isNotEmpty,
-            orElse: () => {},
-          )['tag'];
-      final replacement = usableFinal ?? firstGroup ?? firstProxy;
-      for (final server in servers) {
-        if (server is! Map || !dropped.contains(server['detour'])) continue;
-        if (replacement is String) {
-          server['detour'] = replacement;
-        } else {
-          server.remove('detour');
-        }
-      }
+    }
+    // inbounds 的 detour 指向的是入站，不处理
+    for (final entry in copy.entries) {
+      if (entry.key != 'inbounds') redirectDetours(entry.value);
     }
     return copy;
   }
