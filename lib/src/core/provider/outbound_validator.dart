@@ -107,7 +107,9 @@ class OutboundValidator {
     if (keys.length > 1 && method == '2022-blake3-chacha20-poly1305') {
       return 'Shadowsocks 2022 EIH support only available in AES ciphers';
     }
-    for (final key in keys) {
+    for (final rawKey in keys) {
+      // 内核用 Go 的 base64.StdEncoding 解码，会忽略 \r 与 \n
+      final key = rawKey.replaceAll(RegExp(r'[\r\n]'), '');
       if (!_stdBase64.hasMatch(key)) return 'decode key: illegal base64 data';
       // 按字符数与填充数算解码长度，不实际解码：填充前的未使用位不为零时 Dart 的
       // base64 解码器会抛 FormatException

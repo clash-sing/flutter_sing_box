@@ -92,6 +92,10 @@ void main() {
       expect(reason(ss('2022-blake3-chacha20-poly1305', '$key32:$key32')), isNotNull,
           reason: 'chacha20 只能有一段密钥');
       expect(reason(ss('2022-blake3-aes-128-gcm', '$key16:')), isNotNull, reason: '空的一段');
+      expect(reason(ss('2022-blake3-aes-128-gcm', '$key16\n')), isNull,
+          reason: '内核按 Go 的 base64 解码，忽略换行');
+      expect(reason(ss('2022-blake3-aes-128-gcm', '${key16.substring(0, 8)}\r\n${key16.substring(8)}')), isNull,
+          reason: '中间的换行同样忽略');
     });
 
     test('shadowsocks 2022：填充前的未使用位不为零时不抛异常，按字符数算解码长度', () {
