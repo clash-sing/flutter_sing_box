@@ -16,15 +16,10 @@ OutboundTLSOptions _$OutboundTLSOptionsFromJson(Map<String, dynamic> json) =>
       ..alpn = json['alpn']
       ..minVersion = json['min_version'] as String?
       ..maxVersion = json['max_version'] as String?
-      ..cipherSuites = (json['cipher_suites'] as List<dynamic>?)
-          ?.map((e) => e as String)
-          .toList()
-      ..curvePreferences = (json['curve_preferences'] as List<dynamic>?)
-          ?.map((e) => e as String)
-          .toList()
+      ..cipherSuites = json['cipher_suites']
+      ..curvePreferences = json['curve_preferences']
       ..certificate = json['certificate']
       ..certificatePath = json['certificate_path'] as String?
-      ..certificateSha256 = json['certificate_sha256']
       ..certificatePublicKeySha256 = json['certificate_public_key_sha256']
       ..clientCertificate = json['client_certificate']
       ..clientCertificatePath = json['client_certificate_path'] as String?
@@ -64,7 +59,6 @@ Map<String, dynamic> _$OutboundTLSOptionsToJson(OutboundTLSOptions instance) =>
       'curve_preferences': ?instance.curvePreferences,
       'certificate': ?instance.certificate,
       'certificate_path': ?instance.certificatePath,
-      'certificate_sha256': ?instance.certificateSha256,
       'certificate_public_key_sha256': ?instance.certificatePublicKeySha256,
       'client_certificate': ?instance.clientCertificate,
       'client_certificate_path': ?instance.clientCertificatePath,

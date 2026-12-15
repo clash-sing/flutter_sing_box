@@ -10,8 +10,8 @@ DhcpDNSServer _$DhcpDNSServerFromJson(Map<String, dynamic> json) =>
     DhcpDNSServer(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -64,8 +64,8 @@ Map<String, dynamic> _$DhcpDNSServerToJson(DhcpDNSServer instance) =>
 
 FakeipDNSServer _$FakeipDNSServerFromJson(Map<String, dynamic> json) =>
     FakeipDNSServer(tag: json['tag'] as String)
-      ..inet4Range = json['inet4_range']
-      ..inet6Range = json['inet6_range'];
+      ..inet4Range = json['inet4_range'] as String?
+      ..inet6Range = json['inet6_range'] as String?;
 
 Map<String, dynamic> _$FakeipDNSServerToJson(FakeipDNSServer instance) =>
     <String, dynamic>{
@@ -78,8 +78,8 @@ H3DNSServer _$H3DNSServerFromJson(Map<String, dynamic> json) =>
     H3DNSServer(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -156,8 +156,8 @@ HttpsDNSServer _$HttpsDNSServerFromJson(Map<String, dynamic> json) =>
     HttpsDNSServer(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -222,8 +222,8 @@ LocalDNSServer _$LocalDNSServerFromJson(Map<String, dynamic> json) =>
     LocalDNSServer(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -276,8 +276,8 @@ MdnsDNSServer _$MdnsDNSServerFromJson(Map<String, dynamic> json) =>
     MdnsDNSServer(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -362,8 +362,8 @@ QuicDNSServer _$QuicDNSServerFromJson(Map<String, dynamic> json) =>
     QuicDNSServer(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -446,8 +446,8 @@ TcpDNSServer _$TcpDNSServerFromJson(Map<String, dynamic> json) =>
     TcpDNSServer(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -500,8 +500,8 @@ TlsDNSServer _$TlsDNSServerFromJson(Map<String, dynamic> json) =>
     TlsDNSServer(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -558,8 +558,8 @@ UdpDNSServer _$UdpDNSServerFromJson(Map<String, dynamic> json) =>
     UdpDNSServer(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']

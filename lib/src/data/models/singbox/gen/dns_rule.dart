@@ -115,12 +115,6 @@ class DNSRule {
   /// 对应 JSON 键 `preferred_by`，可空（null 不参与序列化）。
   @JsonKey(name: 'preferred_by')
   Object? preferredBy;
-  /// 对应 JSON 键 `dns_server_address`，可空（null 不参与序列化）。
-  @JsonKey(name: 'dns_server_address')
-  Object? dnsServerAddress;
-  /// 对应 JSON 键 `dns_search_domain`，可空（null 不参与序列化）。
-  @JsonKey(name: 'dns_search_domain')
-  Object? dnsSearchDomain;
   /// 对应 JSON 键 `rule_set`，可空（null 不参与序列化）。
   @JsonKey(name: 'rule_set')
   Object? ruleSet;
@@ -174,7 +168,7 @@ class DNSRule {
   int? rewriteTtl;
   /// 对应 JSON 键 `client_subnet`，可空（null 不参与序列化）。
   @JsonKey(name: 'client_subnet')
-  Object? clientSubnet;
+  String? clientSubnet;
   /// 对应 JSON 键 `remove_client_subnet`，可空（null 不参与序列化）。
   @JsonKey(name: 'remove_client_subnet')
   bool? removeClientSubnet;

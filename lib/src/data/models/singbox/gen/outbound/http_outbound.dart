@@ -25,32 +25,6 @@ class HttpOutbound extends Outbound with DialerFields {
   String? path;
   /// 对应 JSON 键 `headers`，可空（null 不参与序列化）。
   HTTPHeader? headers;
-  /// 对应 JSON 键 `version`，可空（null 不参与序列化）。
-  int? version;
-  /// 对应 JSON 键 `disable_version_fallback`，可空（null 不参与序列化）。
-  @JsonKey(name: 'disable_version_fallback')
-  bool? disableVersionFallback;
-  /// 对应 JSON 键 `idle_timeout`，可空（null 不参与序列化）。
-  @JsonKey(name: 'idle_timeout')
-  String? idleTimeout;
-  /// 对应 JSON 键 `keep_alive_period`，可空（null 不参与序列化）。
-  @JsonKey(name: 'keep_alive_period')
-  String? keepAlivePeriod;
-  /// 对应 JSON 键 `stream_receive_window`，可空（null 不参与序列化）。
-  @JsonKey(name: 'stream_receive_window')
-  Object? streamReceiveWindow;
-  /// 对应 JSON 键 `connection_receive_window`，可空（null 不参与序列化）。
-  @JsonKey(name: 'connection_receive_window')
-  Object? connectionReceiveWindow;
-  /// 对应 JSON 键 `max_concurrent_streams`，可空（null 不参与序列化）。
-  @JsonKey(name: 'max_concurrent_streams')
-  int? maxConcurrentStreams;
-  /// 对应 JSON 键 `initial_packet_size`，可空（null 不参与序列化）。
-  @JsonKey(name: 'initial_packet_size')
-  int? initialPacketSize;
-  /// 对应 JSON 键 `disable_path_mtu_discovery`，可空（null 不参与序列化）。
-  @JsonKey(name: 'disable_path_mtu_discovery')
-  bool? disablePathMtuDiscovery;
 
   /// 以 [tag] 构造；可空字段省略时为 `null`。
   HttpOutbound({

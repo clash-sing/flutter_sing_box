@@ -20,7 +20,9 @@ void main() {
     });
     SingBoxSchemaValidator.resetCache();
     await SingBoxSchemaValidator.instance(
-      assetLoader: (_) => File('assets/schemas/singbox_schema.json').readAsString(),
+      assetLoader: (_) => File(
+        kSingBoxSchemaAsset.replaceFirst('packages/flutter_sing_box/', ''),
+      ).readAsString(),
     );
   });
 

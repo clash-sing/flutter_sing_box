@@ -45,8 +45,6 @@ NestedRule _$NestedRuleFromJson(Map<String, dynamic> json) => NestedRule()
   ..sourceMacAddress = json['source_mac_address']
   ..sourceHostname = json['source_hostname']
   ..preferredBy = json['preferred_by']
-  ..dnsServerAddress = json['dns_server_address']
-  ..dnsSearchDomain = json['dns_search_domain']
   ..ruleSet = json['rule_set']
   ..ruleSetIpCidrMatchSource = json['rule_set_ip_cidr_match_source'] as bool?
   ..invert = json['invert'] as bool?
@@ -95,8 +93,6 @@ Map<String, dynamic> _$NestedRuleToJson(NestedRule instance) =>
       'source_mac_address': ?instance.sourceMacAddress,
       'source_hostname': ?instance.sourceHostname,
       'preferred_by': ?instance.preferredBy,
-      'dns_server_address': ?instance.dnsServerAddress,
-      'dns_search_domain': ?instance.dnsSearchDomain,
       'rule_set': ?instance.ruleSet,
       'rule_set_ip_cidr_match_source': ?instance.ruleSetIpCidrMatchSource,
       'invert': ?instance.invert,

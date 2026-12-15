@@ -36,7 +36,7 @@ class DNS {
   Object? optimistic;
   /// 对应 JSON 键 `client_subnet`，可空（null 不参与序列化）。
   @JsonKey(name: 'client_subnet')
-  Object? clientSubnet;
+  String? clientSubnet;
 
   /// 构造实例；可空字段省略时为 `null`。
   DNS();

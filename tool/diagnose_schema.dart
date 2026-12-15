@@ -5,13 +5,15 @@ import 'dart:io';
 
 import 'package:json_schema_builder/json_schema_builder.dart';
 
+import 'src/core_version.dart';
+
 void main(List<String> args) {
   final configPath = args.isNotEmpty
       ? args.first
       : 'assets/configs/demo_config.json';
+  final schemaPath = schemaRelativePathForVersion(readLibboxVersion());
   final schemaMap =
-      jsonDecode(File('assets/schemas/singbox_schema.json').readAsStringSync())
-          as Map<String, dynamic>;
+      jsonDecode(File(schemaPath).readAsStringSync()) as Map<String, dynamic>;
   // 与 SingBoxSchemaValidator.fromMap 一致：剥掉 $schema 保证离线
   schemaMap.remove(r'$schema');
   final config =

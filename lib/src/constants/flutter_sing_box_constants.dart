@@ -1,3 +1,5 @@
+import '../data/models/singbox/gen/singbox_version.dart';
+
 /// flutter_sing_box 插件全局共享常量。
 abstract class FlutterSingBoxConstants {
   /// 插件内置 sing-box 配置模板的资产路径。
@@ -7,10 +9,10 @@ abstract class FlutterSingBoxConstants {
   /// 插件内置 sing-box JSON Schema（draft 2020-12）的资产路径，
   /// 供订阅导入时校验配置。
   ///
-  /// schema 与 sing-box 内核版本强绑定，升级内核时需同步替换本文件
-  /// （test/ 下的校验测试是替换后的回归闸门）。
-  static const schemaConfig =
-      'packages/flutter_sing_box/assets/schemas/singbox_schema.json';
+  /// 已废弃，请直接使用顶层常量 [kSingBoxSchemaAsset]（由 `tool/gen_models.dart`
+  /// 按 `android/build.gradle.kts` 的 `libbox` 版本号自动生成）。
+  @Deprecated('Use kSingBoxSchemaAsset instead')
+  static const schemaConfig = kSingBoxSchemaAsset;
 
   /// 标记本地文件订阅的 URI 前缀（全平台统一）。
   ///

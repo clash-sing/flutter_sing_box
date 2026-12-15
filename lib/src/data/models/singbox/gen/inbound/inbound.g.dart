@@ -11,8 +11,8 @@ MixedInbound _$MixedInboundFromJson(Map<String, dynamic> json) =>
       ..detour = json['detour'] as String?
       ..udpTimeout = json['udp_timeout']
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -30,7 +30,7 @@ MixedInbound _$MixedInboundFromJson(Map<String, dynamic> json) =>
       ..networkType = json['network_type']
       ..fallbackNetworkType = json['fallback_network_type']
       ..fallbackDelay = json['fallback_delay'] as String?
-      ..listen = json['listen']
+      ..listen = json['listen'] as String?
       ..listenPort = (json['listen_port'] as num?)?.toInt()
       ..users = (json['users'] as List<dynamic>?)
           ?.map((e) => User.fromJson(e as Map<String, dynamic>))
@@ -77,8 +77,8 @@ TunInbound _$TunInboundFromJson(Map<String, dynamic> json) =>
       ..detour = json['detour'] as String?
       ..udpTimeout = json['udp_timeout']
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -108,7 +108,6 @@ TunInbound _$TunInboundFromJson(Map<String, dynamic> json) =>
       ..autoRedirectInputMark = json['auto_redirect_input_mark']
       ..autoRedirectOutputMark = json['auto_redirect_output_mark']
       ..autoRedirectResetMark = json['auto_redirect_reset_mark']
-      ..autoRedirectTproxyMark = json['auto_redirect_tproxy_mark']
       ..autoRedirectNfqueue = (json['auto_redirect_nfqueue'] as num?)?.toInt()
       ..autoRedirectIproute2FallbackRuleIndex =
           (json['auto_redirect_iproute2_fallback_rule_index'] as num?)?.toInt()
@@ -133,7 +132,7 @@ TunInbound _$TunInboundFromJson(Map<String, dynamic> json) =>
       ..udpMapping = json['udp_mapping'] as String?
       ..udpFiltering = json['udp_filtering'] as String?
       ..udpNatMax = (json['udp_nat_max'] as num?)?.toInt()
-      ..multiQueue = json['multi_queue'] as bool?
+      ..stack = json['stack'] as String?
       ..platform = json['platform'] == null
           ? null
           : TunPlatformOptions.fromJson(
@@ -177,7 +176,6 @@ Map<String, dynamic> _$TunInboundToJson(TunInbound instance) =>
       'auto_redirect_input_mark': ?instance.autoRedirectInputMark,
       'auto_redirect_output_mark': ?instance.autoRedirectOutputMark,
       'auto_redirect_reset_mark': ?instance.autoRedirectResetMark,
-      'auto_redirect_tproxy_mark': ?instance.autoRedirectTproxyMark,
       'auto_redirect_nfqueue': ?instance.autoRedirectNfqueue,
       'auto_redirect_iproute2_fallback_rule_index':
           ?instance.autoRedirectIproute2FallbackRuleIndex,
@@ -202,6 +200,6 @@ Map<String, dynamic> _$TunInboundToJson(TunInbound instance) =>
       'udp_mapping': ?instance.udpMapping,
       'udp_filtering': ?instance.udpFiltering,
       'udp_nat_max': ?instance.udpNatMax,
-      'multi_queue': ?instance.multiQueue,
+      'stack': ?instance.stack,
       'platform': ?instance.platform?.toJson(),
     };

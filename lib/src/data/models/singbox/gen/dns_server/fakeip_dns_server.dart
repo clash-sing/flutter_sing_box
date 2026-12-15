@@ -12,10 +12,10 @@ class FakeipDNSServer extends DNSServer {
   String tag;
   /// 对应 JSON 键 `inet4_range`，可空（null 不参与序列化）。
   @JsonKey(name: 'inet4_range')
-  Object? inet4Range;
+  String? inet4Range;
   /// 对应 JSON 键 `inet6_range`，可空（null 不参与序列化）。
   @JsonKey(name: 'inet6_range')
-  Object? inet6Range;
+  String? inet6Range;
 
   /// 以 [tag] 构造；可空字段省略时为 `null`。
   FakeipDNSServer({

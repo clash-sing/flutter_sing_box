@@ -12,9 +12,8 @@ CacheFileOptions _$CacheFileOptionsFromJson(Map<String, dynamic> json) =>
       ..path = json['path'] as String?
       ..cacheId = json['cache_id'] as String?
       ..storeFakeip = json['store_fakeip'] as bool?
-      ..storeDns = json['store_dns'] as bool?
-      ..bufferSize = json['buffer_size']
-      ..flushInterval = json['flush_interval'] as String?;
+      ..rdrcTimeout = json['rdrc_timeout'] as String?
+      ..storeDns = json['store_dns'] as bool?;
 
 Map<String, dynamic> _$CacheFileOptionsToJson(CacheFileOptions instance) =>
     <String, dynamic>{
@@ -22,7 +21,6 @@ Map<String, dynamic> _$CacheFileOptionsToJson(CacheFileOptions instance) =>
       'path': ?instance.path,
       'cache_id': ?instance.cacheId,
       'store_fakeip': ?instance.storeFakeip,
+      'rdrc_timeout': ?instance.rdrcTimeout,
       'store_dns': ?instance.storeDns,
-      'buffer_size': ?instance.bufferSize,
-      'flush_interval': ?instance.flushInterval,
     };

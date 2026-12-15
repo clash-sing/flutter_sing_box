@@ -25,8 +25,9 @@ void main() {
     ) as Map<String, dynamic>;
     // 纯 dart 测试无 asset bundle，注入文件读取；忽略传入的 asset 路径
     validator = await SingBoxSchemaValidator.instance(
-      assetLoader: (assetPath) =>
-          File('assets/schemas/singbox_schema.json').readAsString(),
+      assetLoader: (assetPath) => File(
+        kSingBoxSchemaAsset.replaceFirst('packages/flutter_sing_box/', ''),
+      ).readAsString(),
     );
   });
 

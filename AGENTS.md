@@ -78,7 +78,7 @@ FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
 
 **profile CRUD 已移除**：订阅数据（档案列表、选中项、用量元数据）的事实源在 app 侧；插件侧 `CoreStorage` 只保留路径契约（存储根目录 + `profiles/profile_<id>.json` 派生，Dart 与原生两侧共用）与交接通道（`using_config` / `selected_profile_name` 两键）。`ProfileService.importProfile` 已由纯「下载+解析」的 `fetchAndParse` 取代（返回 `SubscriptionFetchResult` 快照，持久化由调用方负责）。
 
-**sing-box 生成模型**（`data/models/singbox/gen/`）：由 `tool/gen_models.dart` 从 `assets/schemas/singbox_schema.json` 生成——Outbound / Inbound / DnsServer 三个 sealed 判别族（按 `type` 判别，未知类型落到 `Unknown*` 透传变体）、`gen/shared/` 的 mixin 共享字段块（`DialerFields` / `ListenFields` 等）、`SingBox` 把未建模顶层段收进 `unknownSections` 原样保真（读入收存、输出合并）。生成物勿手改。schema 升级流程：替换 `assets/schemas/singbox_schema.json` → `dart run tool/gen_models.dart` → `dart run build_runner build` → 跑测试。`tool/` 其余工具：`src/`（gen_models 的 emitter / IR 支撑代码）、`diagnose_schema.dart`（schema 差异诊断）、`doc_coverage.dart`（doc 注释覆盖率统计）、`check_helper_asset.sh`（发版前校验随包 helper 的 restart 特征串与版本哨兵）、`subcheck/`（CI 订阅样本回归门，见上）。
+**sing-box 生成模型**（`data/models/singbox/gen/`）：由 `tool/gen_models.dart` 按 `android/build.gradle.kts` 的 `libbox` 版本自动定位 `assets/schemas/singbox-schema_<ver>.json` 生成——Outbound / Inbound / DnsServer 三个 sealed 判别族（按 `type` 判别，未知类型落到 `Unknown*` 透传变体）、`gen/shared/` 的 mixin 共享字段块（`DialerFields` / `ListenFields` 等）、`SingBox` 把未建模顶层段收进 `unknownSections` 原样保真（读入收存、输出合并），并同步生成 `singbox_version.dart`（`kSingBoxVersion` / `kSingBoxSchemaAsset`，供 `SingBoxSchemaValidator` 与 Windows `getSingBoxVersion()` 直接引用，旧别名 `FlutterSingBoxConstants.schemaConfig` 已标 `@Deprecated` 过渡，代码零手写版本号）。生成物勿手改。`assets/schemas/` 仅保留当前版本单个 schema 文件（删旧留新，防 App 资产膨胀）。内核/schema 升级流程：更新 `android/build.gradle.kts` 的 `libbox` 与 Windows 双架构 `sing-box.exe` → 放入 `assets/schemas/singbox-schema_<ver>.json` 并删除旧文件 → `dart run tool/gen_models.dart` → `dart run build_runner build` → `flutter test`（`test/singbox_version_sync_test.dart` 强制校验 Android `libbox` / Windows `sing-box.exe` / 单文件 schema / `gen/` 模型四方同步）。`tool/` 其余工具：`src/`（gen_models 的 emitter / IR / 版本解析支撑代码）、`diagnose_schema.dart`（schema 差异诊断）、`doc_coverage.dart`（doc 注释覆盖率统计）、`check_helper_asset.sh`（发版前校验随包 helper 的 restart 特征串与版本哨兵）、`subcheck/`（CI 订阅样本回归门，见上）。
 
 ### Key Design Patterns
 
@@ -96,7 +96,7 @@ FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
 
 ### Native Side (Android)
 
-- Kotlin, min SDK 26, sing-box libbox **1.14.4** (jitpack `com.github.singbox-android:libbox`) — keep this version in sync when upgrading sing-box（1.14.4 起 `PlatformInterface` 移除了 `useProcFS()`，legacy Android 的连接属主查找改为 `findConnectionOwner` 内按 `SDK_INT >= Q` 分支、`< Q` 走 `Libbox.findConnectionOwner` procfs 搜索）
+- Kotlin, min SDK 26, sing-box libbox **1.14.9** (jitpack `com.github.singbox-android:libbox`) — keep this version in sync when upgrading sing-box（1.14.4 起 `PlatformInterface` 移除了 `useProcFS()`，legacy Android 的连接属主查找改为 `findConnectionOwner` 内按 `SDK_INT >= Q` 分支、`< Q` 走 `Libbox.findConnectionOwner` procfs 搜索）
 - **Read `android/AGENTS.md` before touching `android/`** — it documents the two-package layout (plugin layer + vendored sing-box-for-android service layer), the `:remote` process model, AIDL vs libbox CommandClient channels, and known gotchas.
 
 ### Windows Side
@@ -110,7 +110,7 @@ FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
 - Since 2.0.0, Windows `start()` / `restart()` **no longer throw on failure** — the failure reason is emitted on `proxyStateStream` as `ProxyStopped(errMessage: ...)` (also resetting the state machine from `starting`), making the state stream the single source of truth for startup failures; callers awaiting these futures cannot catch failures from the returned future. Aligned with the Android native alert path.
 - Helper HTTP API 监听**随机端口**，每次服务重启都会变化并写回 `helper.json`——`HelperHttpClient` 因此不缓存端口，每次请求前重读配置，连接被拒/超时时重读（可能已更新的）端口并重试一次。
 - `started` 状态下每 3 秒（`WindowsConstants.helperWatchInterval`）探测 helper `/status` 做崩溃检测：`stopped` 回复或 helper 不可达都以 `ProxyStopped(errMessage: ...)` 上报（区分「内核已停止」与「服务崩溃」）；每次代理状态切换（start/restart/stop/dispose）递增代数计数器并取消在途探测，避免把用户主动操作误报为崩溃。
-- The bundled `sing-box.exe` / `libcronet.dll` are core version **1.14.4**, both `amd64` and `arm64` taken from the official release zips — keep them in sync with the Android libbox version when upgrading sing-box.
+- The bundled `sing-box.exe` / `libcronet.dll` are core version **1.14.9**, both `amd64` and `arm64` taken from the official release zips — keep them in sync with the Android libbox version when upgrading sing-box.
 - `clash_sing_helper.exe` is built by the sibling Go repo `clash_sing_service` — after changing it, rebuild and overwrite `assets/windows/clash_sing_helper.exe` here, or apps keep using the old version (full cross-repo chain described in the workspace-level `../CLAUDE.md`).
 
 ## Conventions

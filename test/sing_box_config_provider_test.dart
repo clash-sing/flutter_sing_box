@@ -29,8 +29,9 @@ void main() {
     SingBoxSchemaValidator.resetCache();
     // 预热实例缓存：注入文件读取，避免纯 dart 测试走 rootBundle
     await SingBoxSchemaValidator.instance(
-      assetLoader: (_) =>
-          File('assets/schemas/singbox_schema.json').readAsString(),
+      assetLoader: (_) => File(
+        kSingBoxSchemaAsset.replaceFirst('packages/flutter_sing_box/', ''),
+      ).readAsString(),
     );
     templateMap = jsonDecode(
       File('assets/configs/singbox_config_template.json').readAsStringSync(),

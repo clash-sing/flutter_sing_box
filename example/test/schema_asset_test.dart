@@ -12,8 +12,7 @@ void main() {
 
   test('schema asset 经 rootBundle 可加载，instance() 直接可用', () async {
     // 路径与常量一致，且 asset 真的被打进了宿主 bundle
-    final raw =
-        await rootBundle.loadString(FlutterSingBoxConstants.schemaConfig);
+    final raw = await rootBundle.loadString(kSingBoxSchemaAsset);
     final map = jsonDecode(raw) as Map<String, dynamic>;
     expect(map[r'$id'], 'https://sing-box.sagernet.org/schema.json');
 

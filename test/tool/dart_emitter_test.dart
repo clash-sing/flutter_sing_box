@@ -142,4 +142,24 @@ void main() {
       expect(content, startsWith('// 本文件由 tool/gen_models.dart 生成，勿手改。'));
     }
   });
+
+  test('未传 coreVersion 时不生成 singbox_version.dart', () {
+    expect(files.containsKey('singbox_version.dart'), isFalse);
+    expect(files['index.dart'], isNot(contains("export 'singbox_version.dart';")));
+  });
+
+  test('传入 coreVersion 时生成 singbox_version.dart 并由 index.dart 导出', () {
+    final versioned = emitDart(fixtureIr(), coreVersion: '1.14.9');
+    final versionFile = versioned['singbox_version.dart'];
+    expect(versionFile, isNotNull);
+    expect(versionFile, startsWith('// 本文件由 tool/gen_models.dart 生成，勿手改。'));
+    expect(versionFile, contains("const String kSingBoxVersion = '1.14.9';"));
+    expect(
+      versionFile,
+      contains(
+        r"'packages/flutter_sing_box/assets/schemas/singbox-schema_$kSingBoxVersion.json'",
+      ),
+    );
+    expect(versioned['index.dart'], contains("export 'singbox_version.dart';"));
+  });
 }

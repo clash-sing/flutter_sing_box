@@ -10,8 +10,8 @@ AnytlsOutbound _$AnytlsOutboundFromJson(Map<String, dynamic> json) =>
     AnytlsOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -85,8 +85,8 @@ DirectOutbound _$DirectOutboundFromJson(Map<String, dynamic> json) =>
     DirectOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -135,8 +135,8 @@ HttpOutbound _$HttpOutboundFromJson(Map<String, dynamic> json) =>
     HttpOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -164,16 +164,7 @@ HttpOutbound _$HttpOutboundFromJson(Map<String, dynamic> json) =>
       ..path = json['path'] as String?
       ..headers = json['headers'] == null
           ? null
-          : HTTPHeader.fromJson(json['headers'] as Map<String, dynamic>)
-      ..version = (json['version'] as num?)?.toInt()
-      ..disableVersionFallback = json['disable_version_fallback'] as bool?
-      ..idleTimeout = json['idle_timeout'] as String?
-      ..keepAlivePeriod = json['keep_alive_period'] as String?
-      ..streamReceiveWindow = json['stream_receive_window']
-      ..connectionReceiveWindow = json['connection_receive_window']
-      ..maxConcurrentStreams = (json['max_concurrent_streams'] as num?)?.toInt()
-      ..initialPacketSize = (json['initial_packet_size'] as num?)?.toInt()
-      ..disablePathMtuDiscovery = json['disable_path_mtu_discovery'] as bool?;
+          : HTTPHeader.fromJson(json['headers'] as Map<String, dynamic>);
 
 Map<String, dynamic> _$HttpOutboundToJson(HttpOutbound instance) =>
     <String, dynamic>{
@@ -206,23 +197,14 @@ Map<String, dynamic> _$HttpOutboundToJson(HttpOutbound instance) =>
       'tls': ?instance.tls?.toJson(),
       'path': ?instance.path,
       'headers': ?instance.headers?.toJson(),
-      'version': ?instance.version,
-      'disable_version_fallback': ?instance.disableVersionFallback,
-      'idle_timeout': ?instance.idleTimeout,
-      'keep_alive_period': ?instance.keepAlivePeriod,
-      'stream_receive_window': ?instance.streamReceiveWindow,
-      'connection_receive_window': ?instance.connectionReceiveWindow,
-      'max_concurrent_streams': ?instance.maxConcurrentStreams,
-      'initial_packet_size': ?instance.initialPacketSize,
-      'disable_path_mtu_discovery': ?instance.disablePathMtuDiscovery,
     };
 
 HysteriaOutbound _$HysteriaOutboundFromJson(Map<String, dynamic> json) =>
     HysteriaOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -242,9 +224,7 @@ HysteriaOutbound _$HysteriaOutboundFromJson(Map<String, dynamic> json) =>
       ..fallbackDelay = json['fallback_delay'] as String?
       ..server = json['server'] as String?
       ..serverPort = (json['server_port'] as num?)?.toInt()
-      ..serverPorts = (json['server_ports'] as List<dynamic>?)
-          ?.map((e) => e as String)
-          .toList()
+      ..serverPorts = json['server_ports']
       ..hopInterval = json['hop_interval'] as String?
       ..up = json['up']
       ..upMbps = (json['up_mbps'] as num?)?.toInt()
@@ -315,8 +295,8 @@ Hysteria2Outbound _$Hysteria2OutboundFromJson(Map<String, dynamic> json) =>
     Hysteria2Outbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -336,9 +316,7 @@ Hysteria2Outbound _$Hysteria2OutboundFromJson(Map<String, dynamic> json) =>
       ..fallbackDelay = json['fallback_delay'] as String?
       ..server = json['server'] as String?
       ..serverPort = (json['server_port'] as num?)?.toInt()
-      ..serverPorts = (json['server_ports'] as List<dynamic>?)
-          ?.map((e) => e as String)
-          .toList()
+      ..serverPorts = json['server_ports']
       ..hopInterval = json['hop_interval'] as String?
       ..hopIntervalMax = json['hop_interval_max'] as String?
       ..upMbps = (json['up_mbps'] as num?)?.toInt()
@@ -415,8 +393,8 @@ NaiveOutbound _$NaiveOutboundFromJson(Map<String, dynamic> json) =>
     NaiveOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -510,8 +488,8 @@ ShadowsocksOutbound _$ShadowsocksOutboundFromJson(Map<String, dynamic> json) =>
     ShadowsocksOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -583,8 +561,8 @@ ShadowtlsOutbound _$ShadowtlsOutboundFromJson(Map<String, dynamic> json) =>
     ShadowtlsOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -648,8 +626,8 @@ SnellOutbound _$SnellOutboundFromJson(Map<String, dynamic> json) =>
       )
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -717,8 +695,8 @@ SocksOutbound _$SocksOutboundFromJson(Map<String, dynamic> json) =>
     SocksOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -781,8 +759,8 @@ TrojanOutbound _$TrojanOutboundFromJson(Map<String, dynamic> json) =>
     TrojanOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -853,8 +831,8 @@ TuicOutbound _$TuicOutboundFromJson(Map<String, dynamic> json) =>
     TuicOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -964,8 +942,8 @@ VlessOutbound _$VlessOutboundFromJson(Map<String, dynamic> json) =>
     VlessOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
@@ -1040,8 +1018,8 @@ VmessOutbound _$VmessOutboundFromJson(Map<String, dynamic> json) =>
     VmessOutbound(tag: json['tag'] as String)
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
-      ..inet4BindAddress = json['inet4_bind_address']
-      ..inet6BindAddress = json['inet6_bind_address']
+      ..inet4BindAddress = json['inet4_bind_address'] as String?
+      ..inet6BindAddress = json['inet6_bind_address'] as String?
       ..bindAddressNoPort = json['bind_address_no_port'] as bool?
       ..protectPath = json['protect_path'] as String?
       ..routingMark = json['routing_mark']
