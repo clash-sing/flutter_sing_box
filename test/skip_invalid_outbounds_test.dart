@@ -245,15 +245,26 @@ proxy-groups:
         'detour': ?detour,
         'tls': {'enabled': true, 'server_name': 'example.com'},
       };
-      /// 以内置模板为底的完整配置（主路径要求 SingBox.fromJson 能直接解析）。
+      Map<String, dynamic> wireguard(String tag, {String? detour}) => {
+        'type': 'wireguard', 'tag': tag, 'address': ['10.0.0.2/32'], 'private_key': key32,
+        'peers': [
+          {'address': '192.0.2.1', 'port': 51820, 'public_key': key32, 'allowed_ips': ['0.0.0.0/0']},
+        ],
+        'detour': ?detour,
+      };
+      Map<String, dynamic> bad([String tag = 'node-bad']) => {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': tag};
+      final badReason = reason(bad())!;
+
+      /// 以内置模板为底的完整配置（主路径要求 SingBox.fromJson 能直接解析）。坏节点只出现在
+      /// 分组成员里和 node-chained 的 detour 里；路由与 DNS 都指向分组 proxy。
       Map<String, dynamic> config({String ssKey = 'bad-key'}) {
         final template = jsonDecode(
           File('assets/configs/singbox_config_template.json').readAsStringSync(),
         ) as Map<String, dynamic>;
         (template['dns']['servers'] as List)
-            .add({'type': 'https', 'tag': 'remote-node', 'server': '1.1.1.1', 'detour': 'node-bad'});
+            .add({'type': 'https', 'tag': 'remote-node', 'server': '1.1.1.1', 'detour': 'proxy'});
         template['outbounds'] = [
-          {'type': 'selector', 'tag': 'proxy', 'outbounds': ['auto', 'node-a', 'node-bad', 'only-bad'], 'default': 'node-bad'},
+          {'type': 'selector', 'tag': 'proxy', 'outbounds': ['auto', 'node-a', 'node-bad', 'only-bad']},
           {'type': 'urltest', 'tag': 'auto', 'outbounds': ['node-a', 'node-bad', 'node-b']},
           {'type': 'selector', 'tag': 'only-bad', 'outbounds': ['node-bad']},
           trojan('node-a'),
@@ -262,507 +273,143 @@ proxy-groups:
           trojan('node-chained', detour: 'node-bad'),
           {'type': 'direct', 'tag': 'direct'},
         ];
-        (template['route']['rules'] as List).insert(0, {'domain_suffix': ['example.org'], 'outbound': 'node-bad'});
-        template['route']['final'] = 'node-bad';
         return template;
       }
 
-      test('坏节点和经它转发的节点被跳过，分组、默认项、路由、DNS 里的引用都清理掉，其余原样保留', () async {
+      Future<void> expectRejected(Map<String, dynamic> input, List<String> mentions) => expectLater(
+        SingBoxConfigProvider.provideWithSkipped(input),
+        throwsA(isA<Exception>().having((e) => '$e', 'message', allOf([for (final text in mentions) contains(text)]))),
+      );
+
+      test('坏节点只在分组成员里：它和经它转发的节点被跳过，分组里去掉，只剩它的分组一起去掉，其余原样', () async {
         final result = await SingBoxConfigProvider.provideWithSkipped(config());
         final json = result.singBox.toJson();
-
         expect(result.skipped.map((skipped) => skipped.tag), ['node-bad', 'node-chained']);
+        expect(result.skipped.first.reason, badReason);
         expect(jsonEncode(json), isNot(contains('node-bad')));
-        expect(jsonEncode(json), isNot(contains('node-chained')));
-
+        expect(jsonEncode(json), isNot(contains('only-bad')));
         final outbounds = {for (final outbound in json['outbounds'] as List) outbound['tag']: outbound};
-        expect(outbounds.keys, ['proxy', 'auto', 'node-a', 'node-b', 'direct'],
-            reason: '只剩坏节点的分组一起去掉');
+        expect(outbounds.keys, ['proxy', 'auto', 'node-a', 'node-b', 'direct']);
         expect(outbounds['proxy']['outbounds'], ['auto', 'node-a']);
-        expect(outbounds['proxy'].containsKey('default'), isFalse);
         expect(outbounds['auto']['outbounds'], ['node-a', 'node-b']);
-
-        final route = json['route'] as Map;
-        final rules = route['rules'] as List;
-        expect(rules.length, (config()['route']['rules'] as List).length, reason: '规则一条不少');
-        expect(rules.first['outbound'], 'proxy', reason: '指向坏节点的规则改经第一个分组，不落到后面的规则或直连');
-        expect(route['final'], 'proxy', reason: 'final 指向坏节点时改经第一个分组');
-
-        final remote = (json['dns']['servers'] as List).firstWhere((server) => server['tag'] == 'remote-node');
-        expect(remote['detour'], 'proxy', reason: '原来经坏节点查询的 DNS 改经第一个分组，不改成直连');
+        final clean = SingBox.fromJson(SingBoxLegacyUpgrader.upgrade(config(ssKey: key16))).toJson();
+        expect(json['route'], clean['route'], reason: '路由原样保留');
+        expect(json['dns'], clean['dns'], reason: 'DNS 原样保留');
       });
 
-      Map<String, dynamic> remoteServer(SingBox singBox) => (singBox.toJson()['dns']['servers'] as List)
-          .firstWhere((server) => server['tag'] == 'remote-node') as Map<String, dynamic>;
-
-      /// 去掉输入里指向 [tag] 的规则（换掉 outbounds 后，模板规则指向的 proxy 已不存在）。
-      void dropRulesTo(Map<String, dynamic> input, String tag) =>
-          (input['route']['rules'] as List).removeWhere((rule) => rule['outbound'] == tag);
-
-      /// 输出里 route.final、规则的 outbound、DNS 服务器与出站的 detour、分组成员都指向存在的出站或 endpoint。
-      void expectNoDanglingReference(Map<String, dynamic> json) {
-        final tags = {
-          for (final outbound in json['outbounds'] as List) outbound['tag'],
-          for (final endpoint in (json['endpoints'] as List?) ?? const []) endpoint['tag'],
-        };
-        final route = json['route'] as Map;
-        if (route.containsKey('final')) expect(tags, contains(route['final']), reason: 'route.final');
-        for (final rule in route['rules'] as List) {
-          if (rule['outbound'] != null) expect(tags, contains(rule['outbound']), reason: '$rule');
-        }
-        for (final server in json['dns']['servers'] as List) {
-          if (server['detour'] != null) expect(tags, contains(server['detour']), reason: '$server');
-        }
-        for (final outbound in json['outbounds'] as List) {
-          if (outbound['detour'] != null) expect(tags, contains(outbound['detour']), reason: '$outbound');
-          for (final member in (outbound['outbounds'] as List?) ?? const []) {
-            expect(tags, contains(member), reason: '$outbound');
-          }
-        }
-      }
-
-      test('DNS 改经的出站：route.final 是 direct（空的或带字段的）时不用它，改经第一个分组', () async {
-        for (final direct in [
-          {'type': 'direct', 'tag': 'direct'},
-          {'type': 'direct', 'tag': 'direct', 'domain_strategy': 'prefer_ipv4'},
-          {'type': 'direct', 'tag': 'direct', 'bind_interface': 'eth0'},
-        ]) {
-          final input = config();
-          final outbounds = input['outbounds'] as List;
-          outbounds[outbounds.length - 1] = direct;
-          input['route']['final'] = 'direct';
-          final result = await SingBoxConfigProvider.provideWithSkipped(input);
-          expect(remoteServer(result.singBox)['detour'], 'proxy', reason: '$direct');
-        }
-      });
-
-      test('DNS 改经的出站：final 被去掉且没有分组时改经存活的代理节点，不改成直连', () async {
-        final input = config();
-        input['outbounds'] = [
-          {'type': 'direct', 'tag': 'direct'},
-          {'type': 'block', 'tag': 'block'},
-          {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
-          trojan('node-a'),
-        ];
-        dropRulesTo(input, 'proxy');
-        final result = await SingBoxConfigProvider.provideWithSkipped(input);
-        expect(result.skipped.map((skipped) => skipped.tag), ['node-bad']);
-        expect(remoteServer(result.singBox)['detour'], 'node-a');
-        expectNoDanglingReference(result.singBox.toJson());
-      });
-
-      test('DNS 改经的出站：route.final 指向读不进模型的 direct 时导入不失败，DNS 不改经空 direct', () async {
-        final input = config();
-        final outbounds = input['outbounds'] as List;
-        outbounds[outbounds.length - 1] = {'type': 'direct', 'tag': 'direct', 'connect_timeout': 5};
-        input['route']['final'] = 'direct';
-        final result = await SingBoxConfigProvider.provideWithSkipped(input);
-        final json = result.singBox.toJson();
-        final byTag = {for (final outbound in json['outbounds'] as List) outbound['tag']: outbound};
-        final detour = remoteServer(result.singBox)['detour'];
-        expect(detour == null || !SingBoxLegacyUpgrader.isEmptyDirect(byTag[detour]), isTrue, reason: '$detour');
-      });
-
-      test('DNS 改经的出站：route.final 有效时照用 final，指向坏节点的规则也改经 final', () async {
-        final input = config();
-        input['route']['final'] = 'node-a';
-        final result = await SingBoxConfigProvider.provideWithSkipped(input);
-        expect(remoteServer(result.singBox)['detour'], 'node-a');
-        expect((result.singBox.toJson()['route']['rules'] as List).first['outbound'], 'node-a');
-      });
-
-      test('DNS 改经的出站：带 outbounds 字段的 direct 不当作分组', () async {
-        final input = config();
-        input['outbounds'] = [
-          {'type': 'direct', 'tag': 'direct', 'outbounds': ['node-a']},
-          {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
-          trojan('node-a'),
-        ];
-        dropRulesTo(input, 'proxy');
-        final result = await SingBoxConfigProvider.provideWithSkipped(input);
-        expect(remoteServer(result.singBox)['detour'], 'node-a');
-        expectNoDanglingReference(result.singBox.toJson());
-      });
-
-      test('代理节点全被跳过、只剩直连时导入失败，报错带跳过原因，不返回只能直连的配置', () async {
-        final input = config();
-        input['outbounds'] = [
-          {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
-          {'type': 'direct', 'tag': 'direct'},
-        ];
-        dropRulesTo(input, 'proxy');
-        final badReason = reason(input['outbounds'][0])!;
-        await expectLater(
-          SingBoxConfigProvider.provideWithSkipped(input),
-          throwsA(isA<Exception>()
-              .having((e) => '$e', 'message', contains('node-bad'))
-              .having((e) => '$e', 'message', contains(badReason))),
-        );
-      });
-
-      group('默认出站不因跳过坏节点顺移到直连', () {
-        Map<String, dynamic> withOutbounds(List<Map<String, dynamic>> outbounds) {
-          final input = config();
-          input['outbounds'] = outbounds;
-          dropRulesTo(input, 'proxy');
-          (input['route'] as Map).remove('final');
-          return input;
-        }
-        final bad = {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'};
-        const direct = {'type': 'direct', 'tag': 'direct'};
-
-        test('没写 route.final、第一个出站被跳过、新的第一个出站是直连时，final 写成替代出站', () async {
-          final result = await SingBoxConfigProvider.provideWithSkipped(withOutbounds([bad, direct, trojan('node-a')]));
-          expect(result.singBox.toJson()['route']['final'], 'node-a');
-        });
-
-        test('没写 route.final、新的第一个出站能走代理时不写 final', () async {
-          final result = await SingBoxConfigProvider.provideWithSkipped(withOutbounds([bad, trojan('node-a'), direct]));
-          expect((result.singBox.toJson()['route'] as Map).containsKey('final'), isFalse);
-        });
-
-        test('selector 的默认项（没写 default 时为第一个成员）被跳过、剩下的第一个成员是直连时，default 设成第一个能走代理的成员', () async {
-          for (final selector in [
-            {'type': 'selector', 'tag': 'proxy', 'outbounds': ['node-bad', 'direct', 'node-a']},
-            {'type': 'selector', 'tag': 'proxy', 'outbounds': ['direct', 'node-bad', 'node-a'], 'default': 'node-bad'},
-          ]) {
-            final input = withOutbounds([selector, bad, trojan('node-a'), direct]);
-            final result = await SingBoxConfigProvider.provideWithSkipped(input);
-            final proxy = (result.singBox.toJson()['outbounds'] as List).firstWhere((o) => o['tag'] == 'proxy');
-            expect(proxy['default'], 'node-a', reason: '$selector');
-          }
-        });
-
-        test('selector 剩下的第一个成员能走代理时不写 default', () async {
-          final input = withOutbounds([
-            {'type': 'selector', 'tag': 'proxy', 'outbounds': ['node-bad', 'node-a', 'direct']},
-            bad, trojan('node-a'), direct,
-          ]);
-          final result = await SingBoxConfigProvider.provideWithSkipped(input);
-          final proxy = (result.singBox.toJson()['outbounds'] as List).firstWhere((o) => o['tag'] == 'proxy');
-          expect(proxy.containsKey('default'), isFalse);
-        });
-      });
-
-      group('跳过坏节点后只剩没有标签的代理出站', () {
-        /// tag 为空串的 trojan 节点、坏节点 node-bad、direct；没有 route.final，规则与 detour
-        /// 都不指向 node-bad。
-        Map<String, dynamic> untaggedOnly() {
-          final input = config();
-          input['outbounds'] = [
-            trojan(''),
-            {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
-            {'type': 'direct', 'tag': 'direct'},
-          ];
-          dropRulesTo(input, 'proxy');
-          dropRulesTo(input, 'node-bad');
-          (input['route'] as Map).remove('final');
-          (input['dns']['servers'] as List).removeWhere((server) => server['tag'] == 'remote-node');
-          return input;
-        }
-
-        test('没有引用指向坏节点时导入不失败，坏节点去掉，没有标签的代理节点保留', () async {
-          final result = await SingBoxConfigProvider.provideWithSkipped(untaggedOnly());
-          final json = result.singBox.toJson();
-          expect(result.skipped.map((skipped) => skipped.tag), ['node-bad']);
-          expect(jsonEncode(json), isNot(contains('node-bad')));
-          final outbounds = json['outbounds'] as List;
-          expect(outbounds.where((outbound) => outbound['type'] == 'trojan').single['tag'], '');
-        });
-
-        test('只剩没有标签的 endpoint 时同样导入不失败', () async {
-          final input = untaggedOnly();
-          input['outbounds'] = [
-            {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
-            {'type': 'direct', 'tag': 'direct'},
-          ];
-          input['endpoints'] = [
-            {
-              'type': 'wireguard', 'address': ['10.0.0.2/32'], 'private_key': key32,
-              'peers': [
-                {'address': '192.0.2.1', 'port': 51820, 'public_key': key32, 'allowed_ips': ['0.0.0.0/0']},
-              ],
-            },
-          ];
-          final result = await SingBoxConfigProvider.provideWithSkipped(input);
-          final json = result.singBox.toJson();
-          expect(jsonEncode(json), isNot(contains('node-bad')));
-          expect((json['endpoints'] as List).single['type'], 'wireguard');
-        });
-
-        test('没有 type 的空对象不算没有标签的代理：代理全被跳过时仍然导入失败', () async {
-          final input = untaggedOnly();
-          input['outbounds'] = [
-            {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
-            {'type': 'direct', 'tag': 'direct'},
-          ];
-          input['endpoints'] = [<String, dynamic>{}];
-          await expectLater(SingBoxConfigProvider.provideWithSkipped(input), throwsA(isA<Exception>()));
-        });
-
-        test('有引用指向坏节点时导入失败（没有带标签的出站可以改经），报错带节点名和拒收原因', () async {
-          final badReason = reason(ss('2022-blake3-aes-128-gcm', 'bad-key'))!;
-          final cases = <String, void Function(Map<String, dynamic>)>{
-            'route.final': (input) => input['route']['final'] = 'node-bad',
-            '路由规则的 outbound': (input) =>
-                (input['route']['rules'] as List).insert(0, {'domain_suffix': ['example.org'], 'outbound': 'node-bad'}),
-            'DNS 服务器的 detour': (input) => (input['dns']['servers'] as List)
-                .add({'type': 'https', 'tag': 'remote-node', 'server': '1.1.1.1', 'detour': 'node-bad'}),
-            'http_clients 的 detour': (input) => input['http_clients'] = [
-              {'tag': 'via-node', 'detour': 'node-bad'},
-            ],
-            '规则集 http_client 的 detour': (input) => (input['route']['rule_set'] as List).add({
-              'type': 'remote', 'tag': 'rs-example', 'format': 'binary', 'url': 'https://example.com/a.srs',
-              'http_client': {'detour': 'node-bad'},
-            }),
-            'ntp 的 detour': (input) =>
-                input['ntp'] = {'enabled': true, 'server': 'time.example.com', 'detour': 'node-bad'},
-            'clash_api 的 external_ui_download_detour': (input) =>
-                input['experimental']['clash_api']['external_ui_download_detour'] = 'node-bad',
-          };
-          for (final MapEntry(key: name, value: addReference) in cases.entries) {
-            final input = untaggedOnly();
-            addReference(input);
-            await expectLater(
-              SingBoxConfigProvider.provideWithSkipped(input),
-              throwsA(isA<Exception>()
-                  .having((e) => '$e', 'message', contains('node-bad'))
-                  .having((e) => '$e', 'message', contains(badReason))),
-              reason: name,
-            );
-          }
-        });
-      });
-
-      test('替代出站：route.final 是清理后只剩直连的分组时不用它，改经有代理成员的分组', () async {
-        final input = config();
-        input['outbounds'] = [
-          {'type': 'selector', 'tag': 'final-group', 'outbounds': ['direct', 'node-bad']},
-          {'type': 'urltest', 'tag': 'auto', 'outbounds': ['node-a']},
-          {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
-          trojan('node-a'),
-          {'type': 'direct', 'tag': 'direct'},
-        ];
-        dropRulesTo(input, 'proxy');
-        input['route']['final'] = 'final-group';
-        final result = await SingBoxConfigProvider.provideWithSkipped(input);
-        expect(remoteServer(result.singBox)['detour'], 'auto');
-        expect((result.singBox.toJson()['route']['rules'] as List).first['outbound'], 'auto');
-      });
-
-      test('替代出站：只剩 endpoint 能走代理时改经 endpoint', () async {
-        final input = config();
-        input['outbounds'] = [
-          {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
-          {'type': 'direct', 'tag': 'direct'},
-        ];
-        input['endpoints'] = [
-          {
-            'type': 'wireguard', 'tag': 'wg-a', 'address': ['10.0.0.2/32'], 'private_key': key32,
-            'peers': [
-              {'address': '192.0.2.1', 'port': 51820, 'public_key': key32, 'allowed_ips': ['0.0.0.0/0']},
-            ],
-          },
-        ];
-        dropRulesTo(input, 'proxy');
-        final result = await SingBoxConfigProvider.provideWithSkipped(input);
-        expect(remoteServer(result.singBox)['detour'], 'wg-a');
-        expect(result.singBox.toJson()['route']['final'], 'wg-a');
-      });
-
-      test('其他位置的 detour（http_clients、规则集的 http_client、ntp）也改经第一个分组', () async {
-        final input = config();
-        input['http_clients'] = [
-          {'tag': 'default'},
-          {'tag': 'via-node', 'detour': 'node-bad'},
-        ];
-        (input['route']['rule_set'] as List).add({
-          'type': 'remote', 'tag': 'rs-example', 'format': 'binary', 'url': 'https://example.com/a.srs',
-          'http_client': {'detour': 'node-bad'},
-        });
-        input['ntp'] = {'enabled': true, 'server': 'time.example.com', 'detour': 'node-bad'};
-        final result = await SingBoxConfigProvider.provideWithSkipped(input);
-        final json = result.singBox.toJson();
-        expect(jsonEncode(json), isNot(contains('node-bad')));
-        expect((json['http_clients'] as List).last['detour'], 'proxy');
-        expect((json['route']['rule_set'] as List).last['http_client']['detour'], 'proxy');
-        expect(json['ntp']['detour'], 'proxy');
-      });
-
-      test('经坏节点转发的 endpoint 一起跳过，分组里也不再引用它', () async {
-        Map<String, dynamic> wireguard(String tag, {String? detour}) => {
-          'type': 'wireguard', 'tag': tag, 'address': ['10.0.0.2/32'], 'private_key': key32,
-          'peers': [
-            {'address': '192.0.2.1', 'port': 51820, 'public_key': key32, 'allowed_ips': ['0.0.0.0/0']},
-          ],
-          'detour': ?detour,
-        };
+      test('经坏节点转发的 endpoint 一起跳过，分组里也去掉', () async {
         final input = config();
         input['endpoints'] = [wireguard('wg-chained', detour: 'node-bad'), wireguard('wg-a')];
         input['outbounds'][0]['outbounds'] = [...input['outbounds'][0]['outbounds'], 'wg-chained', 'wg-a'];
         final result = await SingBoxConfigProvider.provideWithSkipped(input);
         final json = result.singBox.toJson();
-        expect(result.skipped.map((skipped) => skipped.tag), containsAll(['node-bad', 'wg-chained']));
+        expect(result.skipped.map((skipped) => skipped.tag), ['node-bad', 'node-chained', 'wg-chained']);
         expect((json['endpoints'] as List).map((endpoint) => endpoint['tag']), ['wg-a']);
         expect(json['outbounds'][0]['outbounds'], ['auto', 'node-a', 'wg-a']);
       });
 
-      group('替代出站的分组要有能走代理的成员', () {
-        /// 只含给定分组、node-bad、node-a 与 direct / block / dns 的配置；route.final、
-        /// 第一条规则、remote-node 的 detour 都指向 node-bad。
-        Map<String, dynamic> withGroups(List<Map<String, dynamic>> groups) {
-          final input = config();
-          input['outbounds'] = [
-            ...groups,
-            {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
-            trojan('node-a'),
-            {'type': 'direct', 'tag': 'direct'},
-            {'type': 'block', 'tag': 'block'},
-            {'type': 'dns', 'tag': 'dns-out'},
-          ];
-          dropRulesTo(input, 'proxy');
-          return input;
-        }
-
-        /// route.final、原来指向 node-bad 的规则、DNS detour 三处都改经 [expected]。
-        Future<void> expectReplacement(Map<String, dynamic> input, String expected) async {
-          final result = await SingBoxConfigProvider.provideWithSkipped(input);
-          final json = result.singBox.toJson();
-          expect(json['route']['final'], expected, reason: 'route.final');
-          expect((json['route']['rules'] as List).first['outbound'], expected, reason: '原来指向坏节点的规则');
-          expect(remoteServer(result.singBox)['detour'], expected, reason: 'DNS detour');
-          expectNoDanglingReference(json);
-        }
-
-        test('清理后只剩 direct 的分组不选，改经代理节点', () async {
-          await expectReplacement(withGroups([
-            {'type': 'selector', 'tag': 'proxy', 'outbounds': ['node-bad', 'direct']},
-          ]), 'node-a');
-        });
-
-        test('只含 direct / block / dns、成员列表为空、只含不能走代理的内层分组的分组都不选', () async {
-          await expectReplacement(withGroups([
-            {'type': 'selector', 'tag': 'g-non-proxy', 'outbounds': ['node-bad', 'direct', 'block', 'dns-out']},
-            {'type': 'urltest', 'tag': 'g-empty', 'outbounds': []},
-            {'type': 'selector', 'tag': 'g-outer', 'outbounds': ['g-inner']},
-            {'type': 'selector', 'tag': 'g-inner', 'outbounds': ['node-bad', 'direct']},
-          ]), 'node-a');
-        });
-
-        test('分组互相引用时不死循环', () async {
-          await expectReplacement(withGroups([
-            {'type': 'selector', 'tag': 'g-a', 'outbounds': ['g-b', 'node-bad', 'direct']},
-            {'type': 'selector', 'tag': 'g-b', 'outbounds': ['g-a', 'direct']},
-          ]), 'node-a');
-        });
-
-        test('外层分组含有代理成员的内层分组时选外层分组', () async {
-          await expectReplacement(withGroups([
-            {'type': 'selector', 'tag': 'g-outer', 'outbounds': ['node-bad', 'g-inner']},
-            {'type': 'urltest', 'tag': 'g-inner', 'outbounds': ['direct', 'node-a']},
-          ]), 'g-outer');
-        });
-
-        test('成员是 endpoint 或找不到的标签时算能走代理', () async {
-          final viaEndpoint = withGroups([
-            {'type': 'selector', 'tag': 'g-endpoint', 'outbounds': ['node-bad', 'direct', 'wg-a']},
-          ]);
-          viaEndpoint['endpoints'] = [
-            {
-              'type': 'wireguard', 'tag': 'wg-a', 'address': ['10.0.0.2/32'], 'private_key': key32,
-              'peers': [
-                {'address': '192.0.2.1', 'port': 51820, 'public_key': key32, 'allowed_ips': ['0.0.0.0/0']},
-              ],
-            },
-          ];
-          await expectReplacement(viaEndpoint, 'g-endpoint');
-
-          final result = await SingBoxConfigProvider.provideWithSkipped(withGroups([
-            {'type': 'selector', 'tag': 'g-unknown', 'outbounds': ['node-bad', 'direct', 'node-elsewhere']},
-          ]));
-          expect(result.singBox.toJson()['route']['final'], 'g-unknown');
-        });
-      });
-
-      test('route.final 缺失或为空串时不当作可用 final，导入不抛异常、替代出站不是空串', () async {
-        Map<String, dynamic> wireguard(Object? tag) => {
-          'type': 'wireguard', 'tag': ?tag, 'address': ['10.0.0.2/32'], 'private_key': key32,
-          'peers': [
-            {'address': '192.0.2.1', 'port': 51820, 'public_key': key32, 'allowed_ips': ['0.0.0.0/0']},
-          ],
+      test('坏节点（或只剩它的分组）被分组成员以外的地方引用时导入失败，报错写明节点、原因和引用位置', () async {
+        final cases = <String, void Function(Map<String, dynamic>)>{
+          'route.final': (c) => c['route']['final'] = 'node-bad',
+          'route.rules': (c) => (c['route']['rules'] as List).insert(0, {'domain_suffix': ['example.org'], 'outbound': 'node-bad'}),
+          'dns.servers': (c) => (c['dns']['servers'] as List).add({'type': 'udp', 'tag': 'via-bad', 'server': '192.0.2.53', 'detour': 'node-bad'}),
+          'http_clients': (c) => c['http_clients'] = [{'tag': 'default'}, {'tag': 'via-bad', 'detour': 'node-bad'}],
+          'route.rule_set': (c) => (c['route']['rule_set'] as List).add({
+            'type': 'remote', 'tag': 'rs-example', 'format': 'binary', 'url': 'https://example.com/a.srs',
+            'http_client': {'detour': 'node-bad'},
+          }),
+          'ntp': (c) => c['ntp'] = {'enabled': true, 'server': 'time.example.com', 'detour': 'node-bad'},
+          'clash_api': (c) => c['experimental']['clash_api']['external_ui_download_detour'] = 'node-bad',
         };
-        final withoutFinal = config();
-        (withoutFinal['route'] as Map).remove('final');
-        withoutFinal['endpoints'] = [wireguard(null), wireguard(5)];
-        final result = await SingBoxConfigProvider.provideWithSkipped(withoutFinal);
-        expect(remoteServer(result.singBox)['detour'], 'proxy');
-        expect((result.singBox.toJson()['route']['rules'] as List).first['outbound'], 'proxy');
-
-        final emptyFinal = config();
-        emptyFinal['route']['final'] = '';
-        emptyFinal['endpoints'] = [wireguard('')];
-        final emptyResult = await SingBoxConfigProvider.provideWithSkipped(emptyFinal);
-        expect(remoteServer(emptyResult.singBox)['detour'], 'proxy');
-        expect((emptyResult.singBox.toJson()['route']['rules'] as List).first['outbound'], 'proxy');
+        for (final MapEntry(key: where, value: apply) in cases.entries) {
+          final input = config();
+          apply(input);
+          await expectRejected(input, ['node-bad', badReason, where]);
+        }
+        final viaGroup = config();
+        viaGroup['route']['final'] = 'only-bad';
+        await expectRejected(viaGroup, ['only-bad', 'node-bad', 'route.final']);
       });
 
-      test('只改客户端配置里指向出站的 detour：入站、服务里的 detour 原样保留', () async {
+      test('被引用的分组去掉坏节点后只剩直连时导入失败；原本就只有直连的分组不受影响', () async {
         final input = config();
-        (input['inbounds'] as List).addAll([
-          {'type': 'socks', 'tag': 'in-socks', 'listen': '127.0.0.1', 'listen_port': 1082, 'detour': 'node-bad'},
-          {
-            'type': 'shadowtls', 'tag': 'in-shadowtls', 'listen': '127.0.0.1', 'listen_port': 1444, 'version': 3,
-            'users': [{'name': 'u', 'password': 'pw'}],
-            'handshake': {'server': 'example.com', 'server_port': 443, 'detour': 'node-bad'},
-          },
-        ]);
-        input['services'] = [
-          {
-            'type': 'derp', 'tag': 'svc-derp', 'detour': 'node-bad',
-            'verify_client_url': [{'url': 'https://example.com/verify', 'detour': 'node-bad'}],
-            'mesh_with': [{'server': 'example.com', 'server_port': 443, 'detour': 'node-bad'}],
-          },
-        ];
-        final json = (await SingBoxConfigProvider.provideWithSkipped(input)).singBox.toJson();
-        final inbounds = {for (final inbound in json['inbounds'] as List) inbound['tag']: inbound};
-        expect(inbounds['in-socks']['detour'], 'node-bad');
-        expect(inbounds['in-shadowtls']['handshake']['detour'], 'node-bad');
-        final derp = (json['services'] as List).single;
-        expect(derp['detour'], 'node-bad');
-        expect((derp['verify_client_url'] as List).single['detour'], 'node-bad');
-        expect((derp['mesh_with'] as List).single['detour'], 'node-bad');
+        input['outbounds'].insert(0, {'type': 'selector', 'tag': 'final-group', 'outbounds': ['direct', 'node-bad']});
+        input['route']['final'] = 'final-group';
+        await expectRejected(input, ['final-group', 'node-bad', 'route.final']);
+
+        final directOnly = config();
+        directOnly['outbounds'].insert(0, {'type': 'selector', 'tag': 'local', 'outbounds': ['direct']});
+        (directOnly['route']['rules'] as List).insert(0, {'domain_suffix': ['example.org'], 'outbound': 'local'});
+        final result = await SingBoxConfigProvider.provideWithSkipped(directOnly);
+        expect((result.singBox.toJson()['route']['rules'] as List).first['outbound'], 'local');
       });
 
-      test('clash_api 的 external_ui_download_detour 改经替代出站', () async {
+      test('selector 的默认选中项（default，没写或为空时是第一个成员）被跳过：剩下的第一个成员能走代理时去掉 default，否则导入失败', () async {
+        for (final selector in [
+          {'type': 'selector', 'tag': 'pick', 'outbounds': ['node-bad', 'node-a', 'direct'], 'default': 'node-bad'},
+          {'type': 'selector', 'tag': 'pick', 'outbounds': ['node-bad', 'node-a', 'direct']},
+          {'type': 'selector', 'tag': 'pick', 'outbounds': ['node-bad', 'node-a', 'direct'], 'default': ''},
+        ]) {
+          final input = config();
+          input['outbounds'].insert(0, selector);
+          final result = await SingBoxConfigProvider.provideWithSkipped(input);
+          final pick = (result.singBox.toJson()['outbounds'] as List).firstWhere((o) => o['tag'] == 'pick');
+          expect(pick['outbounds'], ['node-a', 'direct'], reason: '$selector');
+          expect(pick['default'] ?? '', '', reason: '$selector');
+        }
+        for (final selector in [
+          {'type': 'selector', 'tag': 'pick', 'outbounds': ['direct', 'node-bad', 'node-a'], 'default': 'node-bad'},
+          {'type': 'selector', 'tag': 'pick', 'outbounds': ['node-bad', 'direct', 'node-a']},
+          {'type': 'selector', 'tag': 'pick', 'outbounds': ['node-bad', 'direct', 'node-a'], 'default': ''},
+        ]) {
+          final input = config();
+          input['outbounds'].insert(0, selector);
+          await expectRejected(input, ['pick', 'node-bad']);
+        }
+      });
+
+      test('没写 route.final 时第一个出站是默认出站：它被跳过、新的第一个出站不能走代理时导入失败', () async {
         final input = config();
-        input['experimental']['clash_api']['external_ui_download_detour'] = 'node-bad';
-        final json = (await SingBoxConfigProvider.provideWithSkipped(input)).singBox.toJson();
-        expect(json['experimental']['clash_api']['external_ui_download_detour'], 'proxy');
+        (input['route'] as Map).remove('final');
+        input['outbounds'] = [bad(), {'type': 'direct', 'tag': 'direct'}, trojan('node-a')];
+        input['dns']['servers'] = [...input['dns']['servers']]..removeWhere((s) => s['tag'] == 'remote-node');
+        input['route']['rules'] = (input['route']['rules'] as List).where((r) => r['outbound'] != 'proxy').toList();
+        await expectRejected(input, ['node-bad', 'route.final']);
+
+        input['outbounds'] = [bad(), trojan('node-a'), {'type': 'direct', 'tag': 'direct'}];
+        final result = await SingBoxConfigProvider.provideWithSkipped(input);
+        expect(result.singBox.toJson()['outbounds'][0]['tag'], 'node-a');
       });
 
-      test('请求头映射（headers、extra_headers）里名为 detour 的项原样保留', () async {
+      test('能走代理的出站全被跳过时导入失败，报错带跳过原因', () async {
         final input = config();
         input['outbounds'] = [
-          ...input['outbounds'],
-          {
-            'type': 'http', 'tag': 'node-http', 'server': '192.0.2.4', 'server_port': 8080,
-            'headers': {'detour': 'node-bad'},
-          },
-          {
-            'type': 'naive', 'tag': 'node-naive', 'server': '192.0.2.5', 'server_port': 443,
-            'username': 'u', 'password': 'pw', 'extra_headers': {'detour': 'node-bad'},
-            'tls': {'enabled': true, 'server_name': 'example.com'},
-          },
+          {'type': 'selector', 'tag': 'proxy', 'outbounds': ['node-bad']},
+          bad(),
+          {'type': 'direct', 'tag': 'direct'},
         ];
-        (input['dns']['servers'] as List).add({
-          'type': 'https', 'tag': 'doh-header', 'server': '1.1.1.1', 'headers': {'detour': 'node-bad'},
-        });
+        await expectRejected(input, ['node-bad', badReason]);
+      });
+
+      test('没有标签（tag 缺失或为空串）的坏节点不处理，交给内核', () async {
+        final input = config(ssKey: key16);
+        input['outbounds'].add(bad(''));
+        final result = await SingBoxConfigProvider.provideWithSkipped(input);
+        expect(result.skipped, isEmpty);
+      });
+
+      test('入站、服务里同名的 detour 不当作引用', () async {
+        final input = config();
+        (input['inbounds'] as List).add(
+          {'type': 'socks', 'tag': 'in-socks', 'listen': '127.0.0.1', 'listen_port': 1082, 'detour': 'node-bad'},
+        );
+        input['services'] = [
+          {'type': 'derp', 'tag': 'svc-derp', 'detour': 'node-bad'},
+        ];
         final json = (await SingBoxConfigProvider.provideWithSkipped(input)).singBox.toJson();
-        final outbounds = {for (final outbound in json['outbounds'] as List) outbound['tag']: outbound};
-        expect(outbounds['node-http']['headers'], {'detour': 'node-bad'});
-        expect(outbounds['node-naive']['extra_headers'], {'detour': 'node-bad'});
-        final server = (json['dns']['servers'] as List).firstWhere((server) => server['tag'] == 'doh-header');
-        expect(server['headers'], {'detour': 'node-bad'});
+        final inbound = (json['inbounds'] as List).firstWhere((inbound) => inbound['tag'] == 'in-socks');
+        expect(inbound['detour'], 'node-bad');
+        expect((json['services'] as List).single['detour'], 'node-bad');
       });
 
       test('JSON 字符串与 Map 两种输入结果相同', () async {
@@ -776,14 +423,9 @@ proxy-groups:
         final clean = config(ssKey: key16);
         final result = await SingBoxConfigProvider.provideWithSkipped(clean);
         expect(result.skipped, isEmpty);
-        final json = result.singBox.toJson();
-        expect((json['outbounds'] as List).map((outbound) => outbound['tag']),
-            (clean['outbounds'] as List).map((outbound) => outbound['tag']));
-        expect(json['route']['final'], 'node-bad');
-        expect(jsonEncode(json),
+        expect(jsonEncode(result.singBox.toJson()),
             jsonEncode(SingBox.fromJson(SingBoxLegacyUpgrader.upgrade(config(ssKey: key16))).toJson()),
             reason: '与只经升级器、不经跳过逻辑的结果相同');
-        expect(jsonEncode(json), jsonEncode((await SingBoxConfigProvider.provide(config(ssKey: key16))).toJson()));
       });
     });
   });
