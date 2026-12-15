@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:yaml/yaml.dart';
 
+import 'node_tags.dart';
+
 /// Converts a Clash-format subscription into a list of [Outbound]s.
 class ClashProvider {
   /// Builds a list of [Outbound]s from the Clash-format [yamlMap].
@@ -49,6 +51,7 @@ class ClashProvider {
         debugPrint('Failed to convert ${element.name} to outbound: $e');
       }
     }
+    _uniquifyTags(clash.proxyGroups, outbounds);
     for (var element in clash.proxyGroups.reversed) {
       final outbound = element.toOutbound();
       if (outbound != null) {
@@ -58,6 +61,19 @@ class ClashProvider {
       }
     }
     return (outbounds, dns);
+  }
+
+  /// 节点 tag 去重：节点重名时改名（见 [NodeTags.uniquify]），分组里引用原名的
+  /// 地方扩展到所有同名节点。新名字避开分组名和分组里引用过的名字。节点和分组
+  /// 同名时名字指谁有歧义，这里不处理。
+  static void _uniquifyTags(List<ClashGroup> groups, List<Outbound> nodes) {
+    final renamed = NodeTags.uniquify(nodes, avoid: {
+      for (final group in groups) ...[group.name, ...group.proxies],
+    });
+    if (renamed.isEmpty) return;
+    for (final group in groups) {
+      group.proxies = NodeTags.expand(group.proxies, renamed);
+    }
   }
 
   static void _fixDns(ClashDns clashDns, DNS? dns) {
