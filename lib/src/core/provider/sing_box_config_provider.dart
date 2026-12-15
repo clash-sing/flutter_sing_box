@@ -15,29 +15,39 @@ class SingBoxConfigProvider {
   ///
   /// [data] may be a [Map], a JSON string, a YAML string, or a Base64 string.
   /// Throws an [Exception] if the content cannot be parsed.
-  static Future<SingBox> provide(final dynamic data) async {
+  static Future<SingBox> provide(final dynamic data) async =>
+      (await provideWithSkipped(data)).singBox;
+
+  /// 同 [provide]，另外返回导入时跳过的节点（内核会拒收的节点，见 [OutboundValidator]）。
+  static Future<({SingBox singBox, List<SkippedOutbound> skipped})> provideWithSkipped(
+    final dynamic data,
+  ) async {
+    final List<SkippedOutbound> skipped = [];
     SingBox? singBox;
     Exception? exception;
     try {
       if (data is Map<String, dynamic>) {
         // 先把旧版写法升级成当前内核认的写法，主路径与回退路径都用升级后的配置
-        final config = SingBoxLegacyUpgrader.upgrade(data);
+        final config = _dropInvalidOutbounds(SingBoxLegacyUpgrader.upgrade(data), skipped);
         try {
           singBox = SingBox.fromJson(config);
         } catch (e) {
           exception = e is Error ? Exception('Error: $e') : e as Exception;
-          singBox = await _fixSingBoxConfig(config);
+          singBox = await _fixSingBoxConfig(config, skipped);
         }
       } else if (data is String) {
         final String content = data.trim();
         if (content.startsWith("{") && content.endsWith("}")) {
           // 可能是 json (sing-box) 格式
-          final Map<String, dynamic> singBoxMap = SingBoxLegacyUpgrader.upgrade(jsonDecode(data));
+          final Map<String, dynamic> singBoxMap = _dropInvalidOutbounds(
+            SingBoxLegacyUpgrader.upgrade(jsonDecode(data)),
+            skipped,
+          );
           try {
             singBox = SingBox.fromJson(singBoxMap);
           } catch (e) {
             exception = e is Error ? Exception('Error: $e') : e as Exception;
-            singBox = await _fixSingBoxConfig(singBoxMap);
+            singBox = await _fixSingBoxConfig(singBoxMap, skipped);
           }
         } else if (content.split(RegExp(r'\r?\n')).first.contains(':')) {
           // 可能是 yaml 格式
@@ -50,7 +60,7 @@ class SingBoxConfigProvider {
             "outbounds": outboundsMap,
             if (dns != null) "dns": dns.toJson(),
           };
-          singBox = await _fixSingBoxConfig(singBoxMap);
+          singBox = await _fixSingBoxConfig(singBoxMap, skipped);
         } else {
           // 可能是 base64 格式
           final outbounds = Base64Provider.provide(data);
@@ -70,7 +80,7 @@ class SingBoxConfigProvider {
           final List<Map<String, dynamic>> listMap = outbounds
               .map((element) => element.toJson())
               .toList();
-          singBox = await _fixSingBoxConfig({"outbounds": listMap});
+          singBox = await _fixSingBoxConfig({"outbounds": listMap}, skipped);
         }
       }
     } catch (e) {
@@ -80,7 +90,8 @@ class SingBoxConfigProvider {
     if (singBox != null) {
       // 导入即校验：三路格式（JSON/YAML/Base64）在此汇合，放行式记日志
       await validateOrLog(singBox);
-      return singBox;
+      if (skipped.isNotEmpty) debugPrint('导入时跳过内核不认的节点: ${skipped.join('; ')}');
+      return (singBox: singBox, skipped: skipped);
     } else {
       singBox = throw exception ?? Exception("Invalid content");
     }
@@ -140,7 +151,90 @@ class SingBoxConfigProvider {
     }
   }
 
-  static Future<SingBox?> _fixSingBoxConfig(Map<String, dynamic> data) async {
+  /// 主路径（订阅自带完整的 sing-box 配置）：去掉内核会拒收的节点，并清理对它们的
+  /// 引用，订阅自己的分组、路由、DNS 原样保留（不换成模板）。
+  ///
+  /// 一并去掉的：经被去掉的出站转发（detour）的节点、成员全被去掉的分组。清理的
+  /// 引用：分组成员与 selector 的 default、route.final（不写时内核用第一个出站）、
+  /// 指向它们的路由规则（流量走后面的规则或 final）、DNS 服务器的 detour（改经
+  /// route.final 或第一个分组，不改成直连，避免原来经代理的 DNS 查询改走本地网络）。
+  static Map<String, dynamic> _dropInvalidOutbounds(
+    Map<String, dynamic> config,
+    List<SkippedOutbound> skipped,
+  ) {
+    final outbounds = config['outbounds'];
+    if (outbounds is! List) return config;
+    final Set<String> dropped = {};
+    for (final outbound in outbounds) {
+      if (outbound is! Map<String, dynamic> || outbound['tag'] is! String) continue;
+      final reason = OutboundValidator.rejectReason(outbound);
+      if (reason != null) {
+        dropped.add(outbound['tag']);
+        skipped.add(SkippedOutbound(tag: outbound['tag'], type: '${outbound['type']}', reason: reason));
+      }
+    }
+    if (dropped.isEmpty) return config;
+
+    final copy = jsonDecode(jsonEncode(config)) as Map<String, dynamic>;
+    final List<dynamic> copyOutbounds = copy['outbounds'];
+    var changed = true;
+    while (changed) {
+      changed = false;
+      for (final outbound in copyOutbounds) {
+        if (outbound is! Map || outbound['tag'] is! String || dropped.contains(outbound['tag'])) continue;
+        final detour = outbound['detour'];
+        final members = outbound['outbounds'];
+        if (detour is String && dropped.contains(detour)) {
+          dropped.add(outbound['tag']);
+          skipped.add(SkippedOutbound(
+            tag: outbound['tag'],
+            type: '${outbound['type']}',
+            reason: 'detour outbound skipped: $detour',
+          ));
+          changed = true;
+        } else if (members is List && members.isNotEmpty && members.every(dropped.contains)) {
+          dropped.add(outbound['tag']);
+          changed = true;
+        }
+      }
+    }
+    copyOutbounds.removeWhere((outbound) => outbound is Map && dropped.contains(outbound['tag']));
+    for (final outbound in copyOutbounds) {
+      if (outbound is! Map) continue;
+      final members = outbound['outbounds'];
+      if (members is List) members.removeWhere(dropped.contains);
+      if (dropped.contains(outbound['default'])) outbound.remove('default');
+    }
+    final route = copy['route'];
+    if (route is Map) {
+      if (dropped.contains(route['final'])) route.remove('final');
+      final rules = route['rules'];
+      if (rules is List) rules.removeWhere((rule) => rule is Map && dropped.contains(rule['outbound']));
+    }
+    final dns = copy['dns'];
+    final servers = dns is Map ? dns['servers'] : null;
+    if (servers is List) {
+      final finalTag = route is Map ? route['final'] : null;
+      final firstGroup = copyOutbounds
+          .whereType<Map>()
+          .firstWhere((outbound) => outbound['outbounds'] is List, orElse: () => {})['tag'];
+      final replacement = finalTag ?? firstGroup;
+      for (final server in servers) {
+        if (server is! Map || !dropped.contains(server['detour'])) continue;
+        if (replacement is String) {
+          server['detour'] = replacement;
+        } else {
+          server.remove('detour');
+        }
+      }
+    }
+    return copy;
+  }
+
+  static Future<SingBox?> _fixSingBoxConfig(
+    Map<String, dynamic> data,
+    List<SkippedOutbound> skipped,
+  ) async {
     final defaultConfig = await rootBundle.loadString(FlutterSingBoxConstants.templateConfig);
     final jsonConfig = jsonDecode(defaultConfig);
     final defaultSingBox = SingBox.fromJson(jsonConfig);
@@ -193,7 +287,14 @@ class SingBoxConfigProvider {
         if (type is String &&
             type != OutboundType.block &&
             kOutboundTypeNames.contains(type)) {
-          sbOutbound = Outbound.fromJson(outbound);
+          // 内核会拒收的节点跳过：留着会让整份配置起不来
+          final reason = OutboundValidator.rejectReason(outbound);
+          if (reason == null) {
+            sbOutbound = Outbound.fromJson(outbound);
+          } else {
+            errorTags.add(outbound['tag']);
+            skipped.add(SkippedOutbound(tag: outbound['tag'], type: type, reason: reason));
+          }
         }
       } catch (e) {
         errorTags.add(outbound["tag"]);

@@ -35,6 +35,9 @@ class SubscriptionFetchResult {
   /// 订阅用量信息（响应头 `subscription-userinfo` 解析所得，可空）。
   final UserInfo? userInfo;
 
+  /// 导入时跳过的节点。
+  final List<SkippedOutbound> skippedOutbounds;
+
   /// 构造抓取结果快照。
   const SubscriptionFetchResult({
     required this.singBox,
@@ -45,6 +48,7 @@ class SubscriptionFetchResult {
     required this.webPageUrl,
     required this.isLocalFile,
     this.userInfo,
+    this.skippedOutbounds = const [],
   });
 }
 
@@ -81,7 +85,7 @@ class ProfileService {
     final userInfo = _getUserInfo(apiResult.headers);
     final profileName = _getProfileName(link, name, apiResult.headers);
 
-    final singBox = await SingBoxConfigProvider.provide(apiResult.data);
+    final (:singBox, :skipped) = await SingBoxConfigProvider.provideWithSkipped(apiResult.data);
     return SubscriptionFetchResult(
       singBox: singBox,
       name: profileName,
@@ -103,6 +107,7 @@ class ProfileService {
       webPageUrl: apiResult.headers['profile-web-page-url']?[0] ?? link.host,
       isLocalFile: isLocalFile(link),
       userInfo: userInfo,
+      skippedOutbounds: skipped,
     );
   }
 

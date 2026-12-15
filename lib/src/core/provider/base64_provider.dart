@@ -274,7 +274,12 @@ class Base64Provider {
             ..enabled = true
             ..disableSni = sni.isEmpty
             ..serverName = sni
-            ..utls = utls
+            // sing-box 的 reality 必须开 uTLS；链接没带 fp= 时按 Xray 的做法用 chrome 指纹
+            // （Xray 的 GetFingerprint("") 返回 HelloChrome_Auto），不写的话内核拒收整份配置
+            ..utls = utls ??
+                (OutboundUTLSOptions()
+                  ..enabled = true
+                  ..fingerprint = 'chrome')
             ..reality = (OutboundRealityOptions()
               ..enabled = true
               ..publicKey = q['pbk']
