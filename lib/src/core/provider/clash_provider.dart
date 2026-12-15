@@ -524,8 +524,10 @@ extension ClashProxyExt on ClashProxy {
     ..utls = utls
     ..reality = reality;
 
-  /// uTLS 指纹（client-fingerprint 非空时启用）。
-  OutboundUTLSOptions? get _toSingBoxUtls => clientFingerprint?.isNotEmpty == true
+  /// uTLS 指纹（client-fingerprint 非空时启用）。mihomo 把 none 当作不用 uTLS
+  /// （component/tls/utls.go 的 GetFingerprint），sing-box 不认这个指纹名。
+  OutboundUTLSOptions? get _toSingBoxUtls =>
+      clientFingerprint?.isNotEmpty == true && clientFingerprint != 'none'
       ? (OutboundUTLSOptions()
           ..enabled = true
           ..fingerprint = clientFingerprint!)
