@@ -326,6 +326,15 @@ proxy-groups:
           }),
           'ntp': (c) => c['ntp'] = {'enabled': true, 'server': 'time.example.com', 'detour': 'node-bad'},
           'clash_api': (c) => c['experimental']['clash_api']['external_ui_download_detour'] = 'node-bad',
+          'services[0].detour': (c) => c['services'] = [{'type': 'ccm', 'tag': 'svc-ccm', 'detour': 'node-bad'}],
+          'certificate_providers[0].http_client.detour': (c) => c['certificate_providers'] = [
+            {'type': 'acme', 'tag': 'cert', 'domain': ['example.com'], 'http_client': {'detour': 'node-bad'}},
+          ],
+          'handshake.detour': (c) => (c['inbounds'] as List).add({
+            'type': 'shadowtls', 'tag': 'in-stls', 'listen': '127.0.0.1', 'listen_port': 1443, 'version': 3,
+            'users': [{'name': 'u', 'password': 'pw'}],
+            'handshake': {'server': 'example.com', 'server_port': 443, 'detour': 'node-bad'},
+          }),
         };
         for (final MapEntry(key: where, value: apply) in cases.entries) {
           final input = config();
@@ -472,21 +481,20 @@ proxy-groups:
         }
       });
 
+      // tag 缺失的出站生成模型读不进，整份配置走回退路径；主路径上没有标签的项只有 tag 为空串一种
       test('没有标签的分组：默认项被跳过、或去掉成员后不再能走代理时导入失败，报错写明下标', () async {
-        for (final untagged in [<String, dynamic>{'tag': ''}, {}]) {
-          // 没写 route.final，第一个出站是没有标签的 selector：跳过 node-bad 后默认会选 direct
-          final first = config();
-          (first['route'] as Map).remove('final');
-          first['outbounds'].insert(0, <String, dynamic>{'type': 'selector', ...untagged, 'outbounds': ['node-bad', 'direct', 'node-a']});
-          await expectRejected(first, ['outbounds[0]', 'node-bad']);
+        // 没写 route.final，第一个出站是没有标签的 selector：跳过 node-bad 后默认会选 direct
+        final first = config();
+        (first['route'] as Map).remove('final');
+        first['outbounds'].insert(0, <String, dynamic>{'type': 'selector', 'tag': '', 'outbounds': ['node-bad', 'direct', 'node-a']});
+        await expectRejected(first, ['outbounds[0]', 'node-bad']);
 
-          // 原本能走代理，去掉 node-bad 后只剩直连
-          final lost = config();
-          lost['outbounds'].add(<String, dynamic>{'type': 'urltest', ...untagged, 'outbounds': ['node-bad', 'direct']});
-          await expectRejected(lost, ['outbounds[8]', 'node-bad']);
+        // 原本能走代理，去掉 node-bad 后只剩直连
+        final lost = config();
+        lost['outbounds'].add(<String, dynamic>{'type': 'urltest', 'tag': '', 'outbounds': ['node-bad', 'direct']});
+        await expectRejected(lost, ['outbounds[8]', 'node-bad']);
 
-        }
-        // 剩下的第一个成员能走代理：照常导入，成员里去掉 node-bad（tag 缺失的出站生成模型解析不了，只试空串）
+        // 剩下的第一个成员能走代理：照常导入，成员里去掉 node-bad
         final ok = config();
         ok['outbounds'].add({'type': 'selector', 'tag': '', 'outbounds': ['node-bad', 'node-a', 'direct']});
         final outbounds = (await SingBoxConfigProvider.provideWithSkipped(ok)).singBox.toJson()['outbounds'] as List;
@@ -494,18 +502,14 @@ proxy-groups:
       });
 
       test('没有标签的节点或 endpoint 经被跳过的出站转发时导入失败，报错写明下标和转发的出站', () async {
-        Map<String, dynamic> untag(Map<String, dynamic> item, bool keepEmpty) =>
-            keepEmpty ? (item..['tag'] = '') : (item..remove('tag'));
-        for (final keepEmpty in [true, false]) {
-          for (final detour in ['node-bad', 'node-chained']) {
-            final outbound = config();
-            outbound['outbounds'].add(untag(trojan('x', detour: detour), keepEmpty));
-            await expectRejected(outbound, ['outbounds[8]', detour, badReason]);
+        for (final detour in ['node-bad', 'node-chained']) {
+          final outbound = config();
+          outbound['outbounds'].add(trojan('', detour: detour));
+          await expectRejected(outbound, ['outbounds[8]', detour, badReason]);
 
-            final endpoint = config();
-            endpoint['endpoints'] = [wireguard('wg-a'), untag(wireguard('x', detour: detour), keepEmpty)];
-            await expectRejected(endpoint, ['endpoints[1]', detour, badReason]);
-          }
+          final endpoint = config();
+          endpoint['endpoints'] = [wireguard('wg-a'), wireguard('', detour: detour)];
+          await expectRejected(endpoint, ['endpoints[1]', detour, badReason]);
         }
       });
 
@@ -564,11 +568,12 @@ proxy-groups:
         }
       });
 
-      test('入站、服务里同名的 detour 不当作引用', () async {
+      test('入站自己的 detour、指向同名入站的服务 detour 不当作引用', () async {
         final input = config();
-        (input['inbounds'] as List).add(
+        (input['inbounds'] as List).addAll([
           {'type': 'socks', 'tag': 'in-socks', 'listen': '127.0.0.1', 'listen_port': 1082, 'detour': 'node-bad'},
-        );
+          {'type': 'socks', 'tag': 'node-bad', 'listen': '127.0.0.1', 'listen_port': 1083},
+        ]);
         input['services'] = [
           {'type': 'derp', 'tag': 'svc-derp', 'detour': 'node-bad'},
         ];
@@ -576,6 +581,17 @@ proxy-groups:
         final inbound = (json['inbounds'] as List).firstWhere((inbound) => inbound['tag'] == 'in-socks');
         expect(inbound['detour'], 'node-bad');
         expect((json['services'] as List).single['detour'], 'node-bad');
+      });
+
+      test('模型读不进的配置照旧交给回退路径：坏节点由回退路径跳过，不因引用而导入失败', () async {
+        final input = config();
+        // tun 入站缺 tag → SingBox.fromJson 失败 → 回退路径换用模板的路由与 DNS
+        (input['inbounds'] as List).add({'type': 'tun', 'address': ['172.19.0.1/30'], 'auto_route': true});
+        input['route']['final'] = 'node-bad';
+        final result = await SingBoxConfigProvider.provideWithSkipped(input);
+        expect(result.skipped.map((skipped) => skipped.tag), ['node-bad', 'node-chained'],
+            reason: '经坏节点转发的节点也一并跳过，否则 detour 悬空');
+        expect(jsonEncode(result.singBox.toJson()), isNot(contains('node-bad')));
       });
 
       test('JSON 字符串与 Map 两种输入结果相同', () async {
