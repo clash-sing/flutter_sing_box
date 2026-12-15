@@ -197,6 +197,25 @@ $proxies$groups''');
     });
   });
 
+  group('节点地址用策略 DNS 解析', () {
+    test('只有节点域名等于策略域名、或是它的子域时才用策略 DNS，不按子串匹配', () {
+      final (outbounds, dns) = provide('''
+dns:
+  nameserver-policy:
+    '+.cn': '192.0.2.53'
+proxies:
+  - {name: node-a, type: trojan, server: a.example.cn, port: 443, password: pw, sni: a.example.cn}
+  - {name: node-b, type: trojan, server: node.cn-hk.example.org, port: 443, password: pw, sni: b.example.com}
+$groups''');
+
+      Object? resolverOf(String tag) =>
+          (outbounds.firstWhere((outbound) => outbound.tag == tag) as DialerFields).domainResolver;
+      final policyServer = serversOf(dns).single['tag'];
+      expect(resolverOf('node-a'), policyServer);
+      expect(resolverOf('node-b'), isNull);
+    });
+  });
+
   group('url-test 分组', () {
     UrltestOutbound urltest(String group) {
       final (outbounds, _) = provide('''

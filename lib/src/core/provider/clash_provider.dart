@@ -35,7 +35,9 @@ class ClashProvider {
               for (var rule in dnsRules.where((rule) => rule.action == 'evaluate')) {
                 if (rule.domainSuffix case final List suffixes when suffixes.isNotEmpty) {
                   for (var domain in suffixes) {
-                    if (element.server?.contains(domain) == true) {
+                    // 按域名后缀匹配：等于该域名或是它的子域，不按子串匹配
+                    final server = element.server;
+                    if (server != null && (server == domain || server.endsWith('.$domain'))) {
                       dialer.domainResolver = rule.server;
                       break;
                     }

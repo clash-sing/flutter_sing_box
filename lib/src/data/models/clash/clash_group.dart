@@ -20,7 +20,7 @@ class ClashGroup {
   @JsonKey(fromJson: _toleranceFromJson)
   int? tolerance;
 
-  /// 构造分组；[url] 与 [interval] 可空。
+  /// 构造分组；[url]、[interval] 与 [tolerance] 可空。
   ClashGroup({
     required this.name,
     required this.type,
