@@ -68,7 +68,7 @@ $proxies$groups''');
       expect(serversOf(dns).map((server) => server['type']), ['https', 'tls']);
     });
 
-    test('内核不认的协议（如 dhcp、system）：这一条策略跳过，其余照常', () {
+    test('没有对应转换的写法（如 dhcp、system）：这一条策略跳过，其余照常', () {
       final (outbounds, dns) = provide('''
 dns:
   nameserver-policy:
@@ -100,17 +100,62 @@ $proxies$groups''');
       expect(rules.where((rule) => rule.containsKey('domain_keyword')), isEmpty);
     });
 
-    test('逗号分隔的多个键：普通域名照常匹配，带前缀的部分跳过', () {
+    test('含前缀的逗号键整条跳过：后面的分类名不会变成域名关键字', () {
       final (_, dns) = provide('''
 dns:
   nameserver-policy:
-    '+.a.example.com,b.example.com,geosite:private': '192.0.2.53'
+    'geosite:cn,private,apple': '192.0.2.53'
+    'geosite:private,cn': '192.0.2.54'
+    'rule-set:corp,internal': '192.0.2.55'
+    '+.a.example.com,b.example.com,geosite:private': '192.0.2.56'
+    '+.corp.example.com': '192.0.2.57'
+$proxies$groups''');
+
+      expect(serversOf(dns).map((server) => server['server']).toList(), ['192.0.2.57'],
+          reason: '含前缀的键整条跳过，不生成这些策略的服务器');
+      final rules = dns!.rules!.map((rule) => rule.toJson()).toList();
+      expect(rules.where((rule) => rule.containsKey('domain_keyword')), isEmpty);
+    });
+
+    test('不含前缀的逗号键仍按逗号拆成多个域名', () {
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    '+.a.example.com,b.example.com': '192.0.2.53'
 $proxies$groups''');
 
       final rule = routeRuleFor(dns, serversOf(dns).single['tag'] as String);
       expect(rule['domain_suffix'], ['a.example.com']);
       expect(rule['domain'], ['b.example.com']);
       expect(rule.containsKey('domain_keyword'), isFalse);
+    });
+
+    test('以 ^ 开头的正则键整条写进 domain_regex，含逗号或冒号也不拆开', () {
+      const withComma = r'^node[0-9]{1,3}\.example\.com$';
+      const withColon = r'^(?:a|b)\.example\.com$';
+      const withBoth = r'^(?:c|d)[0-9]{1,2}\.example\.com$';
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    '$withComma': '192.0.2.53'
+    '$withColon': '192.0.2.54'
+    '$withBoth': '192.0.2.55'
+$proxies$groups''');
+
+      final servers = {
+        for (final server in serversOf(dns)) server['server']: server['tag'] as String,
+      };
+      final regexOf = {
+        for (final entry in servers.entries)
+          entry.key: routeRuleFor(dns, entry.value)['domain_regex'],
+      };
+      expect(regexOf, {
+        '192.0.2.53': [withComma],
+        '192.0.2.54': [withColon],
+        '192.0.2.55': [withBoth],
+      });
+      final rules = dns!.rules!.map((rule) => rule.toJson()).toList();
+      expect(rules.where((rule) => rule.containsKey('domain_keyword')), isEmpty);
     });
 
     test('所有策略都跳过时不生成 DNS 段', () {
@@ -161,6 +206,53 @@ proxy-groups:
         urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, proxies: [node-a, node-b]}').interval,
         '5m',
       );
+    });
+
+    int? toleranceOf(String value) => urltest(
+            '{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", tolerance: $value, proxies: [node-a, node-b]}')
+        .tolerance;
+
+    test('tolerance 写成字符串或布尔值时照常导入：数字字符串按数值，其余按没写（50）', () {
+      expect(toleranceOf('"150"'), 150);
+      expect(toleranceOf(' " 120 " '), 120);
+      expect(toleranceOf('false'), 50);
+      expect(toleranceOf('"fast"'), 50);
+      expect(toleranceOf('~'), 50);
+      expect(toleranceOf('150'), 150);
+      expect(toleranceOf('150.0'), 150);
+    });
+
+    test('tolerance 超出 0..65535 时按没写（50），边界值原样', () {
+      expect(toleranceOf('-1'), 50);
+      expect(toleranceOf('65536'), 50);
+      expect(toleranceOf('"70000"'), 50);
+      expect(toleranceOf('0'), 0);
+      expect(toleranceOf('65535'), 65535);
+    });
+
+    UrltestOutbound withInterval(String interval) => urltest(
+        '{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", $interval proxies: [node-a, node-b]}');
+
+    test('interval 超过 1800 秒时 idle_timeout 与 interval 相同，不超过时不写', () {
+      final cases = {
+        'interval: 1801,': ('1801s', '1801s'),
+        'interval: 3600,': ('60m', '60m'),
+        'interval: 1800,': ('30m', null),
+        'interval: 90,': ('90s', null),
+        '': ('3m', null),
+      };
+      for (final MapEntry(key: interval, value: (expectedInterval, expectedIdle)) in cases.entries) {
+        final group = withInterval(interval);
+        expect((group.interval, group.idleTimeout), (expectedInterval, expectedIdle),
+            reason: '订阅写 "$interval"');
+      }
+    });
+
+    test('interval 为 0 或负数时按没写（3m），也不写 idle_timeout', () {
+      for (final interval in ['interval: -30,', 'interval: 0,', 'interval: -3600,']) {
+        final group = withInterval(interval);
+        expect((group.interval, group.idleTimeout), ('3m', null), reason: '订阅写 "$interval"');
+      }
     });
   });
 }

@@ -12,7 +12,7 @@ ClashGroup _$ClashGroupFromJson(Map<String, dynamic> json) => ClashGroup(
   proxies: (json['proxies'] as List<dynamic>).map((e) => e as String).toList(),
   url: json['url'] as String?,
   interval: (json['interval'] as num?)?.toInt(),
-  tolerance: (json['tolerance'] as num?)?.toInt(),
+  tolerance: ClashGroup._toleranceFromJson(json['tolerance']),
 );
 
 Map<String, dynamic> _$ClashGroupToJson(ClashGroup instance) =>

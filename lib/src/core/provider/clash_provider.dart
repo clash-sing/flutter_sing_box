@@ -75,7 +75,7 @@ class ClashProvider {
       final uri = entry.value.isEmpty ? null : _policyUri(entry.value.first);
       final dnsServer = uri == null ? null : _policyDnsServer(uri, i);
       if (domains.isEmpty || dnsServer == null) {
-        debugPrint('nameserver-policy 跳过：${entry.key} → ${entry.value}');
+        debugPrint('nameserver-policy 跳过：${entry.key}');
         continue;
       }
       if (dnsServerToDomain.containsKey(dnsServer)) {
@@ -111,14 +111,20 @@ class ClashProvider {
     }
   }
 
-  /// nameserver-policy 的键拆成域名：逗号分隔的多个键逐个处理；带前缀的
-  /// 写法（`geosite:`、`rule-set:` 等）跳过，否则会被当成域名关键字，什么都
-  /// 匹配不到。
-  static List<String> _policyDomains(String key) => key
-      .split(',')
-      .map((part) => part.trim())
-      .where((part) => part.isNotEmpty && !part.contains(':'))
-      .toList();
+  /// nameserver-policy 的键拆成域名：以 `^` 开头的正则键整条保留；带前缀的
+  /// 键（`geosite:`、`rule-set:` 等）整条跳过——mihomo 把这类键里逗号后的
+  /// 部分都当成分类名，这里没有分类数据可转换，拆开会被当成域名关键字；
+  /// 其余键按逗号拆成多个域名。
+  static List<String> _policyDomains(String key) {
+    final text = key.trim();
+    if (text.startsWith('^')) return [text];
+    if (text.contains(':')) return [];
+    return text
+        .split(',')
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .toList();
+  }
 
   /// nameserver-policy 的服务器地址。没有协议前缀时按 mihomo 的约定当 UDP
   /// 服务器，只认 IP（可带端口）；`system` 等其他写法返回 null。
@@ -131,8 +137,8 @@ class ClashProvider {
   }
 
   /// 由 nameserver-policy 项构造 DNS 服务器：按 URI scheme 分发到判别子类；
-  /// 内核不认的 scheme（dhcp://、rcode:// 等）返回 null，由调用方跳过这条
-  /// 策略。没写端口时不写 server_port，用内核按类型的默认端口。
+  /// 这里没有对应转换的 scheme（dhcp://、rcode:// 等）返回 null，由调用方
+  /// 跳过这条策略。没写端口时不写 server_port，用内核按类型的默认端口。
   static DNSServer? _policyDnsServer(Uri uri, int i) {
     final port = uri.hasPort ? uri.port : null;
     final tag = 'policy_dns_$i';
@@ -616,7 +622,7 @@ extension ClashGroupExt on ClashGroup {
   /// 按分钟取整会变成 0）。
   String _singBoxInterval() {
     final seconds = interval;
-    if (seconds == null) return '3m';
+    if (seconds == null || seconds <= 0) return '3m';
     return seconds % 60 == 0 ? '${seconds ~/ 60}m' : '${seconds}s';
   }
 
@@ -632,6 +638,8 @@ extension ClashGroupExt on ClashGroup {
           ..outbounds = proxies
           ..url = url
           ..interval = _singBoxInterval()
+          // 内核要求 interval 不大于 idle_timeout（默认 30m），超过时一起调大
+          ..idleTimeout = (interval ?? 0) > 1800 ? _singBoxInterval() : null
           // 换节点时不断开已有连接（sing-box 与 mihomo 的默认行为）：断开会让
           // 下载、通话、长连接在每次自动换节点时中断
           ..tolerance = tolerance ?? 50;
