@@ -157,15 +157,13 @@ class SingBoxConfigProvider {
   /// 一并去掉的：经被去掉的出站转发（detour）的节点与 endpoint、成员全被去掉的
   /// 分组。分组成员里去掉它们；selector 的 default 指向它们时去掉 default。
   ///
-  /// 其余指向它们的引用（route.final、路由规则的 outbound、各处指向出站的
-  /// detour，如 DNS 服务器、http_clients、规则集的 http_client、ntp、入站 reality /
-  /// shadowtls 的 handshake，以及 clash_api 的 external_ui_download_detour）改经替代
-  /// 出站；指向入站的 detour（入站自身、部分 endpoint / service）不动。替代出站
-  /// 按顺序取 route.final（指向保留下来的代理类出站或 endpoint 时）→ 第一个清理后
-  /// 仍有能走代理的成员的 selector / urltest 分组 → 第一个代理节点（type 不是
-  /// direct / block / dns）。
-  /// 不改成直连，避免原来经代理的流量和 DNS 查询改走本地网络。三者都没有时，
-  /// 去掉 final、这些规则和 detour。
+  /// 其余指向它们的引用改经替代出站：route.final、路由规则的 outbound，以及客户端
+  /// 配置里指向出站的 detour（DNS 服务器、http_clients、规则集的 http_client、ntp、
+  /// clash_api 的 external_ui_download_detour）。入站、服务里的 detour 不处理。
+  /// 替代出站按顺序取 route.final（指向保留下来的代理类出站或 endpoint 时）→ 第一个
+  /// 清理后仍有能走代理的成员的 selector / urltest 分组 → 第一个代理节点（type 不是
+  /// direct / block / dns）。不改成直连，避免原来经代理的流量和 DNS 查询改走本地
+  /// 网络。三者都没有时，去掉 final、这些规则和 detour。
   static Map<String, dynamic> _dropInvalidOutbounds(
     Map<String, dynamic> config,
     List<SkippedOutbound> skipped,
@@ -186,11 +184,6 @@ class SingBoxConfigProvider {
     final copy = jsonDecode(jsonEncode(config)) as Map<String, dynamic>;
     final List<dynamic> copyOutbounds = copy['outbounds'];
     final List<dynamic> copyEndpoints = copy['endpoints'] is List ? copy['endpoints'] : [];
-    // 自身 detour 指向入站（不是出站）的 endpoint / service 类型，按 schema 的 x-tag-reference 认定
-    const inboundDetourTypes = {
-      'endpoints': {'masque-server', 'openvpn-server'},
-      'services': {'api', 'derp', 'hysteria-realm', 'resolved', 'ssm-api', 'usbip-server'},
-    };
     var changed = true;
     while (changed) {
       changed = false;
@@ -198,9 +191,7 @@ class SingBoxConfigProvider {
         if (outbound is! Map || outbound['tag'] is! String || dropped.contains(outbound['tag'])) continue;
         final detour = outbound['detour'];
         final members = outbound['outbounds'];
-        // 出站没有这两种 type，只有 endpoint 会命中
-        final detourIsInbound = inboundDetourTypes['endpoints']!.contains(outbound['type']);
-        if (!detourIsInbound && detour is String && dropped.contains(detour)) {
+        if (detour is String && dropped.contains(detour)) {
           dropped.add(outbound['tag']);
           skipped.add(SkippedOutbound(
             tag: outbound['tag'],
@@ -277,40 +268,21 @@ class SingBoxConfigProvider {
         rules.removeWhere((rule) => rule is Map && dropped.contains(rule['outbound']));
       }
     }
-    // detourIsInbound：该对象自身的 detour 指向入站，不改；它的子对象照常处理
-    void redirectDetours(Object? node, {bool detourIsInbound = false}) {
-      if (node is Map) {
-        for (final key in const ['detour', 'external_ui_download_detour']) {
-          if (key == 'detour' && detourIsInbound) continue;
-          if (dropped.contains(node[key])) {
-            replacement != null ? node[key] = replacement : node.remove(key);
-          }
-        }
-        for (final entry in node.entries) {
-          // 请求头映射的键是请求头名，不是配置字段
-          if (entry.key == 'headers' || entry.key == 'extra_headers') continue;
-          // derp 服务的 stun.detour 指向入站
-          redirectDetours(entry.value, detourIsInbound: detourIsInbound && node['type'] == 'derp' && entry.key == 'stun');
-        }
-      } else if (node is List) {
-        node.forEach(redirectDetours);
+    void redirect(Object? holder, String key) {
+      if (holder is Map && dropped.contains(holder[key])) {
+        replacement != null ? holder[key] = replacement : holder.remove(key);
       }
     }
-    for (final entry in copy.entries) {
-      final section = entry.value;
-      if (section is List && (entry.key == 'inbounds' || inboundDetourTypes.containsKey(entry.key))) {
-        for (final item in section) {
-          final type = item is Map ? item['type'] : null;
-          // 入站自身的 detour 指向入站（tailcat 除外，它的 detour 指向出站）
-          redirectDetours(
-            item,
-            detourIsInbound: entry.key == 'inbounds' ? type != 'tailcat' : inboundDetourTypes[entry.key]!.contains(type),
-          );
-        }
-      } else {
-        redirectDetours(section);
-      }
+    Iterable<Object?> items(Object? list) => list is List ? list : const [];
+    final dns = copy['dns'];
+    items(dns is Map ? dns['servers'] : null).forEach((server) => redirect(server, 'detour'));
+    items(copy['http_clients']).forEach((client) => redirect(client, 'detour'));
+    for (final ruleSet in items(route is Map ? route['rule_set'] : null)) {
+      if (ruleSet is Map) redirect(ruleSet['http_client'], 'detour');
     }
+    redirect(copy['ntp'], 'detour');
+    final experimental = copy['experimental'];
+    redirect(experimental is Map ? experimental['clash_api'] : null, 'external_ui_download_detour');
     return copy;
   }
 

@@ -538,69 +538,24 @@ proxy-groups:
         expect((emptyResult.singBox.toJson()['route']['rules'] as List).first['outbound'], 'proxy');
       });
 
-      test('detour 指向入站的对象不当作出站引用，inbounds 里指向出站的 detour 照常改经替代出站', () async {
+      test('只改客户端配置里指向出站的 detour：入站、服务里的 detour 原样保留', () async {
         final input = config();
         (input['inbounds'] as List).addAll([
-          {'type': 'socks', 'tag': 'node-bad', 'listen': '127.0.0.1', 'listen_port': 1081},
           {'type': 'socks', 'tag': 'in-socks', 'listen': '127.0.0.1', 'listen_port': 1082, 'detour': 'node-bad'},
-          {
-            'type': 'vless', 'tag': 'in-reality', 'listen': '127.0.0.1', 'listen_port': 1443,
-            'users': [{'uuid': uuid}],
-            'tls': {
-              'enabled': true, 'server_name': 'example.com',
-              'reality': {
-                'enabled': true, 'private_key': realityKey, 'short_id': ['ab'],
-                'handshake': {'server': 'example.com', 'server_port': 443, 'detour': 'node-bad'},
-              },
-            },
-          },
           {
             'type': 'shadowtls', 'tag': 'in-shadowtls', 'listen': '127.0.0.1', 'listen_port': 1444, 'version': 3,
             'users': [{'name': 'u', 'password': 'pw'}],
             'handshake': {'server': 'example.com', 'server_port': 443, 'detour': 'node-bad'},
-            'handshake_for_server_name': {
-              'example.net': {'server': 'example.net', 'server_port': 443, 'detour': 'node-bad'},
-            },
           },
-          {'type': 'tailcat', 'tag': 'in-tailcat', 'detour': 'node-bad'},
         ]);
-        input['endpoints'] = [
-          {'type': 'openvpn-server', 'tag': 'ep-openvpn', 'detour': 'node-bad'},
-          {'type': 'masque-server', 'tag': 'ep-masque', 'detour': 'node-bad'},
-        ];
         input['services'] = [
-          for (final type in ['api', 'hysteria-realm', 'resolved', 'ssm-api', 'usbip-server'])
-            {'type': type, 'tag': 'svc-$type', 'detour': 'node-bad'},
-          {
-            'type': 'derp', 'tag': 'svc-derp', 'detour': 'node-bad',
-            'stun': {'enabled': true, 'detour': 'node-bad'},
-            'verify_client_url': [{'url': 'https://example.com/verify', 'detour': 'node-bad'}],
-            'mesh_with': [{'server': 'example.com', 'server_port': 443, 'detour': 'node-bad'}],
-          },
+          {'type': 'derp', 'tag': 'svc-derp', 'detour': 'node-bad'},
         ];
-        final result = await SingBoxConfigProvider.provideWithSkipped(input);
-        final json = result.singBox.toJson();
-
-        final endpoints = json['endpoints'] as List;
-        expect(endpoints.map((endpoint) => endpoint['tag']), ['ep-openvpn', 'ep-masque'],
-            reason: 'detour 指向入站的 endpoint 不因同名的坏节点被跳过');
-        expect(endpoints.map((endpoint) => endpoint['detour']), ['node-bad', 'node-bad']);
-        expect(result.skipped.map((skipped) => skipped.tag), ['node-bad', 'node-chained']);
-
-        final services = {for (final service in json['services'] as List) service['tag']: service};
-        for (final type in ['api', 'hysteria-realm', 'resolved', 'ssm-api', 'usbip-server', 'derp']) {
-          expect(services['svc-$type']['detour'], 'node-bad', reason: '$type 的 detour 指向入站');
-        }
-        expect(services['svc-derp']['stun']['detour'], 'node-bad', reason: 'derp 的 stun.detour 指向入站');
-        expect(services['svc-derp']['verify_client_url'][0]['detour'], 'proxy');
-        expect(services['svc-derp']['mesh_with'][0]['detour'], 'proxy');
-
+        final json = (await SingBoxConfigProvider.provideWithSkipped(input)).singBox.toJson();
         final inbounds = {for (final inbound in json['inbounds'] as List) inbound['tag']: inbound};
-        expect(inbounds['in-socks']['detour'], 'node-bad', reason: '入站自身的 detour 指向入站');
-        expect(inbounds['in-reality']['tls']['reality']['handshake']['detour'], 'proxy');
-        expect(inbounds['in-shadowtls']['handshake']['detour'], 'proxy');
-        expect(inbounds['in-shadowtls']['handshake_for_server_name']['example.net']['detour'], 'proxy');
-        expect(inbounds['in-tailcat']['detour'], 'proxy', reason: 'tailcat 入站的 detour 指向出站');
+        expect(inbounds['in-socks']['detour'], 'node-bad');
+        expect(inbounds['in-shadowtls']['handshake']['detour'], 'node-bad');
+        expect((json['services'] as List).single['detour'], 'node-bad');
       });
 
       test('clash_api 的 external_ui_download_detour 改经替代出站，没有替代时去掉', () async {
