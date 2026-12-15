@@ -160,10 +160,10 @@ class SingBoxConfigProvider {
   /// 其余指向它们的引用改经替代出站：route.final、路由规则的 outbound，以及客户端
   /// 配置里指向出站的 detour（DNS 服务器、http_clients、规则集的 http_client、ntp、
   /// clash_api 的 external_ui_download_detour）。入站、服务里的 detour 不处理。
-  /// 替代出站按顺序取 route.final（指向保留下来的代理类出站或 endpoint 时）→ 第一个
-  /// 清理后仍有能走代理的成员的 selector / urltest 分组 → 第一个代理节点（type 不是
-  /// direct / block / dns）。不改成直连，避免原来经代理的流量和 DNS 查询改走本地
-  /// 网络。三者都没有时，去掉 final、这些规则和 detour。
+  /// 替代出站按顺序取 route.final（指向能走代理的出站或 endpoint 时）→ 第一个清理后
+  /// 仍有能走代理的成员的 selector / urltest 分组 → 第一个代理节点（type 不是
+  /// direct / block / dns）→ 第一个 endpoint。不改成直连，避免原来经代理的流量和
+  /// DNS 查询改走本地网络；都没有时抛出异常，带上跳过原因。
   static Map<String, dynamic> _dropInvalidOutbounds(
     Map<String, dynamic> config,
     List<SkippedOutbound> skipped,
@@ -225,15 +225,13 @@ class SingBoxConfigProvider {
     final rawFinal = route is Map ? route['final'] : null;
     // 与升级器对 detour 的判定一致：只认非空字符串
     final String? finalTag = rawFinal is String && rawFinal.isNotEmpty ? rawFinal : null;
-    final finalOutbound = remaining.where((outbound) => outbound['tag'] == finalTag).firstOrNull;
-    final usableFinal = finalTag == null
-        ? null
-        : finalOutbound != null
-            ? (nonProxyTypes.contains(finalOutbound['type']) ? null : finalTag)
-            : copyEndpoints.any((endpoint) => endpoint is Map && endpoint['tag'] == finalTag)
-                ? finalTag
-                : null;
     final byTag = {for (final outbound in remaining) outbound['tag']: outbound};
+    final endpointTags = copyEndpoints
+        .whereType<Map>()
+        .map((endpoint) => endpoint['tag'])
+        .where((tag) => tag is String && tag.isNotEmpty)
+        .cast<String>()
+        .toList();
     // 分组清理后的成员里还有能走代理的：成员不是 direct / block / dns；成员是分组时看它的
     // 成员（visiting 防环）；endpoint 和 outbounds 里找不到的标签算能走代理
     bool reachesProxy(Map group, Set<Object?> visiting) {
@@ -246,32 +244,34 @@ class SingBoxConfigProvider {
         return !nonProxyTypes.contains(outbound['type']);
       });
     }
+    // 能走代理的出站：分组要有能走代理的成员，其他出站的 type 不是 direct / block / dns
+    bool isProxy(Map outbound) => groupTypes.contains(outbound['type'])
+        ? reachesProxy(outbound, {})
+        : !nonProxyTypes.contains(outbound['type']);
+    final finalOutbound = byTag[finalTag];
+    final usableFinal = finalOutbound != null
+        ? (isProxy(finalOutbound) ? finalTag : null)
+        : (endpointTags.contains(finalTag) ? finalTag : null);
     final String? replacement = usableFinal ??
-        remaining
-            .where((outbound) => groupTypes.contains(outbound['type']) && reachesProxy(outbound, {}))
-            .firstOrNull?['tag'] ??
-        remaining
-            .where((outbound) => !groupTypes.contains(outbound['type']) && !nonProxyTypes.contains(outbound['type']))
-            .firstOrNull?['tag'];
+        remaining.where((outbound) => groupTypes.contains(outbound['type']) && isProxy(outbound)).firstOrNull?['tag'] ??
+        remaining.where((outbound) => !groupTypes.contains(outbound['type']) && isProxy(outbound)).firstOrNull?['tag'] ??
+        endpointTags.firstOrNull;
+    // 没有能走代理的出站时不返回只剩直连的配置：那样导入看似成功，流量和 DNS 实际全部直连
+    if (replacement == null) {
+      throw Exception('No usable proxy outbound left after skipping invalid nodes: ${skipped.join('; ')}');
+    }
 
     if (route is Map) {
-      if (dropped.contains(route['final'])) {
-        replacement != null ? route['final'] = replacement : route.remove('final');
-      }
+      if (dropped.contains(route['final'])) route['final'] = replacement;
       final rules = route['rules'];
       if (rules is List) {
         for (final rule in rules) {
-          if (rule is Map && dropped.contains(rule['outbound']) && replacement != null) {
-            rule['outbound'] = replacement;
-          }
+          if (rule is Map && dropped.contains(rule['outbound'])) rule['outbound'] = replacement;
         }
-        rules.removeWhere((rule) => rule is Map && dropped.contains(rule['outbound']));
       }
     }
     void redirect(Object? holder, String key) {
-      if (holder is Map && dropped.contains(holder[key])) {
-        replacement != null ? holder[key] = replacement : holder.remove(key);
-      }
+      if (holder is Map && dropped.contains(holder[key])) holder[key] = replacement;
     }
     Iterable<Object?> items(Object? list) => list is List ? list : const [];
     final dns = copy['dns'];

@@ -384,22 +384,53 @@ proxy-groups:
         expectNoDanglingReference(result.singBox.toJson());
       });
 
-      test('DNS 改经的出站：没有分组也没有存活的代理节点时去掉 detour', () async {
+      test('代理节点全被跳过、只剩直连时导入失败，报错带跳过原因，不返回只能直连的配置', () async {
         final input = config();
         input['outbounds'] = [
           {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
           {'type': 'direct', 'tag': 'direct'},
         ];
         dropRulesTo(input, 'proxy');
-        final expectedRules = jsonDecode(jsonEncode(input['route']['rules'])) as List
-          ..removeWhere((rule) => rule['outbound'] == 'node-bad');
+        await expectLater(
+          SingBoxConfigProvider.provideWithSkipped(input),
+          throwsA(isA<Exception>().having((e) => '$e', 'message', contains('node-bad'))),
+        );
+      });
+
+      test('替代出站：route.final 是清理后只剩直连的分组时不用它，改经有代理成员的分组', () async {
+        final input = config();
+        input['outbounds'] = [
+          {'type': 'selector', 'tag': 'final-group', 'outbounds': ['direct', 'node-bad']},
+          {'type': 'urltest', 'tag': 'auto', 'outbounds': ['node-a']},
+          {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
+          trojan('node-a'),
+          {'type': 'direct', 'tag': 'direct'},
+        ];
+        dropRulesTo(input, 'proxy');
+        input['route']['final'] = 'final-group';
         final result = await SingBoxConfigProvider.provideWithSkipped(input);
-        final json = result.singBox.toJson();
-        expect(remoteServer(result.singBox).containsKey('detour'), isFalse);
-        final route = json['route'] as Map;
-        expect(route.containsKey('final'), isFalse);
-        expect(route['rules'], expectedRules, reason: '没有可改经的出站时，只去掉指向坏节点的规则，其余规则内容与顺序不变');
-        expectNoDanglingReference(json);
+        expect(remoteServer(result.singBox)['detour'], 'auto');
+        expect((result.singBox.toJson()['route']['rules'] as List).first['outbound'], 'auto');
+      });
+
+      test('替代出站：只剩 endpoint 能走代理时改经 endpoint', () async {
+        final input = config();
+        input['outbounds'] = [
+          {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
+          {'type': 'direct', 'tag': 'direct'},
+        ];
+        input['endpoints'] = [
+          {
+            'type': 'wireguard', 'tag': 'wg-a', 'address': ['10.0.0.2/32'], 'private_key': key32,
+            'peers': [
+              {'address': '192.0.2.1', 'port': 51820, 'public_key': key32, 'allowed_ips': ['0.0.0.0/0']},
+            ],
+          },
+        ];
+        dropRulesTo(input, 'proxy');
+        final result = await SingBoxConfigProvider.provideWithSkipped(input);
+        expect(remoteServer(result.singBox)['detour'], 'wg-a');
+        expect(result.singBox.toJson()['route']['final'], 'wg-a');
       });
 
       test('其他位置的 detour（http_clients、规则集的 http_client、ntp）也改经第一个分组', () async {
@@ -565,22 +596,11 @@ proxy-groups:
         expect((derp['mesh_with'] as List).single['detour'], 'node-bad');
       });
 
-      test('clash_api 的 external_ui_download_detour 改经替代出站，没有替代时去掉', () async {
+      test('clash_api 的 external_ui_download_detour 改经替代出站', () async {
         final input = config();
         input['experimental']['clash_api']['external_ui_download_detour'] = 'node-bad';
         final json = (await SingBoxConfigProvider.provideWithSkipped(input)).singBox.toJson();
         expect(json['experimental']['clash_api']['external_ui_download_detour'], 'proxy');
-
-        final noReplacement = config();
-        noReplacement['outbounds'] = [
-          {...ss('2022-blake3-aes-128-gcm', 'bad-key'), 'tag': 'node-bad'},
-          {'type': 'direct', 'tag': 'direct'},
-        ];
-        dropRulesTo(noReplacement, 'proxy');
-        noReplacement['experimental']['clash_api']['external_ui_download_detour'] = 'node-bad';
-        final noReplacementJson = (await SingBoxConfigProvider.provideWithSkipped(noReplacement)).singBox.toJson();
-        expect((noReplacementJson['experimental']['clash_api'] as Map).containsKey('external_ui_download_detour'),
-            isFalse);
       });
 
       test('请求头映射（headers、extra_headers）里名为 detour 的项原样保留', () async {
