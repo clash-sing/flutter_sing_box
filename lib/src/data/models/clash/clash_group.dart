@@ -15,6 +15,8 @@ class ClashGroup {
   String? url;
   /// 测速间隔（秒）。
   int? interval;
+  /// 容差（毫秒，url-test 类分组使用）：新节点比当前节点快不到这个值时不换。
+  int? tolerance;
 
   /// 构造分组；[url] 与 [interval] 可空。
   ClashGroup({
@@ -23,6 +25,7 @@ class ClashGroup {
     required this.proxies,
     this.url,
     this.interval,
+    this.tolerance,
   });
 
   /// 从 JSON 反序列化。

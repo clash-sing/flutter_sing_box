@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_sing_box/src/data/models/clash/clash_dns.dart';
 import 'package:material_ui/material_ui.dart';
 // 旧拍平模型已删除，gen 生成模型经包级 barrel 导出，直接引入即可
@@ -16,6 +18,8 @@ class ClashProvider {
         ..servers = []
         ..rules = [];
       _fixDns(clash.dns!, dns);
+      // 策略全部被跳过时不生成 DNS 段
+      if (dns.servers!.isEmpty) dns = null;
     }
 
     final List<Outbound> outbounds = [];
@@ -65,12 +69,19 @@ class ClashProvider {
     int i = 0;
     for (var entry in clashDns.nameserverPolicy!.entries) {
       ++i;
-      final uri = Uri.parse(entry.value.first);
-      final dnsServer = _policyDnsServer(uri, i);
+      // 认不出的键或服务器只跳过这一条策略：这些域名改走默认的 DNS，
+      // 不让一条策略写出内核拒收的配置、整份订阅起不来
+      final domains = _policyDomains(entry.key);
+      final uri = entry.value.isEmpty ? null : _policyUri(entry.value.first);
+      final dnsServer = uri == null ? null : _policyDnsServer(uri, i);
+      if (domains.isEmpty || dnsServer == null) {
+        debugPrint('nameserver-policy 跳过：${entry.key} → ${entry.value}');
+        continue;
+      }
       if (dnsServerToDomain.containsKey(dnsServer)) {
-        dnsServerToDomain[dnsServer]!.add(entry.key);
+        dnsServerToDomain[dnsServer]!.addAll(domains);
       } else {
-        dnsServerToDomain[dnsServer] = [entry.key];
+        dnsServerToDomain[dnsServer] = domains;
       }
     }
     for (var entry in dnsServerToDomain.entries) {
@@ -100,10 +111,30 @@ class ClashProvider {
     }
   }
 
+  /// nameserver-policy 的键拆成域名：逗号分隔的多个键逐个处理；带前缀的
+  /// 写法（`geosite:`、`rule-set:` 等）跳过，否则会被当成域名关键字，什么都
+  /// 匹配不到。
+  static List<String> _policyDomains(String key) => key
+      .split(',')
+      .map((part) => part.trim())
+      .where((part) => part.isNotEmpty && !part.contains(':'))
+      .toList();
+
+  /// nameserver-policy 的服务器地址。没有协议前缀时按 mihomo 的约定当 UDP
+  /// 服务器，只认 IP（可带端口）；`system` 等其他写法返回 null。
+  static Uri? _policyUri(String value) {
+    final text = value.trim();
+    if (text.contains('://')) return Uri.tryParse(text);
+    if (InternetAddress.tryParse(text) != null) return Uri(scheme: 'udp', host: text);
+    final uri = Uri.tryParse('udp://$text');
+    return uri != null && InternetAddress.tryParse(uri.host) != null ? uri : null;
+  }
+
   /// 由 nameserver-policy 项构造 DNS 服务器：按 URI scheme 分发到判别子类；
-  /// 未建模 scheme（rcode:// 等）走 [UnknownDnsServer] 原样透传，
-  /// 等价旧拍平 Server 的动态 type 写法。
-  static DNSServer _policyDnsServer(Uri uri, int i) {
+  /// 内核不认的 scheme（dhcp://、rcode:// 等）返回 null，由调用方跳过这条
+  /// 策略。没写端口时不写 server_port，用内核按类型的默认端口。
+  static DNSServer? _policyDnsServer(Uri uri, int i) {
+    final port = uri.hasPort ? uri.port : null;
     final tag = 'policy_dns_$i';
     final tls = OutboundTLSOptions()
       ..enabled = true
@@ -112,49 +143,41 @@ class ClashProvider {
       case 'https':
         return HttpsDNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..path = uri.path
           ..domainResolver = 'alidoh'
           ..tls = tls;
       case 'h3':
         return H3DNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..path = uri.path
           ..domainResolver = 'alidoh'
           ..tls = tls;
       case 'quic':
         return QuicDNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..domainResolver = 'alidoh'
           ..tls = tls;
       case 'tls':
         return TlsDNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..domainResolver = 'alidoh'
           ..tls = tls;
       case 'tcp':
         return TcpDNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..domainResolver = 'alidoh';
       case 'udp':
         return UdpDNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..domainResolver = 'alidoh';
       default:
-        return UnknownDnsServer({
-          'tag': tag,
-          'type': uri.scheme,
-          'server': uri.host,
-          'server_port': uri.port,
-          'path': uri.path,
-          'domain_resolver': 'alidoh',
-          'tls': {'enabled': true, 'insecure': true},
-        });
+        return null;
     }
   }
 
@@ -589,13 +612,12 @@ extension ClashProxyExt on ClashProxy {
 
 /// Extensions for converting a [ClashGroup] into an [Outbound].
 extension ClashGroupExt on ClashGroup {
+  /// Clash 的 interval 单位是秒；整分钟写成分钟，否则按秒写（不足一分钟时
+  /// 按分钟取整会变成 0）。
   String _singBoxInterval() {
-    if (interval != null) {
-      final int min = interval! ~/ 60;
-      return '${min}m';
-    } else {
-      return '3m';
-    }
+    final seconds = interval;
+    if (seconds == null) return '3m';
+    return seconds % 60 == 0 ? '${seconds ~/ 60}m' : '${seconds}s';
   }
 
   /// Converts this Clash group into a sing-box [Outbound], or `null`
@@ -610,8 +632,9 @@ extension ClashGroupExt on ClashGroup {
           ..outbounds = proxies
           ..url = url
           ..interval = _singBoxInterval()
-          ..tolerance = 50
-          ..interruptExistConnections = true;
+          // 换节点时不断开已有连接（sing-box 与 mihomo 的默认行为）：断开会让
+          // 下载、通话、长连接在每次自动换节点时中断
+          ..tolerance = tolerance ?? 50;
       default:
         break;
     }

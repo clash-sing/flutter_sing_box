@@ -1,0 +1,166 @@
+import 'package:flutter_sing_box/flutter_sing_box.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yaml/yaml.dart';
+
+/// Clash 订阅里 `dns.nameserver-policy` 的常见写法，以及 url-test 分组的转换。
+void main() {
+  const proxies = '''
+proxies:
+  - {name: node-a, type: trojan, server: a.example.com, port: 443, password: pw, sni: a.example.com}
+  - {name: node-b, type: trojan, server: b.example.com, port: 443, password: pw, sni: b.example.com}
+''';
+  const groups = '''
+proxy-groups:
+  - {name: 节点选择, type: select, proxies: [node-a, node-b]}
+''';
+
+  (List<Outbound>, DNS?) provide(String yaml) =>
+      ClashProvider.provide(loadYaml(yaml) as YamlMap);
+
+  List<Map<String, dynamic>> serversOf(DNS? dns) =>
+      [for (final server in dns?.servers ?? <DNSServer>[]) server.toJson()];
+
+  /// 策略生成的 route 规则：按服务器 tag 找到对应的匹配条件。
+  Map<String, dynamic> routeRuleFor(DNS? dns, String serverTag) => dns!.rules!
+      .map((rule) => rule.toJson())
+      .firstWhere((rule) => rule['action'] == 'route' && rule['server'] == serverTag);
+
+  group('nameserver-policy 的值', () {
+    test('值是单个字符串（mihomo 文档的写法）：导入成功，按 UDP 服务器处理', () {
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    '+.corp.example.com': '192.0.2.53'
+$proxies$groups''');
+
+      final servers = serversOf(dns);
+      expect(servers, hasLength(1));
+      expect(servers.single['type'], 'udp');
+      expect(servers.single['server'], '192.0.2.53');
+      expect(routeRuleFor(dns, servers.single['tag'] as String)['domain_suffix'],
+          ['corp.example.com']);
+    });
+
+    test('不带协议前缀的地址按 UDP 处理，带端口时端口保留', () {
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    'a.example.com': ['192.0.2.53']
+    'b.example.com': ['192.0.2.54:5353']
+$proxies$groups''');
+
+      final servers = serversOf(dns);
+      expect(servers.map((server) => server['type']), everyElement('udp'));
+      expect(servers.map((server) => server['server']), ['192.0.2.53', '192.0.2.54']);
+      expect(servers.last['server_port'], 5353);
+      expect(servers.first.containsKey('server_port'), isFalse,
+          reason: '没写端口时不写 server_port，用内核默认的 53');
+    });
+
+    test('带协议前缀的写法不变', () {
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    'a.example.com': 'https://dns.example.com/dns-query'
+    'b.example.com': ['tls://192.0.2.53']
+$proxies$groups''');
+
+      expect(serversOf(dns).map((server) => server['type']), ['https', 'tls']);
+    });
+
+    test('内核不认的协议（如 dhcp、system）：这一条策略跳过，其余照常', () {
+      final (outbounds, dns) = provide('''
+dns:
+  nameserver-policy:
+    'a.example.com': 'dhcp://en0'
+    'b.example.com': 'system'
+    'c.example.com': '192.0.2.53'
+$proxies$groups''');
+
+      final servers = serversOf(dns);
+      expect(servers, hasLength(1));
+      expect(servers.single['server'], '192.0.2.53');
+      expect(outbounds.map((outbound) => outbound.tag), ['节点选择', 'node-a', 'node-b']);
+    });
+  });
+
+  group('nameserver-policy 的键', () {
+    test('geosite: / rule-set: 开头的键跳过，不会变成匹配不到任何域名的关键字', () {
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    'geosite:cn': '192.0.2.53'
+    'rule-set:corp': '192.0.2.54'
+    '+.corp.example.com': '192.0.2.55'
+$proxies$groups''');
+
+      final servers = serversOf(dns);
+      expect(servers.map((server) => server['server']), ['192.0.2.55']);
+      final rules = dns!.rules!.map((rule) => rule.toJson()).toList();
+      expect(rules.where((rule) => rule.containsKey('domain_keyword')), isEmpty);
+    });
+
+    test('逗号分隔的多个键：普通域名照常匹配，带前缀的部分跳过', () {
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    '+.a.example.com,b.example.com,geosite:private': '192.0.2.53'
+$proxies$groups''');
+
+      final rule = routeRuleFor(dns, serversOf(dns).single['tag'] as String);
+      expect(rule['domain_suffix'], ['a.example.com']);
+      expect(rule['domain'], ['b.example.com']);
+      expect(rule.containsKey('domain_keyword'), isFalse);
+    });
+
+    test('所有策略都跳过时不生成 DNS 段', () {
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    'geosite:cn': '192.0.2.53'
+$proxies$groups''');
+
+      expect(serversOf(dns), isEmpty);
+      expect(dns?.rules ?? [], isEmpty);
+    });
+  });
+
+  group('url-test 分组', () {
+    UrltestOutbound urltest(String group) {
+      final (outbounds, _) = provide('''
+$proxies
+proxy-groups:
+  - $group
+''');
+      return outbounds.whereType<UrltestOutbound>().single;
+    }
+
+    test('换节点时不断开已有连接（与 sing-box、mihomo 的默认行为一致）', () {
+      final group = urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, proxies: [node-a, node-b]}');
+
+      expect(group.interruptExistConnections, isNot(isTrue));
+    });
+
+    test('订阅写的 tolerance 透传；没写时用 50', () {
+      expect(
+        urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, tolerance: 150, proxies: [node-a, node-b]}').tolerance,
+        150,
+      );
+      expect(
+        urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, proxies: [node-a, node-b]}').tolerance,
+        50,
+      );
+    });
+
+    test('interval 不足一分钟时按秒写，不会变成 0', () {
+      expect(
+        urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 30, proxies: [node-a, node-b]}').interval,
+        '30s',
+      );
+      expect(
+        urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, proxies: [node-a, node-b]}').interval,
+        '5m',
+      );
+    });
+  });
+}
