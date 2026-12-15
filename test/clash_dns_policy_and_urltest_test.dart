@@ -197,6 +197,26 @@ $proxies$groups''');
     });
   });
 
+  group('nameserver-policy 的键（末尾的点）', () {
+    test('只有点的段不会变成空的 domain_suffix（内核拒收空项）', () {
+      final (_, dns) = provide('''
+dns:
+  nameserver-policy:
+    '..': '192.0.2.53'
+    '+..,*..': '192.0.2.54'
+    'example.com.': '192.0.2.55'
+$proxies$groups''');
+
+      final rules = dns!.rules!.map((rule) => rule.toJson()).toList();
+      for (final rule in rules) {
+        for (final field in ['domain', 'domain_suffix', 'domain_keyword']) {
+          expect((rule[field] as List?) ?? [], isNot(contains('')), reason: '$field 里有空项：$rule');
+        }
+      }
+      expect(rules.any((rule) => (rule['domain'] as List?)?.contains('example.com') ?? false), isTrue);
+    });
+  });
+
   group('节点地址用策略 DNS 解析', () {
     test('只有节点域名等于策略域名、或是它的子域时才用策略 DNS，不按子串匹配', () {
       final (outbounds, dns) = provide('''
