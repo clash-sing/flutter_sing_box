@@ -156,16 +156,20 @@ class SingBoxConfigProvider {
   ///
   /// 只处理「坏节点只出现在分组成员里」的情况，不替订阅另选出站：
   /// - 一并去掉：经被去掉的节点转发（detour）的节点与 endpoint；去掉坏节点后不再有能走
-  ///   代理的成员的分组（原本就只有直连的分组不算）。分组成员里去掉它们。
+  ///   代理的成员的分组（原本就只有直连的分组不算）；成员全被去掉的分组。分组成员里去掉它们。
   /// - 导入失败（报错写明节点、原因和引用位置）：被去掉的出站还被分组成员以外的地方引用
   ///   （route.final、路由规则的 outbound、DNS 服务器 / http_clients / 规则集 http_client /
   ///   ntp 的 detour、clash_api 的 external_ui_download_detour）；selector 的默认选中项
-  ///   （default，没写或为空时是第一个成员）被去掉而剩下的第一个成员不能走代理；没写
-  ///   route.final 时第一个出站（内核的默认出站）被去掉而新的第一个出站不能走代理；能走
+  ///   （default，没写或为空时是第一个成员）被去掉而剩下的第一个成员默认不走代理；没写
+  ///   route.final 时第一个出站（内核的默认出站）被去掉而新的第一个出站默认不走代理；能走
   ///   代理的出站全被去掉。这些情况下留下来的配置会把原来经代理的流量改走直连，或指向
-  ///   不存在的出站。
+  ///   不存在的出站。「默认不走代理」对 selector 沿它的默认项往下看（成环也算），对 urltest
+  ///   看有没有能走代理的成员（按测速选，不看默认项）。
+  /// - 没有标签（tag 缺失或为空串）的项没法去掉：本该一并去掉的（经被去掉的出站转发、
+  ///   分组去掉成员后不再能走代理或成员全被去掉）改为导入失败，报错用 outbounds[下标] /
+  ///   endpoints[下标] 指明位置；没有标签的 selector 的默认项按同样规则检查。
   ///
-  /// 没有标签（tag 缺失或为空串）的坏节点不处理，交给内核判定。
+  /// 没有标签的坏节点本身不处理，交给内核判定。
   static Map<String, dynamic> _dropInvalidOutbounds(
     Map<String, dynamic> config,
     List<SkippedOutbound> skipped,
@@ -196,36 +200,78 @@ class SingBoxConfigProvider {
     // 去掉的出站 → 原因（分组写成「它的成员里有哪个坏节点」）
     final Map<String, String> dropped = {};
     String describe(String tag) => '$tag: ${dropped[tag]}';
+    bool isDropped(Object? item) => hasTag(item) && dropped.containsKey((item as Map)['tag']);
+    // 报错里指明出站：有标签写标签，没有标签写所在列表和下标
+    String label(Object? item, String list, int index) => hasTag(item) ? (item as Map)['tag'] : '$list[$index]';
+    // 非分组项能走代理：type 是非空字符串，且不是直连、拦截、DNS
+    bool isProxyType(Object? type) =>
+        type is String && type.isNotEmpty && !groupTypes.contains(type) && !nonProxyTypes.contains(type);
 
-    // 能走代理：分组看清理后的成员（visiting 防环），找不到的标签按能走代理算
-    bool isProxy(Object? tag, [Set<Object?>? visiting]) {
-      if (dropped.containsKey(tag)) return false;
-      final item = byTag[tag];
-      if (item is! Map) return true;
-      if (!groupTypes.contains(item['type'])) return !nonProxyTypes.contains(item['type']);
-      visiting ??= {};
-      if (!visiting.add(tag)) return false;
+    // 能走代理：分组看清理后的成员（visiting 按分组本身防环），找不到的标签按能走代理算
+    bool itemIsProxy(Map item, Set<Object?> visiting) {
+      if (!groupTypes.contains(item['type'])) return isProxyType(item['type']);
+      if (!visiting.add(item)) return false;
       final members = item['outbounds'];
-      return members is List && members.any((member) => isProxy(member, visiting));
+      return members is List && members.any((member) {
+        if (dropped.containsKey(member)) return false;
+        final memberItem = byTag[member];
+        return memberItem is! Map || itemIsProxy(memberItem, visiting);
+      });
     }
 
-    // 不动点：经被去掉的出站转发的节点、去掉成员后不再能走代理的分组一并去掉
-    final originallyProxy = {for (final tag in byTag.keys) tag: isProxy(tag)};
+    bool isProxy(Object? tag) {
+      if (dropped.containsKey(tag)) return false;
+      final item = byTag[tag];
+      return item is! Map || itemIsProxy(item, {});
+    }
+
+    // 默认选中的出站能不能走代理：selector 沿默认项（default，没写、为空或被去掉时是清理后的
+    // 第一个成员）往下找，成环按不能算；其余按 itemIsProxy（urltest 按测速选，不看默认项）
+    bool itemDefaultIsProxy(Map item, Set<Object?> visiting) {
+      if (item['type'] != 'selector') return itemIsProxy(item, {});
+      if (!visiting.add(item)) return false;
+      final members = item['outbounds'];
+      final defaultTag = item['default'];
+      final selected = defaultTag is String && defaultTag.isNotEmpty && !dropped.containsKey(defaultTag)
+          ? defaultTag
+          : (members is List ? members.where((member) => !dropped.containsKey(member)).firstOrNull : null);
+      if (selected == null || dropped.containsKey(selected)) return false;
+      final selectedItem = byTag[selected];
+      return selectedItem is! Map || itemDefaultIsProxy(selectedItem, visiting);
+    }
+
+    // 分组原本能不能走代理（按分组本身记，没有标签的分组也在内）
+    final Map<Object?, bool> originallyProxy = {
+      for (final item in copyOutbounds)
+        if (item is Map && groupTypes.contains(item['type'])) item: itemIsProxy(item, {}),
+    };
     dropped.addAll(reasons);
+
+    // 分组该不该一并去掉：原本能走代理、去掉成员后不能了，或成员全被去掉
+    bool groupLost(Map item) {
+      final members = item['outbounds'];
+      return (originallyProxy[item] == true && !itemIsProxy(item, {})) ||
+          (members is List && members.isNotEmpty && members.every(dropped.containsKey));
+    }
+
+    // 导致分组不再能走代理的成员：被去掉的，以及原本能走代理、现在不能的成员分组（与排列顺序无关）
+    String lostMembers(Map item) => (item['outbounds'] as List)
+        .where((member) => dropped.containsKey(member) || (originallyProxy[byTag[member]] == true && !isProxy(member)))
+        .join(', ');
+
+    // 不动点：经被去掉的出站转发的节点、去掉成员后不再能走代理或成员全被去掉的分组一并去掉
     var changed = true;
     while (changed) {
       changed = false;
       for (final MapEntry(key: tag, value: item) in byTag.entries) {
         if (dropped.containsKey(tag)) continue;
         final detour = item['detour'];
-        final members = item['outbounds'];
         if (detour is String && dropped.containsKey(detour)) {
           dropped[tag] = 'detour outbound skipped: ${describe(detour)}';
           skipped.add(SkippedOutbound(tag: tag, type: '${item['type']}', reason: 'detour outbound skipped: $detour'));
           changed = true;
-        } else if (groupTypes.contains(item['type']) && originallyProxy[tag] == true && !isProxy(tag)) {
-          final lost = (members as List).where(dropped.containsKey).join(', ');
-          dropped[tag] = 'no usable member left after skipping $lost';
+        } else if (groupTypes.contains(item['type']) && groupLost(item)) {
+          dropped[tag] = 'no usable member left after skipping ${lostMembers(item)}';
           changed = true;
         }
       }
@@ -233,6 +279,20 @@ class SingBoxConfigProvider {
 
     String fail(String message) =>
         throw Exception('Invalid nodes cannot be skipped: $message (skipped: ${skipped.join('; ')})');
+
+    // 没有标签的项：本该一并去掉的改为导入失败
+    for (final (list, entries) in [('outbounds', copyOutbounds), ('endpoints', copyEndpoints)]) {
+      for (final (index, item) in entries.indexed) {
+        if (item is! Map || hasTag(item)) continue;
+        final detour = item['detour'];
+        if (detour is String && dropped.containsKey(detour)) {
+          fail('$list[$index] has detour outbound skipped: ${describe(detour)}');
+        }
+        if (groupTypes.contains(item['type']) && groupLost(item)) {
+          fail('$list[$index] has no usable member left after skipping ${lostMembers(item)}');
+        }
+      }
+    }
 
     // 分组成员以外的引用
     Iterable<Object?> items(Object? list) => list is List ? list : const [];
@@ -254,41 +314,37 @@ class SingBoxConfigProvider {
       if (dropped.containsKey(tag)) fail('$where references ${describe(tag)}');
     }
 
-    // selector 的默认选中项
-    for (final item in byTag.values) {
-      if (item['type'] != 'selector' || dropped.containsKey(item['tag'])) continue;
+    // selector 的默认选中项（没有标签的 selector 也在内）
+    for (final (index, item) in copyOutbounds.indexed) {
+      if (item is! Map || item['type'] != 'selector' || isDropped(item)) continue;
       final members = item['outbounds'];
       if (members is! List) continue;
       final defaultTag = item['default'];
       final selected = defaultTag is String && defaultTag.isNotEmpty ? defaultTag : members.firstOrNull;
       if (!dropped.containsKey(selected)) continue;
-      final remaining = members.where((member) => !dropped.containsKey(member));
-      if (remaining.isEmpty || !isProxy(remaining.first)) {
-        fail('default of selector ${item['tag']} is ${describe(selected)}');
+      if (!itemDefaultIsProxy(item, {})) {
+        final next = members.where((member) => !dropped.containsKey(member)).firstOrNull;
+        fail('default of selector ${label(item, 'outbounds', index)} is ${describe(selected)}'
+            '${next == null ? '' : ', and the next member $next does not use a proxy by default'}');
       }
       item.remove('default');
     }
 
     // 没写 route.final 时内核用第一个出站
     final finalTag = route is Map ? route['final'] : null;
-    final remainingOutbounds = copyOutbounds.where((item) => !(hasTag(item) && dropped.containsKey(item['tag'])));
     if ((finalTag is! String || finalTag.isEmpty) &&
         hasTag(copyOutbounds.firstOrNull) &&
         dropped.containsKey(copyOutbounds.first['tag'])) {
-      final first = remainingOutbounds.firstOrNull;
-      final firstIsProxy = first is Map && !groupTypes.contains(first['type'])
-          ? !nonProxyTypes.contains(first['type'])
-          : hasTag(first) && isProxy(first['tag']);
-      if (!firstIsProxy) fail('route.final (default: first outbound) is ${describe(copyOutbounds.first['tag'])}');
+      final index = copyOutbounds.indexWhere((item) => !isDropped(item));
+      final first = index < 0 ? null : copyOutbounds[index];
+      if (first is! Map || !itemDefaultIsProxy(first, {})) {
+        fail('route.final (default: first outbound) is ${describe(copyOutbounds.first['tag'])}'
+            '${first == null ? '' : ', and the next outbound ${label(first, 'outbounds', index)} does not use a proxy by default'}');
+      }
     }
 
-    bool isDropped(Object? item) => hasTag(item) && dropped.containsKey((item as Map)['tag']);
     final anyProxyLeft = [...copyOutbounds, ...copyEndpoints].any((item) =>
-        item is Map &&
-        item['type'] is String &&
-        !groupTypes.contains(item['type']) &&
-        !nonProxyTypes.contains(item['type']) &&
-        !isDropped(item));
+        item is Map && isProxyType(item['type']) && !isDropped(item));
     if (!anyProxyLeft) fail('no usable proxy outbound left');
 
     copyOutbounds.removeWhere(isDropped);

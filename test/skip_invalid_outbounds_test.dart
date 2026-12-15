@@ -281,6 +281,12 @@ proxy-groups:
         throwsA(isA<Exception>().having((e) => '$e', 'message', allOf([for (final text in mentions) contains(text)]))),
       );
 
+      /// 去掉 config() 里指向分组 proxy 的路由规则与 DNS 服务器（换掉出站列表、不再有 proxy 时用）。
+      void dropProxyRefs(Map<String, dynamic> input) {
+        input['dns']['servers'] = [...input['dns']['servers']]..removeWhere((s) => s['tag'] == 'remote-node');
+        input['route']['rules'] = (input['route']['rules'] as List).where((r) => r['outbound'] != 'proxy').toList();
+      }
+
       test('坏节点只在分组成员里：它和经它转发的节点被跳过，分组里去掉，只剩它的分组一起去掉，其余原样', () async {
         final result = await SingBoxConfigProvider.provideWithSkipped(config());
         final json = result.singBox.toJson();
@@ -341,7 +347,9 @@ proxy-groups:
         directOnly['outbounds'].insert(0, {'type': 'selector', 'tag': 'local', 'outbounds': ['direct']});
         (directOnly['route']['rules'] as List).insert(0, {'domain_suffix': ['example.org'], 'outbound': 'local'});
         final result = await SingBoxConfigProvider.provideWithSkipped(directOnly);
-        expect((result.singBox.toJson()['route']['rules'] as List).first['outbound'], 'local');
+        final json = result.singBox.toJson();
+        expect((json['route']['rules'] as List).first['outbound'], 'local');
+        expect((json['outbounds'] as List).firstWhere((o) => o['tag'] == 'local')['outbounds'], ['direct']);
       });
 
       test('selector 的默认选中项（default，没写或为空时是第一个成员）被跳过：剩下的第一个成员能走代理时去掉 default，否则导入失败', () async {
@@ -378,7 +386,9 @@ proxy-groups:
 
         input['outbounds'] = [bad(), trojan('node-a'), {'type': 'direct', 'tag': 'direct'}];
         final result = await SingBoxConfigProvider.provideWithSkipped(input);
-        expect(result.singBox.toJson()['outbounds'][0]['tag'], 'node-a');
+        final json = result.singBox.toJson();
+        expect(json['outbounds'][0]['tag'], 'node-a');
+        expect((json['route'] as Map).containsKey('final'), isFalse, reason: '不替订阅补写 route.final');
       });
 
       test('能走代理的出站全被跳过时导入失败，报错带跳过原因', () async {
@@ -388,7 +398,10 @@ proxy-groups:
           bad(),
           {'type': 'direct', 'tag': 'direct'},
         ];
-        await expectRejected(input, ['node-bad', badReason]);
+        // 不让引用检查先报错：route.final 指向留下来的 direct，去掉指向 proxy 的引用
+        input['route']['final'] = 'direct';
+        dropProxyRefs(input);
+        await expectRejected(input, ['no usable proxy outbound left', 'node-bad', badReason]);
       });
 
       test('没有标签（tag 缺失或为空串）的坏节点不处理，交给内核', () async {
@@ -396,6 +409,159 @@ proxy-groups:
         input['outbounds'].add(bad(''));
         final result = await SingBoxConfigProvider.provideWithSkipped(input);
         expect(result.skipped, isEmpty);
+        bool isUntaggedBad(dynamic o) => o['type'] == 'shadowsocks' && o['password'] == 'bad-key' && (o['tag'] ?? '') == '';
+        expect((result.singBox.toJson()['outbounds'] as List).where(isUntaggedBad), hasLength(1));
+
+        // 同时有带标签的坏节点：只跳过带标签的，没有标签的照样保留
+        final mixed = config()..['outbounds'].add(bad(''));
+        final mixedResult = await SingBoxConfigProvider.provideWithSkipped(mixed);
+        expect(mixedResult.skipped.map((skipped) => skipped.tag), ['node-bad', 'node-chained']);
+        expect((mixedResult.singBox.toJson()['outbounds'] as List).where(isUntaggedBad), hasLength(1));
+      });
+
+      test('selector 默认链：剩下的第一个成员是 selector 时沿它的默认项往下看，落到不能走代理的出站或成环时导入失败', () async {
+        Map<String, dynamic> selector(String tag, List<String> members, [String? defaultTag]) =>
+            {'type': 'selector', 'tag': tag, 'outbounds': members, 'default': ?defaultTag};
+        // route.final = proxy，proxy 的默认项是 node-bad，剩下的第一个成员是 inner
+        Map<String, dynamic> viaFinal(List<Map<String, dynamic>> inners) => config()
+          ..['outbounds'] = [
+            selector('proxy', ['node-bad', 'inner'], 'node-bad'),
+            ...inners,
+            trojan('node-a'),
+            bad(),
+            {'type': 'direct', 'tag': 'direct'},
+          ];
+        // 没写 route.final：第一个出站 node-bad 被跳过，新的第一个出站是 inner
+        Map<String, dynamic> viaFirst(Map<String, dynamic> inner) {
+          final input = config();
+          (input['route'] as Map).remove('final');
+          input['outbounds'] = [bad(), inner, {'type': 'direct', 'tag': 'direct'}, trojan('node-a')];
+          dropProxyRefs(input);
+          return input;
+        }
+
+        for (final inner in [
+          selector('inner', ['direct', 'node-a']),
+          selector('inner', ['direct', 'node-a'], ''),
+          selector('inner', ['node-a', 'direct'], 'direct'),
+        ]) {
+          await expectRejected(viaFinal([inner]), ['proxy', 'inner', 'node-bad']);
+          await expectRejected(viaFirst(inner), ['route.final', 'inner', 'node-bad']);
+        }
+        // 成环：proxy → inner → proxy
+        await expectRejected(viaFinal([selector('inner', ['proxy', 'node-a'])]), ['proxy', 'inner', 'node-bad']);
+        await expectRejected(viaFinal([selector('inner', ['node-a', 'proxy'], 'proxy')]), ['proxy', 'inner', 'node-bad']);
+        await expectRejected(
+          viaFinal([selector('inner', ['inner-2', 'node-a']), selector('inner-2', ['inner', 'node-a'])]),
+          ['proxy', 'inner', 'node-bad'],
+        );
+
+        for (final inner in [
+          selector('inner', ['direct', 'node-a'], 'node-a'),
+          // inner 自己的默认项也被跳过，剩下的第一个成员 node-a 能走代理
+          selector('inner', ['node-a', 'direct', 'node-bad'], 'node-bad'),
+          // urltest 按测速选，不看默认项
+          {'type': 'urltest', 'tag': 'inner', 'outbounds': ['direct', 'node-a']},
+        ]) {
+          final outbounds = (await SingBoxConfigProvider.provideWithSkipped(viaFinal([inner]))).singBox.toJson()['outbounds'] as List;
+          final proxy = outbounds.firstWhere((o) => o['tag'] == 'proxy');
+          expect(proxy['outbounds'], ['inner'], reason: '$inner');
+          expect(proxy['default'] ?? '', '', reason: '$inner');
+          final first = (await SingBoxConfigProvider.provideWithSkipped(viaFirst(inner))).singBox.toJson()['outbounds'] as List;
+          expect(first.first['tag'], 'inner', reason: '$inner');
+        }
+      });
+
+      test('没有标签的分组：默认项被跳过、或去掉成员后不再能走代理时导入失败，报错写明下标', () async {
+        for (final untagged in [<String, dynamic>{'tag': ''}, {}]) {
+          // 没写 route.final，第一个出站是没有标签的 selector：跳过 node-bad 后默认会选 direct
+          final first = config();
+          (first['route'] as Map).remove('final');
+          first['outbounds'].insert(0, <String, dynamic>{'type': 'selector', ...untagged, 'outbounds': ['node-bad', 'direct', 'node-a']});
+          await expectRejected(first, ['outbounds[0]', 'node-bad']);
+
+          // 原本能走代理，去掉 node-bad 后只剩直连
+          final lost = config();
+          lost['outbounds'].add(<String, dynamic>{'type': 'urltest', ...untagged, 'outbounds': ['node-bad', 'direct']});
+          await expectRejected(lost, ['outbounds[8]', 'node-bad']);
+
+        }
+        // 剩下的第一个成员能走代理：照常导入，成员里去掉 node-bad（tag 缺失的出站生成模型解析不了，只试空串）
+        final ok = config();
+        ok['outbounds'].add({'type': 'selector', 'tag': '', 'outbounds': ['node-bad', 'node-a', 'direct']});
+        final outbounds = (await SingBoxConfigProvider.provideWithSkipped(ok)).singBox.toJson()['outbounds'] as List;
+        expect(outbounds.last['outbounds'], ['node-a', 'direct']);
+      });
+
+      test('没有标签的节点或 endpoint 经被跳过的出站转发时导入失败，报错写明下标和转发的出站', () async {
+        Map<String, dynamic> untag(Map<String, dynamic> item, bool keepEmpty) =>
+            keepEmpty ? (item..['tag'] = '') : (item..remove('tag'));
+        for (final keepEmpty in [true, false]) {
+          for (final detour in ['node-bad', 'node-chained']) {
+            final outbound = config();
+            outbound['outbounds'].add(untag(trojan('x', detour: detour), keepEmpty));
+            await expectRejected(outbound, ['outbounds[8]', detour, badReason]);
+
+            final endpoint = config();
+            endpoint['endpoints'] = [wireguard('wg-a'), untag(wireguard('x', detour: detour), keepEmpty)];
+            await expectRejected(endpoint, ['endpoints[1]', detour, badReason]);
+          }
+        }
+      });
+
+      test('type 为空串的出站或 endpoint 不算能走代理', () async {
+        final endpoint = config();
+        endpoint['outbounds'] = [bad(), {'type': 'direct', 'tag': 'direct'}];
+        endpoint['endpoints'] = [{'type': ''}];
+        endpoint['route']['final'] = 'direct';
+        dropProxyRefs(endpoint);
+        await expectRejected(endpoint, ['no usable proxy outbound left', 'node-bad']);
+
+        // 没写 route.final：新的第一个出站 type 为空串
+        final first = config();
+        (first['route'] as Map).remove('final');
+        first['outbounds'] = [bad(), {'type': '', 'tag': 'empty-type'}, {'type': 'direct', 'tag': 'direct'}, trojan('node-a')];
+        dropProxyRefs(first);
+        await expectRejected(first, ['route.final', 'empty-type', 'node-bad']);
+
+        // 分组去掉 node-bad 后只剩 type 为空串的成员
+        final group = config();
+        group['outbounds'].insert(0, {'type': 'selector', 'tag': 'final-group', 'outbounds': ['empty-type', 'node-bad']});
+        group['outbounds'].add({'type': '', 'tag': 'empty-type'});
+        group['route']['final'] = 'final-group';
+        await expectRejected(group, ['route.final', 'final-group', 'node-bad']);
+      });
+
+      test('分组排在它的成员分组前面时，报错仍写明成员分组', () async {
+        final input = config();
+        input['outbounds'].insertAll(0, [
+          {'type': 'selector', 'tag': 'outer', 'outbounds': ['inner']},
+          {'type': 'selector', 'tag': 'inner', 'outbounds': ['node-bad', 'direct']},
+        ]);
+        input['route']['final'] = 'outer';
+        await expectRejected(input, ['outer', 'inner', 'node-bad', 'route.final']);
+      });
+
+      test('原本只有直连的分组，成员全被一并去掉时分组也去掉', () async {
+        for (final type in ['urltest', 'selector']) {
+          Map<String, dynamic> withLocal() {
+            final input = config();
+            input['outbounds'].addAll([
+              {'type': 'direct', 'tag': 'via-bad', 'detour': 'node-bad'},
+              {'type': type, 'tag': 'local', 'outbounds': ['via-bad']},
+            ]);
+            return input;
+          }
+
+          final referenced = withLocal();
+          (referenced['route']['rules'] as List).insert(0, {'domain_suffix': ['example.org'], 'outbound': 'local'});
+          await expectRejected(referenced, ['local', 'route.rules', 'node-bad']);
+
+          final json = (await SingBoxConfigProvider.provideWithSkipped(withLocal())).singBox.toJson();
+          final tags = (json['outbounds'] as List).map((o) => o['tag']);
+          expect(tags, isNot(contains('local')), reason: type);
+          expect(tags, isNot(contains('via-bad')), reason: type);
+        }
       });
 
       test('入站、服务里同名的 detour 不当作引用', () async {
