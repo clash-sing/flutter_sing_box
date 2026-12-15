@@ -157,10 +157,13 @@ class SingBoxConfigProvider {
   /// 一并去掉的：经被去掉的出站转发（detour）的节点与 endpoint、成员全被去掉的
   /// 分组。分组成员里去掉它们；selector 的 default 指向它们时去掉 default。
   ///
-  /// 其余指向它们的引用（route.final、路由规则的 outbound、inbounds 以外各处的
-  /// detour，如 DNS 服务器、http_clients、规则集的 http_client、ntp）改经替代出站：
-  /// 按顺序取 route.final（指向保留下来的代理类出站或 endpoint 时）→ 第一个
-  /// selector / urltest 分组 → 第一个代理节点（type 不是 direct / block / dns）。
+  /// 其余指向它们的引用（route.final、路由规则的 outbound、各处指向出站的
+  /// detour，如 DNS 服务器、http_clients、规则集的 http_client、ntp、入站 reality /
+  /// shadowtls 的 handshake，以及 clash_api 的 external_ui_download_detour）改经替代
+  /// 出站；指向入站的 detour（入站自身、部分 endpoint / service）不动。替代出站
+  /// 按顺序取 route.final（指向保留下来的代理类出站或 endpoint 时）→ 第一个清理后
+  /// 仍有能走代理的成员的 selector / urltest 分组 → 第一个代理节点（type 不是
+  /// direct / block / dns）。
   /// 不改成直连，避免原来经代理的流量和 DNS 查询改走本地网络。三者都没有时，
   /// 去掉 final、这些规则和 detour。
   static Map<String, dynamic> _dropInvalidOutbounds(
@@ -183,6 +186,11 @@ class SingBoxConfigProvider {
     final copy = jsonDecode(jsonEncode(config)) as Map<String, dynamic>;
     final List<dynamic> copyOutbounds = copy['outbounds'];
     final List<dynamic> copyEndpoints = copy['endpoints'] is List ? copy['endpoints'] : [];
+    // 自身 detour 指向入站（不是出站）的 endpoint / service 类型，按 schema 的 x-tag-reference 认定
+    const inboundDetourTypes = {
+      'endpoints': {'masque-server', 'openvpn-server'},
+      'services': {'api', 'derp', 'hysteria-realm', 'resolved', 'ssm-api', 'usbip-server'},
+    };
     var changed = true;
     while (changed) {
       changed = false;
@@ -190,7 +198,9 @@ class SingBoxConfigProvider {
         if (outbound is! Map || outbound['tag'] is! String || dropped.contains(outbound['tag'])) continue;
         final detour = outbound['detour'];
         final members = outbound['outbounds'];
-        if (detour is String && dropped.contains(detour)) {
+        // 出站没有这两种 type，只有 endpoint 会命中
+        final detourIsInbound = inboundDetourTypes['endpoints']!.contains(outbound['type']);
+        if (!detourIsInbound && detour is String && dropped.contains(detour)) {
           dropped.add(outbound['tag']);
           skipped.add(SkippedOutbound(
             tag: outbound['tag'],
@@ -221,15 +231,34 @@ class SingBoxConfigProvider {
         .where((outbound) => outbound['tag'] is String && (outbound['tag'] as String).isNotEmpty)
         .toList();
     final route = copy['route'];
-    final finalTag = route is Map ? route['final'] : null;
+    final rawFinal = route is Map ? route['final'] : null;
+    // 与升级器对 detour 的判定一致：只认非空字符串
+    final String? finalTag = rawFinal is String && rawFinal.isNotEmpty ? rawFinal : null;
     final finalOutbound = remaining.where((outbound) => outbound['tag'] == finalTag).firstOrNull;
-    final usableFinal = finalOutbound != null
-        ? (nonProxyTypes.contains(finalOutbound['type']) ? null : finalTag as String)
-        : copyEndpoints.any((endpoint) => endpoint is Map && endpoint['tag'] == finalTag)
-            ? finalTag as String
-            : null;
+    final usableFinal = finalTag == null
+        ? null
+        : finalOutbound != null
+            ? (nonProxyTypes.contains(finalOutbound['type']) ? null : finalTag)
+            : copyEndpoints.any((endpoint) => endpoint is Map && endpoint['tag'] == finalTag)
+                ? finalTag
+                : null;
+    final byTag = {for (final outbound in remaining) outbound['tag']: outbound};
+    // 分组清理后的成员里还有能走代理的：成员不是 direct / block / dns；成员是分组时看它的
+    // 成员（visiting 防环）；endpoint 和 outbounds 里找不到的标签算能走代理
+    bool reachesProxy(Map group, Set<Object?> visiting) {
+      final members = group['outbounds'];
+      if (members is! List || !visiting.add(group['tag'])) return false;
+      return members.any((member) {
+        final outbound = byTag[member];
+        if (outbound == null) return true;
+        if (groupTypes.contains(outbound['type'])) return reachesProxy(outbound, visiting);
+        return !nonProxyTypes.contains(outbound['type']);
+      });
+    }
     final String? replacement = usableFinal ??
-        remaining.where((outbound) => groupTypes.contains(outbound['type'])).firstOrNull?['tag'] ??
+        remaining
+            .where((outbound) => groupTypes.contains(outbound['type']) && reachesProxy(outbound, {}))
+            .firstOrNull?['tag'] ??
         remaining
             .where((outbound) => !groupTypes.contains(outbound['type']) && !nonProxyTypes.contains(outbound['type']))
             .firstOrNull?['tag'];
@@ -248,19 +277,39 @@ class SingBoxConfigProvider {
         rules.removeWhere((rule) => rule is Map && dropped.contains(rule['outbound']));
       }
     }
-    void redirectDetours(Object? node) {
+    // detourIsInbound：该对象自身的 detour 指向入站，不改；它的子对象照常处理
+    void redirectDetours(Object? node, {bool detourIsInbound = false}) {
       if (node is Map) {
-        if (dropped.contains(node['detour'])) {
-          replacement != null ? node['detour'] = replacement : node.remove('detour');
+        for (final key in const ['detour', 'external_ui_download_detour']) {
+          if (key == 'detour' && detourIsInbound) continue;
+          if (dropped.contains(node[key])) {
+            replacement != null ? node[key] = replacement : node.remove(key);
+          }
         }
-        node.values.forEach(redirectDetours);
+        for (final entry in node.entries) {
+          // 请求头映射的键是请求头名，不是配置字段
+          if (entry.key == 'headers' || entry.key == 'extra_headers') continue;
+          // derp 服务的 stun.detour 指向入站
+          redirectDetours(entry.value, detourIsInbound: detourIsInbound && node['type'] == 'derp' && entry.key == 'stun');
+        }
       } else if (node is List) {
         node.forEach(redirectDetours);
       }
     }
-    // inbounds 的 detour 指向的是入站，不处理
     for (final entry in copy.entries) {
-      if (entry.key != 'inbounds') redirectDetours(entry.value);
+      final section = entry.value;
+      if (section is List && (entry.key == 'inbounds' || inboundDetourTypes.containsKey(entry.key))) {
+        for (final item in section) {
+          final type = item is Map ? item['type'] : null;
+          // 入站自身的 detour 指向入站（tailcat 除外，它的 detour 指向出站）
+          redirectDetours(
+            item,
+            detourIsInbound: entry.key == 'inbounds' ? type != 'tailcat' : inboundDetourTypes[entry.key]!.contains(type),
+          );
+        }
+      } else {
+        redirectDetours(section);
+      }
     }
     return copy;
   }
