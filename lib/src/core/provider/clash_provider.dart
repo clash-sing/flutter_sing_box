@@ -63,13 +63,18 @@ class ClashProvider {
     return (outbounds, dns);
   }
 
-  /// 节点 tag 去重：节点重名时改名（见 [NodeTags.uniquify]），分组里引用原名的
-  /// 地方扩展到所有同名节点。新名字避开分组名和分组里引用过的名字。节点和分组
-  /// 同名时名字指谁有歧义，这里不处理。
+  /// 节点 tag 去重：节点重名、或与回退路径补入的 `direct` 出站撞名时改名
+  /// （见 [NodeTags.uniquify]），分组里引用原名的地方同步改写到改名后的节点。
+  /// 新名字避开 `direct`、分组名和分组里引用过的名字。节点和分组同名时名字
+  /// 指谁有歧义，这里不处理。
   static void _uniquifyTags(List<ClashGroup> groups, List<Outbound> nodes) {
-    final renamed = NodeTags.uniquify(nodes, avoid: {
-      for (final group in groups) ...[group.name, ...group.proxies],
-    });
+    final renamed = NodeTags.uniquify(
+      nodes,
+      reserved: {OutboundType.direct},
+      avoid: {
+        for (final group in groups) ...[group.name, ...group.proxies],
+      },
+    );
     if (renamed.isEmpty) return;
     for (final group in groups) {
       group.proxies = NodeTags.expand(group.proxies, renamed);

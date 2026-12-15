@@ -304,6 +304,67 @@ proxy-groups:
       expect(nodes, {'p.example.com', 'u.example.com', 'd.example.com'});
     });
 
+    test('Clash 节点名叫 direct：节点改名且分组同步改写，不和补进来的 direct 撞名，DIRECT 引用不受影响', () async {
+      const yaml = '''
+proxies:
+  - {name: direct, type: trojan, server: d.example.com, port: 443, password: pw, sni: d.example.com}
+  - {name: node-a, type: trojan, server: a.example.com, port: 443, password: pw, sni: a.example.com}
+  - {name: node-b, type: trojan, server: b.example.com, port: 443, password: pw, sni: b.example.com}
+proxy-groups:
+  - {name: 节点选择, type: select, proxies: [direct, node-a]}
+  - {name: 其他分组, type: select, proxies: [DIRECT, node-a, node-b]}
+''';
+      final singBox = await SingBoxConfigProvider.provide(yaml);
+
+      expectUniqueTags(singBox);
+      expect(outbound(singBox, 'direct'), isA<DirectOutbound>());
+      final primary = members(singBox, '节点选择');
+      expect(primary, isNot(contains('direct')));
+      expect(
+        primary.map((tag) => serverOf(singBox, tag)).toSet(),
+        {'d.example.com', 'a.example.com'},
+      );
+      expect(
+        members(singBox, '其他分组'),
+        ['node-a', 'node-b'],
+        reason: '分组里指向直连的大写 DIRECT 不应被误扩展成改名后的 direct 节点',
+      );
+    });
+
+    test('Clash 唯一节点名叫 direct，或多个节点都叫 direct：全部改名保留且不与 direct 出站撞名', () async {
+      const singleYaml = '''
+proxies:
+  - {name: direct, type: trojan, server: d.example.com, port: 443, password: pw, sni: d.example.com}
+proxy-groups:
+  - {name: 节点选择, type: select, proxies: [direct]}
+''';
+      final singleSingBox = await SingBoxConfigProvider.provide(singleYaml);
+
+      expectUniqueTags(singleSingBox);
+      expect(outbound(singleSingBox, 'direct'), isA<DirectOutbound>());
+      expect(
+        members(singleSingBox, '节点选择').map((tag) => serverOf(singleSingBox, tag)).toList(),
+        ['d.example.com'],
+      );
+      expect(singleSingBox.route.final_, '节点选择');
+
+      const multiYaml = '''
+proxies:
+  - {name: direct, type: trojan, server: d1.example.com, port: 443, password: pw, sni: d1.example.com}
+  - {name: direct, type: trojan, server: d2.example.com, port: 443, password: pw, sni: d2.example.com}
+proxy-groups:
+  - {name: 节点选择, type: select, proxies: [direct]}
+''';
+      final multiSingBox = await SingBoxConfigProvider.provide(multiYaml);
+
+      expectUniqueTags(multiSingBox);
+      expect(outbound(multiSingBox, 'direct'), isA<DirectOutbound>());
+      expect(
+        members(multiSingBox, '节点选择').map((tag) => serverOf(multiSingBox, tag)).toSet(),
+        {'d1.example.com', 'd2.example.com'},
+      );
+    });
+
     test('改出的名字不占用分组里引用过的名字', () async {
       const yaml = '''
 proxies:
