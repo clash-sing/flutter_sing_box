@@ -16,9 +16,7 @@ RouteOptions _$RouteOptionsFromJson(Map<String, dynamic> json) => RouteOptions()
   ..final_ = json['final'] as String?
   ..findProcess = json['find_process'] as bool?
   ..findNeighbor = json['find_neighbor'] as bool?
-  ..dhcpLeaseFiles = (json['dhcp_lease_files'] as List<dynamic>?)
-      ?.map((e) => e as String)
-      .toList()
+  ..dhcpLeaseFiles = json['dhcp_lease_files']
   ..autoDetectInterface = json['auto_detect_interface'] as bool?
   ..overrideAndroidVpn = json['override_android_vpn'] as bool?
   ..defaultInterface = json['default_interface'] as String?

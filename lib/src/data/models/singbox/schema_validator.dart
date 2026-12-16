@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:json_schema_builder/json_schema_builder.dart';
 
-import '../../../constants/flutter_sing_box_constants.dart';
+import 'gen/singbox_version.dart';
 
 // 错误类型随校验器一并暴露，调用方无需直接依赖 json_schema_builder
 export 'package:json_schema_builder/json_schema_builder.dart'
@@ -32,7 +32,7 @@ class SingBoxSchemaValidator {
     final cached = _cachedInstance;
     if (cached != null) return cached;
     final loader = assetLoader ?? rootBundle.loadString;
-    final raw = await loader(FlutterSingBoxConstants.schemaConfig);
+    final raw = await loader(kSingBoxSchemaAsset);
     return _cachedInstance = SingBoxSchemaValidator.fromMap(
       jsonDecode(raw) as Map<String, dynamic>,
     );
@@ -70,7 +70,7 @@ class SingBoxSchemaValidator {
   ///
   /// - 实例带 type 判别字段时按 const 选中分支单独复核，展开字段级错误；
   /// - 复核出的子错误若仍是 oneOf/anyOf 汇总错误（嵌套组合器，如
-  ///   outbound → tls → certificate_sha256 的 string/byte 数组二选一），
+  ///   outbound → tls → certificate_public_key_sha256 的 string/数组二选一），
   ///   继续递归展开，受 [_maxDiagnoseDepth] 层数限制；
   /// - 无法按 type 判别时（实例非对象或分支无 type const，典型如各种
   ///   anyOf）逐分支复核，列出各自的首条失败原因，不再直接放弃。

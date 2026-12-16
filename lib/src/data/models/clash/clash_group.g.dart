@@ -11,7 +11,8 @@ ClashGroup _$ClashGroupFromJson(Map<String, dynamic> json) => ClashGroup(
   type: json['type'] as String,
   proxies: (json['proxies'] as List<dynamic>).map((e) => e as String).toList(),
   url: json['url'] as String?,
-  interval: (json['interval'] as num?)?.toInt(),
+  interval: ClashGroup._intFromJson(json['interval']),
+  tolerance: ClashGroup._toleranceFromJson(json['tolerance']),
 );
 
 Map<String, dynamic> _$ClashGroupToJson(ClashGroup instance) =>
@@ -21,4 +22,5 @@ Map<String, dynamic> _$ClashGroupToJson(ClashGroup instance) =>
       'proxies': instance.proxies,
       'url': ?instance.url,
       'interval': ?instance.interval,
+      'tolerance': ?instance.tolerance,
     };

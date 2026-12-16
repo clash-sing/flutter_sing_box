@@ -17,7 +17,7 @@ class HysteriaOutbound extends Outbound with DialerFields {
   int? serverPort;
   /// 对应 JSON 键 `server_ports`，可空（null 不参与序列化）。
   @JsonKey(name: 'server_ports')
-  List<String>? serverPorts;
+  Object? serverPorts;
   /// 对应 JSON 键 `hop_interval`，可空（null 不参与序列化）。
   @JsonKey(name: 'hop_interval')
   String? hopInterval;

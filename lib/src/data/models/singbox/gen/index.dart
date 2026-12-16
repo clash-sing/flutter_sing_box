@@ -34,6 +34,7 @@ export 'rule_set.dart';
 export 'shared/dialer_fields.dart';
 export 'shared/listen_fields.dart';
 export 'sing_box.dart';
+export 'singbox_version.dart';
 export 'tun_platform_options.dart';
 export 'user.dart';
 export 'v2_ray_api_options.dart';

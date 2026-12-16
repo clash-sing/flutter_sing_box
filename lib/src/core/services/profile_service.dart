@@ -35,6 +35,11 @@ class SubscriptionFetchResult {
   /// 订阅用量信息（响应头 `subscription-userinfo` 解析所得，可空）。
   final UserInfo? userInfo;
 
+  /// 导入时跳过的节点：内核会拒收的节点；原生 sing-box 配置还包括经它们转发（detour）的节点。
+  /// 原生配置读不进插件的配置模型时整份交给内核判定，不跳过节点，列表为空。
+  /// 被一并去掉的分组，以及回退路径里原本就会丢弃的出站（类型未建模、解析失败），不在其中。
+  final List<SkippedOutbound> skippedOutbounds;
+
   /// 构造抓取结果快照。
   const SubscriptionFetchResult({
     required this.singBox,
@@ -45,6 +50,7 @@ class SubscriptionFetchResult {
     required this.webPageUrl,
     required this.isLocalFile,
     this.userInfo,
+    this.skippedOutbounds = const [],
   });
 }
 
@@ -81,7 +87,7 @@ class ProfileService {
     final userInfo = _getUserInfo(apiResult.headers);
     final profileName = _getProfileName(link, name, apiResult.headers);
 
-    final singBox = await SingBoxConfigProvider.provide(apiResult.data);
+    final (:singBox, :skipped) = await SingBoxConfigProvider.provideWithSkipped(apiResult.data);
     return SubscriptionFetchResult(
       singBox: singBox,
       name: profileName,
@@ -103,6 +109,7 @@ class ProfileService {
       webPageUrl: apiResult.headers['profile-web-page-url']?[0] ?? link.host,
       isLocalFile: isLocalFile(link),
       userInfo: userInfo,
+      skippedOutbounds: skipped,
     );
   }
 

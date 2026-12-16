@@ -16,15 +16,12 @@ class CacheFileOptions {
   /// 对应 JSON 键 `store_fakeip`，可空（null 不参与序列化）。
   @JsonKey(name: 'store_fakeip')
   bool? storeFakeip;
+  /// 对应 JSON 键 `rdrc_timeout`，可空（null 不参与序列化）。
+  @JsonKey(name: 'rdrc_timeout')
+  String? rdrcTimeout;
   /// 对应 JSON 键 `store_dns`，可空（null 不参与序列化）。
   @JsonKey(name: 'store_dns')
   bool? storeDns;
-  /// 对应 JSON 键 `buffer_size`，可空（null 不参与序列化）。
-  @JsonKey(name: 'buffer_size')
-  Object? bufferSize;
-  /// 对应 JSON 键 `flush_interval`，可空（null 不参与序列化）。
-  @JsonKey(name: 'flush_interval')
-  String? flushInterval;
 
   /// 构造实例；可空字段省略时为 `null`。
   CacheFileOptions();

@@ -1,3 +1,46 @@
+## 4.2.0
+
+### Features
+
+**订阅导入：跳过内核不认的坏节点并上报原因**
+
+* 新增 `OutboundValidator` 与 `SkippedOutbound`，`SingBoxConfigProvider` 新增 `provideWithSkipped()`，`SubscriptionFetchResult` 新增 `skippedOutbounds`（默认空列表），支持在导入后向调用方上报被跳过的节点与原因
+* 导入前按 sing-box 1.14.9 的拒收规则预检常见无效节点：Shadowsocks 未知加密方式 / 缺失密码 / 2022 密钥 Base64 与长度校验（按内核规则忽略 `\r` / `\n`）及 ChaCha20 禁止 EIH、VLESS 未知 `flow`、VMess 未知 `security`、TUIC 非法 UUID 与拥塞控制算法、uTLS 未知指纹，以及 REALITY 未开启 uTLS / 非法 `public_key`（忽略 `\r` / `\n`）或非法 `short_id`（避免超长十六进制触发内核解码越界崩溃）
+* Clash 与 Base64 订阅在回退路径中自动跳过坏节点；原生 sing-box JSON 订阅走主路径时保留原有分组、路由与 DNS，级联清理经坏节点 `detour` 的节点 / endpoint 及失去可用代理成员的分组；若坏节点被分组成员以外的位置引用（`route.final`、路由规则、各处 `detour` / `external_ui_download_detour` 等），或移除后导致默认出站 / `selector` 默认项不再走代理、或无可用代理出站时，导入直接报错并写明节点、原因与引用位置；模型无法解析的原生配置仍沿用回退路径且不跳过节点，交由内核判定
+
+**内核版本与 Schema 资产统一管理**
+
+* `tool/gen_models.dart` 自动解析 `android/build.gradle.kts` 中的 `libbox` 版本号，生成顶层常量 `kSingBoxVersion` 与 `kSingBoxSchemaAsset`（`singbox_version.dart`），并在生成后自动清理已废弃的 `.dart` / `.g.dart` 文件；Windows 端 `getSingBoxVersion()` 改用 `kSingBoxVersion`，`FlutterSingBoxConstants.schemaConfig` 标记 `@Deprecated`（转发至 `kSingBoxSchemaAsset`）
+* 内置 JSON Schema 改为按版本号命名（`assets/schemas/singbox_schema.json` → `assets/schemas/singbox-schema_1.14.9.json`），新增四方同步测试门禁 `test/singbox_version_sync_test.dart`，在 `flutter test` 与 CI 阶段校验 Android `libbox`、Windows 双架构 `sing-box.exe`、版本化 schema 文件与生成模型严格一致
+
+### Fixes
+
+**订阅导入：支持单节点订阅与重名节点自动去重**
+
+* 放宽单节点订阅的删组规则：当原有「成员数 ≤ 1 即删组」逻辑会导致既无 `selector` 又无 `route.final` 指向的出站（如单节点订阅，此前抛 `Bad state: No element`）时，仅删除空分组、唯一成员为直连的分组或名为 `direct` 的分组，保留单成员代理组以正常导入；删组后同步清空 `SelectorOutbound` 中指向已删除成员的 `default`，避免内核启动时报 `default outbound not found`
+* 新增 `NodeTags` 去重逻辑：Base64 与 Clash 订阅出现重名节点，或节点名与保留标签（Base64 的默认分组 / `Auto` / `direct`，Clash 的 `direct`）冲突时，自动追加序号重命名（避开已有节点名、保留标签与分组名），并同步改写 Clash 分组中的成员引用，避免内核因 `duplicate outbound/endpoint tag` 拒收整份配置
+
+**Clash 订阅：`nameserver-policy` 兼容与 `url-test` 行为修正**
+
+* `ClashDns.nameserverPolicy` 同时兼容单字符串与列表写法；支持逗号分隔的多域名键、末尾根域点（`example.com.`）、无协议前缀的纯 IP / `IP:port`（按 UDP 处理），并跳过无法转换的分类前缀键（如 `geosite:` / `rule-set:`）、无效通配键（如 `.` / `+.`）及未支持的服务器 scheme；策略全部被跳过时不生成空 DNS 段；节点 `domain_resolver` 改为严格按域名后缀匹配（此前使用子串 `contains` 易误匹配）
+* `ClashGroup` 新增 `tolerance` 字段（校验 `0..65535` 范围，兼容数字与字符串写法），`interval` 同样兼容数字 / 字符串并按整分钟或秒输出（修复小于 60 秒被截断为 `0m` 的问题）；`interval > 1800s` 时自动同步调大 `idle_timeout` 以满足内核校验；`url-test` 不再设置 `interrupt_exist_connections: true`，避免自动测速切换节点时中断已有下载、通话与长连接
+
+**订阅协议转换细节修复**
+
+* Base64 `vless://` REALITY 链接缺少 `fp=` 参数时默认补齐 uTLS `chrome` 指纹，避免内核拒收未开启 uTLS 的 REALITY 节点
+* Clash `client-fingerprint: none` 视作不启用 uTLS，不再向 sing-box 输出其不识别的 `none` 指纹
+
+### Dependencies
+
+* 升级 sing-box 内核至 **1.14.9**（Android `libbox` `1.14.4` → `1.14.9`，Windows `amd64` / `arm64` 的 `sing-box.exe`、`libcronet.dll` 与 `LICENSE` 同步更新；`README.md` / `README_CN.md` 同步更新版本号）
+* 适配 `libbox` 1.14.9 新增的 `PlatformInterface.underAppStore()` 方法（Android 端 `PlatformInterfaceWrapper` 默认返回 `false`）
+* 基于 sing-box 1.14.9 JSON Schema 重新生成配置模型，同步字段增删与类型调整（如 `TunInbound` 新增 `stack`、移除 `autoRedirectTproxyMark` / `multiQueue`，`CacheFileOptions` 新增 `rdrcTimeout`、移除 `bufferSize` / `flushInterval`，`Rule` / `DNSRule` / `NestedRule` / `NestedDNSRule` 移除 `dnsServerAddress` / `dnsSearchDomain`，`HttpOutbound` 移除已下线的连接调优字段，以及部分字段在 `String?` / `Object?` 间按 schema 对齐）
+
+### CI
+
+* 为合入 `main` 的 Pull Request 启用 `build`（`flutter test`）与 `subcheck`（对比 `HEAD^1` → `HEAD`）检查
+* 为 `.github/workflows/ci.yml` 顶层声明最小只读权限 `permissions: contents: read`
+
 ## 4.1.1
 
 ### Features

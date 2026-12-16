@@ -13,6 +13,7 @@
 //     {'type': typeName, ..._$XToJson(this)}，保证 round-trip 不丢判别键。
 //  3. @JsonSerializable 统一 explicitToJson: true, includeIfNull: false——
 //     缺省可空字段不输出 null 键，toJson 与原配置深度相等（Task 6 的前提）。
+import 'core_version.dart';
 import 'names.dart';
 import 'schema_ir.dart';
 
@@ -95,7 +96,8 @@ const List<(String, List<String>, bool)> _topSections = [
 
 /// IR -> Dart 源码文本集合（相对路径 -> 文件内容），不写盘。
 /// 路径一律用 `/` 分隔（Task 4 写盘时按平台处理分隔符）。
-Map<String, String> emitDart(Ir ir) {
+/// 传入 [coreVersion] 时额外输出 `singbox_version.dart` 并纳入 `index.dart` 导出。
+Map<String, String> emitDart(Ir ir, {String? coreVersion}) {
   final files = <String, String>{};
 
   // ---- 分类：outbound / inbound / DNSServer 族（kind='plain' 且带 typeName）/ 普通类 ----
@@ -155,6 +157,11 @@ Map<String, String> emitDart(Ir ir) {
 
   // ---- 顶层 SingBox（未知段透传）----
   files['sing_box.dart'] = _emitSingBox(pathOf);
+
+  // ---- 内核版本与版本化 schema 资产路径常量（仅当传入 coreVersion 时生成）----
+  if (coreVersion != null) {
+    files['singbox_version.dart'] = _emitVersion(coreVersion);
+  }
 
   // ---- index：只导出库根（part 文件不可被 export，随库根一并导出）----
   final baseFileOfDir = <String, String>{
@@ -574,6 +581,26 @@ String _emitSingBox(Map<String, String> pathOf) {
   b.writeln('    return result;');
   b.writeln('  }');
   b.writeln('}');
+  return b.toString();
+}
+
+// ---------------------------------------------------------------------------
+// 内核版本与版本化 schema 资产路径常量
+// ---------------------------------------------------------------------------
+
+String _emitVersion(String coreVersion) {
+  final assetKeyExpr = schemaAssetKeyForVersion(r'$kSingBoxVersion');
+  final b = StringBuffer();
+  b.writeln(_header);
+  b.writeln();
+  b.writeln(
+    '/// 当前生成模型与内置 schema 对应的 sing-box 内核版本号（源自 `android/build.gradle.kts` 的 `libbox` 依赖）。',
+  );
+  b.writeln("const String kSingBoxVersion = '$coreVersion';");
+  b.writeln();
+  b.writeln('/// 当前版本内置 sing-box JSON Schema 的 Flutter 打包资产路径。');
+  b.writeln('const String kSingBoxSchemaAsset =');
+  b.writeln("    '$assetKeyExpr';");
   return b.toString();
 }
 

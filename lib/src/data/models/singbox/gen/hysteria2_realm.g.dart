@@ -11,9 +11,7 @@ Hysteria2Realm _$Hysteria2RealmFromJson(Map<String, dynamic> json) =>
       ..serverUrl = json['server_url'] as String?
       ..token = json['token'] as String?
       ..realmId = json['realm_id'] as String?
-      ..stunServers = (json['stun_servers'] as List<dynamic>?)
-          ?.map((e) => e as String)
-          .toList()
+      ..stunServers = json['stun_servers']
       ..ipVersion = (json['ip_version'] as num?)?.toInt()
       ..portMapping = json['port_mapping'] == null
           ? null

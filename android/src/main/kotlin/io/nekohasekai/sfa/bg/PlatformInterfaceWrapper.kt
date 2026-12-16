@@ -165,6 +165,9 @@ interface PlatformInterfaceWrapper : PlatformInterface {
 
     override fun underNetworkExtension(): Boolean = false
 
+    // libbox 1.14.9 新增：标记是否为 Apple App Store 分发构建，Android 端恒为 false。
+    override fun underAppStore(): Boolean = false
+
     override fun includeAllNetworks(): Boolean = false
 
     override fun clearDNSCache() {

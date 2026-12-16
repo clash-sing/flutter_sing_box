@@ -13,8 +13,8 @@ InboundRealityHandshakeOptions _$InboundRealityHandshakeOptionsFromJson(
   ..serverPort = (json['server_port'] as num?)?.toInt()
   ..detour = json['detour'] as String?
   ..bindInterface = json['bind_interface'] as String?
-  ..inet4BindAddress = json['inet4_bind_address']
-  ..inet6BindAddress = json['inet6_bind_address']
+  ..inet4BindAddress = json['inet4_bind_address'] as String?
+  ..inet6BindAddress = json['inet6_bind_address'] as String?
   ..bindAddressNoPort = json['bind_address_no_port'] as bool?
   ..protectPath = json['protect_path'] as String?
   ..routingMark = json['routing_mark']

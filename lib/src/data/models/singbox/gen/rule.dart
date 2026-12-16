@@ -114,12 +114,6 @@ class Rule {
   /// 对应 JSON 键 `preferred_by`，可空（null 不参与序列化）。
   @JsonKey(name: 'preferred_by')
   Object? preferredBy;
-  /// 对应 JSON 键 `dns_server_address`，可空（null 不参与序列化）。
-  @JsonKey(name: 'dns_server_address')
-  Object? dnsServerAddress;
-  /// 对应 JSON 键 `dns_search_domain`，可空（null 不参与序列化）。
-  @JsonKey(name: 'dns_search_domain')
-  Object? dnsSearchDomain;
   /// 对应 JSON 键 `rule_set`，可空（null 不参与序列化）。
   @JsonKey(name: 'rule_set')
   Object? ruleSet;
@@ -143,7 +137,7 @@ class Rule {
   String? networkStrategy;
   /// 对应 JSON 键 `fallback_delay`，可空（null 不参与序列化）。
   @JsonKey(name: 'fallback_delay')
-  int? fallbackDelay;
+  String? fallbackDelay;
   /// 对应 JSON 键 `udp_disable_domain_unmapping`，可空（null 不参与序列化）。
   @JsonKey(name: 'udp_disable_domain_unmapping')
   bool? udpDisableDomainUnmapping;
@@ -192,7 +186,7 @@ class Rule {
   int? rewriteTtl;
   /// 对应 JSON 键 `client_subnet`，可空（null 不参与序列化）。
   @JsonKey(name: 'client_subnet')
-  Object? clientSubnet;
+  String? clientSubnet;
   /// 对应 JSON 键 `mode`，可空（null 不参与序列化）。
   String? mode;
   /// 对应 JSON 键 `rules`，可空（null 不参与序列化）。

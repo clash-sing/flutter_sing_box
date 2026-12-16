@@ -44,9 +44,6 @@ class TunInbound extends Inbound with ListenFields, DialerFields {
   /// 对应 JSON 键 `auto_redirect_reset_mark`，可空（null 不参与序列化）。
   @JsonKey(name: 'auto_redirect_reset_mark')
   Object? autoRedirectResetMark;
-  /// 对应 JSON 键 `auto_redirect_tproxy_mark`，可空（null 不参与序列化）。
-  @JsonKey(name: 'auto_redirect_tproxy_mark')
-  Object? autoRedirectTproxyMark;
   /// 对应 JSON 键 `auto_redirect_nfqueue`，可空（null 不参与序列化）。
   @JsonKey(name: 'auto_redirect_nfqueue')
   int? autoRedirectNfqueue;
@@ -116,9 +113,8 @@ class TunInbound extends Inbound with ListenFields, DialerFields {
   /// 对应 JSON 键 `udp_nat_max`，可空（null 不参与序列化）。
   @JsonKey(name: 'udp_nat_max')
   int? udpNatMax;
-  /// 对应 JSON 键 `multi_queue`，可空（null 不参与序列化）。
-  @JsonKey(name: 'multi_queue')
-  bool? multiQueue;
+  /// 对应 JSON 键 `stack`，可空（null 不参与序列化）。
+  String? stack;
   /// 对应 JSON 键 `platform`，可空（null 不参与序列化）。
   TunPlatformOptions? platform;
 

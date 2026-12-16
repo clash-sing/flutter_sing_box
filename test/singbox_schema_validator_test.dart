@@ -7,11 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   late final SingBoxSchemaValidator validator;
   late final Map<String, dynamic> templateConfig;
+  final schemaFilePath = kSingBoxSchemaAsset.replaceFirst(
+    'packages/flutter_sing_box/',
+    '',
+  );
 
   setUpAll(() {
-    // 真实 schema 约 470KB，解析开销大，全部用例共享一次构建
+    // 真实 schema 约 450KB，解析开销大，全部用例共享一次构建
     final schemaMap = jsonDecode(
-      File('assets/schemas/singbox_schema.json').readAsStringSync(),
+      File(schemaFilePath).readAsStringSync(),
     ) as Map<String, dynamic>;
     validator = SingBoxSchemaValidator.fromMap(schemaMap);
     templateConfig = jsonDecode(
@@ -25,8 +29,8 @@ void main() {
       final validator = await SingBoxSchemaValidator.instance(
         // 忽略传入的 asset 路径，直接读本地 schema 文件（纯 dart 测试无 asset bundle）
         assetLoader: (assetPath) {
-          expect(assetPath, contains('singbox_schema.json'));
-          return File('assets/schemas/singbox_schema.json').readAsString();
+          expect(assetPath, kSingBoxSchemaAsset);
+          return File(schemaFilePath).readAsString();
         },
       );
 
@@ -145,7 +149,7 @@ void main() {
               'type': 'object',
               'properties': {
                 'type': {'const': 'a'},
-                // 与真实 schema 的 certificate_sha256 同形：无 type 判别的 anyOf
+                // 与真实 schema 的 certificate_public_key_sha256 同形：无 type 判别的 anyOf
                 'v': {
                   'anyOf': [
                     {'type': 'string'},
@@ -301,9 +305,9 @@ void main() {
       expect(expandCount, lessThanOrEqualTo(3));
     });
 
-    // 集成用例：真实 schema 实战场景——tls.certificate_sha256 填了非法
-    // 类型（该字段为 string/byte 数组二选一的 anyOf，无 type 判别）
-    test('真实 schema：anytls 的 tls.certificate_sha256 类型错误展开原因', () {
+    // 集成用例：真实 schema 实战场景——tls.certificate_public_key_sha256 填了非法
+    // 类型（该字段为 string/数组二选一的 anyOf，无 type 判别）
+    test('真实 schema：anytls 的 tls.certificate_public_key_sha256 类型错误展开原因', () {
       final broken =
           jsonDecode(jsonEncode(templateConfig)) as Map<String, dynamic>;
       (broken['outbounds'] as List).add({
@@ -312,7 +316,7 @@ void main() {
         'server': 'example.com',
         'server_port': 443,
         'password': 'x',
-        'tls': {'enabled': true, 'certificate_sha256': 12345},
+        'tls': {'enabled': true, 'certificate_public_key_sha256': 12345},
       });
 
       final errors = validator.validateSync(broken);
@@ -324,7 +328,10 @@ void main() {
           .diagnoseCombinatorError(broken, oneOfError)
           .join('\n');
 
-      expect(text, contains('["outbounds"]["0"]["tls"]["certificate_sha256"]'));
+      expect(
+        text,
+        contains('["outbounds"]["0"]["tls"]["certificate_public_key_sha256"]'),
+      );
       expect(text, contains('逐分支复核'));
       expect(text, contains('`12345`'));
     });

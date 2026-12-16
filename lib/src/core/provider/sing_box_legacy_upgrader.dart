@@ -71,7 +71,7 @@ class SingBoxLegacyUpgrader {
     'h3': 443,
   };
 
-  /// route 动作有、predefined 动作没有的字段（取自 assets/schemas/singbox_schema.json
+  /// route 动作有、predefined 动作没有的字段（取自 `assets/schemas/singbox-schema_<ver>.json`
   /// 的 DNSRuleAction）。改写成 predefined 时要去掉，否则内核按未知字段拒收。
   static const Set<String> _routeOnlyActionFields = {
     'server',

@@ -17,10 +17,10 @@ class H3DNSServer extends DNSServer {
   String? bindInterface;
   /// 对应 JSON 键 `inet4_bind_address`，可空（null 不参与序列化）。
   @JsonKey(name: 'inet4_bind_address')
-  Object? inet4BindAddress;
+  String? inet4BindAddress;
   /// 对应 JSON 键 `inet6_bind_address`，可空（null 不参与序列化）。
   @JsonKey(name: 'inet6_bind_address')
-  Object? inet6BindAddress;
+  String? inet6BindAddress;
   /// 对应 JSON 键 `bind_address_no_port`，可空（null 不参与序列化）。
   @JsonKey(name: 'bind_address_no_port')
   bool? bindAddressNoPort;
