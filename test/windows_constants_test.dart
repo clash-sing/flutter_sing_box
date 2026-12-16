@@ -34,4 +34,17 @@ void main() {
       expect(WindowsConstants.helperConfigFileName, 'helper.json');
     });
   });
+
+  group('WindowsConstants ProgramData', () {
+    test('ProgramData 路径使用 Windows 分隔符', () {
+      expect(
+        WindowsConstants.programDataBinDirFor(r'D:\ProgramData'),
+        r'D:\ProgramData\ClashSing\bin',
+      );
+    });
+
+    test('最低 helper 版本对应 0.3.0 的纯数字编码', () {
+      expect(WindowsConstants.minHelperVersionForProgramData, 1000300);
+    });
+  });
 }

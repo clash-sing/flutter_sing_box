@@ -1,8 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter_sing_box/src/data/models/clash/clash_dns.dart';
 import 'package:material_ui/material_ui.dart';
 // 旧拍平模型已删除，gen 生成模型经包级 barrel 导出，直接引入即可
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:yaml/yaml.dart';
+
+import 'node_tags.dart';
 
 /// Converts a Clash-format subscription into a list of [Outbound]s.
 class ClashProvider {
@@ -16,6 +20,8 @@ class ClashProvider {
         ..servers = []
         ..rules = [];
       _fixDns(clash.dns!, dns);
+      // 策略全部被跳过时不生成 DNS 段
+      if (dns.servers!.isEmpty) dns = null;
     }
 
     final List<Outbound> outbounds = [];
@@ -31,7 +37,10 @@ class ClashProvider {
               for (var rule in dnsRules.where((rule) => rule.action == 'evaluate')) {
                 if (rule.domainSuffix case final List suffixes when suffixes.isNotEmpty) {
                   for (var domain in suffixes) {
-                    if (element.server?.contains(domain) == true) {
+                    // 按域名后缀匹配：等于该域名或是它的子域，不按子串匹配；
+                    // 节点地址末尾表示根域的点不参与比较
+                    final server = _withoutRootDot(element.server);
+                    if (server != null && (server == domain || server.endsWith('.$domain'))) {
                       dialer.domainResolver = rule.server;
                       break;
                     }
@@ -49,6 +58,7 @@ class ClashProvider {
         debugPrint('Failed to convert ${element.name} to outbound: $e');
       }
     }
+    _uniquifyTags(clash.proxyGroups, outbounds);
     for (var element in clash.proxyGroups.reversed) {
       final outbound = element.toOutbound();
       if (outbound != null) {
@@ -60,17 +70,46 @@ class ClashProvider {
     return (outbounds, dns);
   }
 
+  /// 节点 tag 去重：节点重名、或与回退路径补入的 `direct` 出站撞名时改名
+  /// （见 [NodeTags.uniquify]），分组里引用原名的地方同步改写到改名后的节点。
+  /// 新名字避开 `direct`、分组名和分组里引用过的名字。节点和分组同名时名字
+  /// 指谁有歧义，这里不处理。
+  static void _uniquifyTags(List<ClashGroup> groups, List<Outbound> nodes) {
+    final renamed = NodeTags.uniquify(
+      nodes,
+      reserved: {OutboundType.direct},
+      avoid: {
+        for (final group in groups) ...[group.name, ...group.proxies],
+      },
+    );
+    if (renamed.isEmpty) return;
+    for (final group in groups) {
+      group.proxies = NodeTags.expand(group.proxies, renamed);
+    }
+  }
+
   static void _fixDns(ClashDns clashDns, DNS? dns) {
     Map<DNSServer, List<String>> dnsServerToDomain = {};
     int i = 0;
     for (var entry in clashDns.nameserverPolicy!.entries) {
       ++i;
-      final uri = Uri.parse(entry.value.first);
-      final dnsServer = _policyDnsServer(uri, i);
+      // 认不出的键或服务器只跳过这一条策略：这些域名改走默认的 DNS，
+      // 不让一条策略写出内核拒收的配置、整份订阅起不来
+      final domains = _policyDomains(entry.key);
+      // 值是列表时用第一个能转换的服务器
+      final dnsServer = entry.value
+          .map(_policyUri)
+          .map((uri) => uri == null ? null : _policyDnsServer(uri, i))
+          .nonNulls
+          .firstOrNull;
+      if (domains.isEmpty || dnsServer == null) {
+        debugPrint('nameserver-policy 跳过：${entry.key}');
+        continue;
+      }
       if (dnsServerToDomain.containsKey(dnsServer)) {
-        dnsServerToDomain[dnsServer]!.add(entry.key);
+        dnsServerToDomain[dnsServer]!.addAll(domains);
       } else {
-        dnsServerToDomain[dnsServer] = [entry.key];
+        dnsServerToDomain[dnsServer] = domains;
       }
     }
     for (var entry in dnsServerToDomain.entries) {
@@ -100,10 +139,49 @@ class ClashProvider {
     }
   }
 
+  /// 去掉域名末尾表示根域的点（`example.com.` → `example.com`）。点前面不是
+  /// 域名标签（`..`、`+..` 这类写法）时不动，避免去掉前缀后变成空的域名。
+  static String? _withoutRootDot(String? domain) =>
+      domain != null && domain.length > 1 && domain.endsWith('.') && !'.+*'.contains(domain[domain.length - 2])
+          ? domain.substring(0, domain.length - 1)
+          : domain;
+
+  /// nameserver-policy 的键拆成域名：以 `^` 开头的正则键整条保留；带前缀的
+  /// 键（`geosite:`、`rule-set:` 等）要靠分类数据匹配，这里没有可转换的数据，
+  /// 整条跳过，拆开的话前缀后的部分会被当成域名关键字；其余键按逗号拆成
+  /// 多个域名，末尾表示根域的点去掉（内核按不带点的域名匹配）。
+  static List<String> _policyDomains(String key) {
+    final text = key.trim();
+    if (text.startsWith('^')) return [text];
+    if (text.contains(':')) return [];
+    return text
+        .split(',')
+        .map((part) => _withoutRootDot(part.trim())!)
+        // 只有点或通配前缀的段（`.`、`+.`、`..`）没有域名，跳过：去掉前缀后是
+        // 空串，内核拒收空的 domain_suffix
+        .where((part) => RegExp(r'[^.+*]').hasMatch(part))
+        .toList();
+  }
+
+  /// nameserver-policy 的服务器地址。没有协议前缀时当 UDP 服务器，只认 IP
+  /// （可带端口）；`system` 等其他写法、带前缀但没有主机的
+  /// 写法返回 null。
+  static Uri? _policyUri(String value) {
+    final text = value.trim();
+    if (text.contains('://')) {
+      final uri = Uri.tryParse(text);
+      return uri != null && uri.host.isNotEmpty ? uri : null;
+    }
+    if (InternetAddress.tryParse(text) != null) return Uri(scheme: 'udp', host: text);
+    final uri = Uri.tryParse('udp://$text');
+    return uri != null && InternetAddress.tryParse(uri.host) != null ? uri : null;
+  }
+
   /// 由 nameserver-policy 项构造 DNS 服务器：按 URI scheme 分发到判别子类；
-  /// 未建模 scheme（rcode:// 等）走 [UnknownDnsServer] 原样透传，
-  /// 等价旧拍平 Server 的动态 type 写法。
-  static DNSServer _policyDnsServer(Uri uri, int i) {
+  /// 这里没有对应转换的 scheme（dhcp://、rcode:// 等）返回 null，由调用方
+  /// 跳过这条策略。没写端口时不写 server_port，用内核按类型的默认端口。
+  static DNSServer? _policyDnsServer(Uri uri, int i) {
+    final port = uri.hasPort ? uri.port : null;
     final tag = 'policy_dns_$i';
     final tls = OutboundTLSOptions()
       ..enabled = true
@@ -112,49 +190,41 @@ class ClashProvider {
       case 'https':
         return HttpsDNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..path = uri.path
           ..domainResolver = 'alidoh'
           ..tls = tls;
       case 'h3':
         return H3DNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..path = uri.path
           ..domainResolver = 'alidoh'
           ..tls = tls;
       case 'quic':
         return QuicDNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..domainResolver = 'alidoh'
           ..tls = tls;
       case 'tls':
         return TlsDNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..domainResolver = 'alidoh'
           ..tls = tls;
       case 'tcp':
         return TcpDNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..domainResolver = 'alidoh';
       case 'udp':
         return UdpDNSServer(tag: tag)
           ..server = uri.host
-          ..serverPort = uri.port
+          ..serverPort = port
           ..domainResolver = 'alidoh';
       default:
-        return UnknownDnsServer({
-          'tag': tag,
-          'type': uri.scheme,
-          'server': uri.host,
-          'server_port': uri.port,
-          'path': uri.path,
-          'domain_resolver': 'alidoh',
-          'tls': {'enabled': true, 'insecure': true},
-        });
+        return null;
     }
   }
 
@@ -508,8 +578,10 @@ extension ClashProxyExt on ClashProxy {
     ..utls = utls
     ..reality = reality;
 
-  /// uTLS 指纹（client-fingerprint 非空时启用）。
-  OutboundUTLSOptions? get _toSingBoxUtls => clientFingerprint?.isNotEmpty == true
+  /// uTLS 指纹（client-fingerprint 非空时启用）。mihomo 把 none 当作不用 uTLS
+  /// （component/tls/utls.go 的 GetFingerprint），sing-box 不认这个指纹名。
+  OutboundUTLSOptions? get _toSingBoxUtls =>
+      clientFingerprint?.isNotEmpty == true && clientFingerprint != 'none'
       ? (OutboundUTLSOptions()
           ..enabled = true
           ..fingerprint = clientFingerprint!)
@@ -589,13 +661,12 @@ extension ClashProxyExt on ClashProxy {
 
 /// Extensions for converting a [ClashGroup] into an [Outbound].
 extension ClashGroupExt on ClashGroup {
+  /// Clash 的 interval 单位是秒；整分钟写成分钟，否则按秒写（不足一分钟时
+  /// 按分钟取整会变成 0）。
   String _singBoxInterval() {
-    if (interval != null) {
-      final int min = interval! ~/ 60;
-      return '${min}m';
-    } else {
-      return '3m';
-    }
+    final seconds = interval;
+    if (seconds == null || seconds <= 0) return '3m';
+    return seconds % 60 == 0 ? '${seconds ~/ 60}m' : '${seconds}s';
   }
 
   /// Converts this Clash group into a sing-box [Outbound], or `null`
@@ -610,8 +681,11 @@ extension ClashGroupExt on ClashGroup {
           ..outbounds = proxies
           ..url = url
           ..interval = _singBoxInterval()
-          ..tolerance = 50
-          ..interruptExistConnections = true;
+          // 内核要求 interval 不大于 idle_timeout（默认 30m），超过时一起调大
+          ..idleTimeout = (interval ?? 0) > 1800 ? _singBoxInterval() : null
+          // 不写 interrupt_exist_connections（sing-box 默认 false）：换节点时不断开
+          // 已有连接，断开会让下载、通话、长连接在每次自动换节点时中断
+          ..tolerance = tolerance ?? 50;
       default:
         break;
     }

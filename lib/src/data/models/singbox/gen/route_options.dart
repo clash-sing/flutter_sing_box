@@ -25,7 +25,7 @@ class RouteOptions {
   bool? findNeighbor;
   /// 对应 JSON 键 `dhcp_lease_files`，可空（null 不参与序列化）。
   @JsonKey(name: 'dhcp_lease_files')
-  List<String>? dhcpLeaseFiles;
+  Object? dhcpLeaseFiles;
   /// 对应 JSON 键 `auto_detect_interface`，可空（null 不参与序列化）。
   @JsonKey(name: 'auto_detect_interface')
   bool? autoDetectInterface;

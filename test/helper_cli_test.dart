@@ -39,6 +39,36 @@ void main() {
       final args = HelperCli.buildRunasArgs(r'C:\Program Files\app\helper.exe', 'install');
       expect(args.last, contains(r"'C:\Program Files\app\helper.exe'"));
     });
+
+    test('等待提权 helper 退出并透传其退出码（-Wait -PassThru + exit）', () {
+      // 无 -Wait 时 powershell 在 UAC 同意、提权进程刚启动后就退出，
+      // install 的状态轮询会把旧服务刚停的 stopped 误判为操作完成。
+      final args = HelperCli.buildRunasArgs(r'C:\app\helper.exe', 'install');
+      expect(args.last, contains('-Wait'));
+      expect(args.last, contains('-PassThru'));
+      expect(args.last, contains(r'exit $p.ExitCode'));
+    });
+  });
+
+  group('HelperCli.run 提权启动失败（真实 powershell.exe，仅 Windows）', () {
+    // 回归：Windows PowerShell 5.1 对 Start-Process 的 ShellExecute 失败（用户在 UAC 上
+    // 点否、可执行文件不存在等）只写非终止性错误，脚本会继续执行到 exit $p.ExitCode；
+    // 此时 $p 为 $null，exit $null 即退出码 0，调用方会把「提权根本没启动」当成成功。
+    // 这里让 helper 路径不存在，走真实的 powershell.exe（ShellExecute 在提权之前就失败，
+    // 不会弹 UAC），验证真实退出码——这是注入假 runner 的单测覆盖不到的。
+    test('提权进程未能启动：退出码非 0 且 ok=false', () async {
+      final cli = HelperCli(
+        helperExePath: p.join(
+          io.Directory.systemTemp.path,
+          'cs_verify_no_such_dir',
+          'clash_sing_helper.exe',
+        ),
+      );
+      final r = await cli.run('install', elevated: true, timeout: const Duration(seconds: 30));
+      expect(r.timedOut, isFalse, reason: '启动失败应立即返回而非超时');
+      expect(r.exitCode, isNot(0), reason: '提权未启动时 powershell 必须以非 0 退出');
+      expect(r.ok, isFalse);
+    }, skip: !io.Platform.isWindows ? '真实 powershell.exe 仅 Windows 可执行' : false);
   });
 
   group('HelperCli.waitUntilStatus', () {
@@ -609,6 +639,84 @@ void main() {
         oldFileExists: () async => true,
         delay: (_) async {},
         now: makeAdvancingClock(),
+      );
+      expect(ok, isFalse);
+    });
+  });
+
+  group('HelperCli.version', () {
+    test('解析纯数字输出', () async {
+      final cli = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 0, '1000300\n', ''),
+      );
+      expect(await cli.version(), 1000300);
+    });
+
+    test('非数字或进程失败返回 null', () async {
+      final bad = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 0, 'oops', ''),
+      );
+      expect(await bad.version(), isNull);
+      final failed = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 1, '', 'boom'),
+      );
+      expect(await failed.version(), isNull);
+    });
+  });
+
+  group('HelperCli.deploy', () {
+    test('清单生效且服务 running → true', () async {
+      var polls = 0;
+      final cli = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 0, '', ''),
+      );
+      final ok = await cli.deploy(
+        isCurrent: () async {
+          polls += 1;
+          return polls >= 2;
+        },
+        queryStatus: () async => WindowsServiceStatus.running,
+        delay: (_) async {},
+        now: () => DateTime(2026, 12, 6),
+      );
+      expect(ok, isTrue);
+      expect(polls, 2);
+    });
+
+    test('超时返回 false', () async {
+      var calls = 0;
+      DateTime clock() {
+        calls += 1;
+        return calls < 4 ? DateTime(2026, 12, 6) : DateTime(2026, 12, 6, 0, 2);
+      }
+
+      final cli = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 0, '', ''),
+      );
+      final ok = await cli.deploy(
+        isCurrent: () async => false,
+        queryStatus: () async => WindowsServiceStatus.running,
+        delay: (_) async {},
+        now: clock,
+        deadline: const Duration(seconds: 60),
+      );
+      expect(ok, isFalse);
+    });
+
+    test('runas 失败返回 false', () async {
+      final cli = HelperCli(
+        helperExePath: 'x',
+        runner: (exe, args) async => io.ProcessResult(0, 1, '', 'denied'),
+      );
+      final ok = await cli.deploy(
+        isCurrent: () async => true,
+        queryStatus: () async => WindowsServiceStatus.running,
+        delay: (_) async {},
       );
       expect(ok, isFalse);
     });

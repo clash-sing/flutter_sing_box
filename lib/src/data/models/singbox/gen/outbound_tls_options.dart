@@ -32,18 +32,15 @@ class OutboundTLSOptions {
   String? maxVersion;
   /// 对应 JSON 键 `cipher_suites`，可空（null 不参与序列化）。
   @JsonKey(name: 'cipher_suites')
-  List<String>? cipherSuites;
+  Object? cipherSuites;
   /// 对应 JSON 键 `curve_preferences`，可空（null 不参与序列化）。
   @JsonKey(name: 'curve_preferences')
-  List<String>? curvePreferences;
+  Object? curvePreferences;
   /// 对应 JSON 键 `certificate`，可空（null 不参与序列化）。
   Object? certificate;
   /// 对应 JSON 键 `certificate_path`，可空（null 不参与序列化）。
   @JsonKey(name: 'certificate_path')
   String? certificatePath;
-  /// 对应 JSON 键 `certificate_sha256`，可空（null 不参与序列化）。
-  @JsonKey(name: 'certificate_sha256')
-  Object? certificateSha256;
   /// 对应 JSON 键 `certificate_public_key_sha256`，可空（null 不参与序列化）。
   @JsonKey(name: 'certificate_public_key_sha256')
   Object? certificatePublicKeySha256;

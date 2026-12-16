@@ -20,15 +20,20 @@ class ClashHttpClient {
   /// 单例工厂构造器。
   factory ClashHttpClient() => _instance;
 
-  /// Clash API WebSocket 基地址，端口与 [dio] 同源（CsSettingsStorage），端口变更即生效。
-  String get _wsBaseUrl => 'ws://127.0.0.1:${CsSettingsStorage().getClashApiPort()}';
+  /// 实际使用的 Clash API 端口：优先上次实际生效端口，无记录时回退设置端口。
+  int get _effectiveClashApiPort =>
+      CsSettingsStorage().effectiveClashApiPort ??
+      CsSettingsStorage().getClashApiPort();
+
+  /// Clash API WebSocket 基地址，端口与 [dio] 同源（effective 端口），端口变更即生效。
+  String get _wsBaseUrl => 'ws://127.0.0.1:$_effectiveClashApiPort';
 
   Dio? _dio;
   int? _dioPort;
 
   /// Dio 实例；Clash API 端口变更时整体重建。
   Dio get dio {
-    final port = CsSettingsStorage().getClashApiPort();
+    final port = _effectiveClashApiPort;
     if (_dio == null || _dioPort != port) {
       _dio = _buildDio(port); //     端口变了 → 整个 dio 重建,新 baseUrl 含新端口
       _dioPort = port;
@@ -156,6 +161,69 @@ class ClashHttpClient {
       } catch (error) {
         controller.addError(error);
         await controller.close();
+      }
+    };
+    controller.onCancel = () async {
+      cancelled = true;
+      await socket?.close();
+    };
+    return controller.stream;
+  }
+
+  /// 订阅 sing-box 实时流量流（Clash API GET /traffic WebSocket）。
+  ///
+  /// 每秒收到 `{"up": <bytes>, "down": <bytes>}`，转为 [ClientStatus] 并累计总量。
+  /// 复用 [subscribeLogs] 的 controller 桥接模式，在 onCancel 中显式关闭 socket。
+  Stream<ClientStatus> subscribeTraffic() {
+    final controller = StreamController<ClientStatus>();
+    io.WebSocket? socket;
+    var cancelled = false;
+    var uplinkTotal = 0;
+    var downlinkTotal = 0;
+    controller.onListen = () async {
+      try {
+        final s = await io.WebSocket.connect('$_wsBaseUrl/traffic');
+        if (cancelled) {
+          await s.close();
+          return;
+        }
+        socket = s;
+        s.listen(
+          (message) {
+            if (controller.isClosed) return;
+            final map = jsonDecode(message as String) as Map<String, dynamic>;
+            final uplink = (map['up'] as num?)?.toInt() ?? 0;
+            final downlink = (map['down'] as num?)?.toInt() ?? 0;
+            uplinkTotal += uplink;
+            downlinkTotal += downlink;
+            controller.add(
+              ClientStatus(
+                memory: 0,
+                goroutines: 0,
+                connectionsIn: 0,
+                connectionsOut: 0,
+                trafficAvailable: true,
+                uplink: uplink,
+                downlink: downlink,
+                uplinkTotal: uplinkTotal,
+                downlinkTotal: downlinkTotal,
+              ),
+            );
+          },
+          onError: (Object error) {
+            if (controller.isClosed) return;
+            controller.addError(error);
+            unawaited(controller.close());
+          },
+          onDone: () {
+            if (!controller.isClosed) unawaited(controller.close());
+          },
+        );
+      } catch (error) {
+        if (!controller.isClosed) {
+          controller.addError(error);
+          await controller.close();
+        }
       }
     };
     controller.onCancel = () async {

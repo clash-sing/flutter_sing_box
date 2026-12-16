@@ -14,18 +14,13 @@ InboundTLSOptions _$InboundTLSOptionsFromJson(Map<String, dynamic> json) =>
       ..alpn = json['alpn']
       ..minVersion = json['min_version'] as String?
       ..maxVersion = json['max_version'] as String?
-      ..cipherSuites = (json['cipher_suites'] as List<dynamic>?)
-          ?.map((e) => e as String)
-          .toList()
-      ..curvePreferences = (json['curve_preferences'] as List<dynamic>?)
-          ?.map((e) => e as String)
-          .toList()
+      ..cipherSuites = json['cipher_suites']
+      ..curvePreferences = json['curve_preferences']
       ..certificate = json['certificate']
       ..certificatePath = json['certificate_path'] as String?
       ..clientAuthentication = json['client_authentication'] as String?
       ..clientCertificate = json['client_certificate']
       ..clientCertificatePath = json['client_certificate_path']
-      ..clientCertificateSha256 = json['client_certificate_sha256']
       ..clientCertificatePublicKeySha256 =
           json['client_certificate_public_key_sha256']
       ..key = json['key']
@@ -58,7 +53,6 @@ Map<String, dynamic> _$InboundTLSOptionsToJson(InboundTLSOptions instance) =>
       'client_authentication': ?instance.clientAuthentication,
       'client_certificate': ?instance.clientCertificate,
       'client_certificate_path': ?instance.clientCertificatePath,
-      'client_certificate_sha256': ?instance.clientCertificateSha256,
       'client_certificate_public_key_sha256':
           ?instance.clientCertificatePublicKeySha256,
       'key': ?instance.key,

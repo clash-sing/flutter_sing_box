@@ -33,4 +33,23 @@ void main() {
       expect(CsSettingsStorage().systemProxyActive, isTrue);
     });
   });
+
+  group('effective 端口', () {
+    test('effective 端口默认空', () {
+      CsSettingsStorage.mockInit();
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+    });
+
+    test('effective 端口可写可清', () {
+      CsSettingsStorage.mockInit();
+      final s = CsSettingsStorage();
+      s.effectiveMixedPort = 8899;
+      s.effectiveClashApiPort = 9091;
+      expect(s.effectiveMixedPort, 8899);
+      expect(s.effectiveClashApiPort, 9091);
+      s.effectiveMixedPort = null;
+      expect(s.effectiveMixedPort, isNull);
+    });
+  });
 }

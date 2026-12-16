@@ -15,14 +15,14 @@ Android native (Kotlin) implementation of the `flutter_sing_box` plugin. The Dar
   `flutter analyze` / `flutter test` (repo root, CI) only cover the Dart side.
 - Gradle is Kotlin DSL (`build.gradle.kts`). AGP library plugin, compileSdk 37, minSdk 26, Java 17, core-library desugaring enabled.
 - Sources live in `src/main/kotlin` and `src/test/kotlin` (wired explicitly via `sourceSets`), not `src/main/java`.
-- Key dependencies: `com.github.singbox-android:libbox` (jitpack — version must stay in sync with the sing-box version mentioned in `../AGENTS.md` and `../pubspec.yaml`), MMKV 2.4.2, kotlinx-serialization-json. Unit tests use kotlin-test + Mockito on JUnit Platform.
+- Key dependencies: `com.github.singbox-android:libbox` (jitpack — version must stay in sync with the sing-box version mentioned in `../AGENTS.md` and `../pubspec.yaml`), MMKV (the Android AAR version is auto-paired from `pubspec.lock`, not maintained by hand), kotlinx-serialization-json. Unit tests use kotlin-test + Mockito on JUnit Platform.
 - AIDL is required (`buildFeatures { aidl = true }`) — `IService`/`IServiceCallback` under `src/main/aidl` drive cross-process communication (see below).
 
 ## The Two-Package Layout
 
 | Package | Origin | Role |
 |---------|--------|------|
-| `com.clashsing.flutter_sing_box` | this project | Flutter-facing plugin layer: `FlutterSingBoxPlugin` (MethodChannel), `SingBoxConnector` (EventChannels), `PluginManager` (app context + Libbox setup), `utils/ProfileManager` / `utils/SettingsManager` (MMKV), `cs/models/*` (DTOs) |
+| `com.clashsing.flutter_sing_box` | this project | Flutter-facing plugin layer: `FlutterSingBoxPlugin` (MethodChannel), `SingBoxConnector` (EventChannels), `PluginManager` (app context + Libbox setup), `utils/ProfileManager`（交接键读写）/ `utils/SettingsManager` (MMKV runtime settings), `cs/models/*` (client DTOs; the Kotlin `Profile` model was removed in 4.0.0) |
 | `io.nekohasekai.sfa.*` | vendored & adapted from [sing-box-for-android](https://github.com/SagerNet/sing-box-for-android) (SFA) | Service layer: `bg/BoxService` (all service logic, implements libbox `CommandServerHandler`), `bg/VPNService` / `bg/ProxyService` (thin `Service` wrappers), `utils/CommandClient`, `bg/PlatformInterfaceWrapper` (libbox `PlatformInterface` impl), constants (`Action`, `Status`, `Alert`, `ServiceMode`) |
 
 ## Process Model — the part invisible from any single file
@@ -32,7 +32,7 @@ The VPN service runs in a **separate process** (`android:process=":remote"` in t
 - **Two communication channels, with different jobs:**
   - **AIDL** (`IService` / `IServiceCallback`): lifecycle only. The UI process binds the service (`SingBoxConnector.MyServiceConnection`) to receive status changes (Stopped/Starting/Started/Stopping) and alerts. These transitions also gate the data channel: `Started` → `connectClient()`, `Stopped` → `disconnectClient()`. `VPNService.onBind` returns the system binder for `android.net.VpnService` intents and the AIDL `ServiceBinder` for everything else.
   - **libbox `CommandClient`** (local command socket): all real-time data — status/traffic, proxy groups, Clash mode, logs. `SingBoxConnector` creates one `CommandClient` per `ConnectionType`, each feeding one EventChannel. Control commands (`selectOutbound`, `setClashMode`, `urlTest`, `serviceReload`) are issued directly via `Libbox.newStandaloneCommandClient()`.
-- **MMKV `MULTI_PROCESS_MODE` is the Dart→service config hand-off.** The Dart side writes the generated config path into MMKV id `cs_profile` (keys `using_config` = directory, plus `using_config.json` = filename — see `lib/src/storage/profile_storage.dart`); the `:remote` process reads it in `ProfileManager.getUsingConfig()`. This is the only way config reaches the service process — there is no config payload in any intent or method-channel call. Runtime settings live in a second multi-process MMKV, `cs_settings` (`SettingsManager`: `service_mode`, `started_by_user`, per-app proxy, …), read by both processes.
+- **MMKV `MULTI_PROCESS_MODE` is the Dart→service config hand-off.** The Dart side writes the generated config path into MMKV id `cs_profile` (key `using_config` = directory, plus the fixed filename `using_config.json`; the notification name uses `selected_profile_name` — see `lib/src/storage/core_storage.dart`); the `:remote` process reads them via `ProfileManager.getUsingConfig()` / `getSelectedProfileName()`. This is a hand-off channel, not the source of truth — profile metadata CRUD was removed in 4.0.0 and the host app owns subscription persistence. There is no config payload in any intent or method-channel call. Runtime settings live in a second multi-process MMKV, `cs_settings` (`SettingsManager`: `service_mode`, `started_by_user`, per-app proxy, …), read by both processes.
 
 ## Service Lifecycle
 

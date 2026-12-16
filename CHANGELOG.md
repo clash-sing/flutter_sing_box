@@ -1,14 +1,87 @@
+## 4.2.0
+
+### Features
+
+**订阅导入：跳过内核不认的坏节点并上报原因**
+
+* 新增 `OutboundValidator` 与 `SkippedOutbound`，`SingBoxConfigProvider` 新增 `provideWithSkipped()`，`SubscriptionFetchResult` 新增 `skippedOutbounds`（默认空列表），支持在导入后向调用方上报被跳过的节点与原因
+* 导入前按 sing-box 1.14.9 的拒收规则预检常见无效节点：Shadowsocks 未知加密方式 / 缺失密码 / 2022 密钥 Base64 与长度校验（按内核规则忽略 `\r` / `\n`）及 ChaCha20 禁止 EIH、VLESS 未知 `flow`、VMess 未知 `security`、TUIC 非法 UUID 与拥塞控制算法、uTLS 未知指纹，以及 REALITY 未开启 uTLS / 非法 `public_key`（忽略 `\r` / `\n`）或非法 `short_id`（避免超长十六进制触发内核解码越界崩溃）
+* Clash 与 Base64 订阅在回退路径中自动跳过坏节点；原生 sing-box JSON 订阅走主路径时保留原有分组、路由与 DNS，级联清理经坏节点 `detour` 的节点 / endpoint 及失去可用代理成员的分组；若坏节点被分组成员以外的位置引用（`route.final`、路由规则、各处 `detour` / `external_ui_download_detour` 等），或移除后导致默认出站 / `selector` 默认项不再走代理、或无可用代理出站时，导入直接报错并写明节点、原因与引用位置；模型无法解析的原生配置仍沿用回退路径且不跳过节点，交由内核判定
+
+**内核版本与 Schema 资产统一管理**
+
+* `tool/gen_models.dart` 自动解析 `android/build.gradle.kts` 中的 `libbox` 版本号，生成顶层常量 `kSingBoxVersion` 与 `kSingBoxSchemaAsset`（`singbox_version.dart`），并在生成后自动清理已废弃的 `.dart` / `.g.dart` 文件；Windows 端 `getSingBoxVersion()` 改用 `kSingBoxVersion`，`FlutterSingBoxConstants.schemaConfig` 标记 `@Deprecated`（转发至 `kSingBoxSchemaAsset`）
+* 内置 JSON Schema 改为按版本号命名（`assets/schemas/singbox_schema.json` → `assets/schemas/singbox-schema_1.14.9.json`），新增四方同步测试门禁 `test/singbox_version_sync_test.dart`，在 `flutter test` 与 CI 阶段校验 Android `libbox`、Windows 双架构 `sing-box.exe`、版本化 schema 文件与生成模型严格一致
+
+### Fixes
+
+**订阅导入：支持单节点订阅与重名节点自动去重**
+
+* 放宽单节点订阅的删组规则：当原有「成员数 ≤ 1 即删组」逻辑会导致既无 `selector` 又无 `route.final` 指向的出站（如单节点订阅，此前抛 `Bad state: No element`）时，仅删除空分组、唯一成员为直连的分组或名为 `direct` 的分组，保留单成员代理组以正常导入；删组后同步清空 `SelectorOutbound` 中指向已删除成员的 `default`，避免内核启动时报 `default outbound not found`
+* 新增 `NodeTags` 去重逻辑：Base64 与 Clash 订阅出现重名节点，或节点名与保留标签（Base64 的默认分组 / `Auto` / `direct`，Clash 的 `direct`）冲突时，自动追加序号重命名（避开已有节点名、保留标签与分组名），并同步改写 Clash 分组中的成员引用，避免内核因 `duplicate outbound/endpoint tag` 拒收整份配置
+
+**Clash 订阅：`nameserver-policy` 兼容与 `url-test` 行为修正**
+
+* `ClashDns.nameserverPolicy` 同时兼容单字符串与列表写法；支持逗号分隔的多域名键、末尾根域点（`example.com.`）、无协议前缀的纯 IP / `IP:port`（按 UDP 处理），并跳过无法转换的分类前缀键（如 `geosite:` / `rule-set:`）、无效通配键（如 `.` / `+.`）及未支持的服务器 scheme；策略全部被跳过时不生成空 DNS 段；节点 `domain_resolver` 改为严格按域名后缀匹配（此前使用子串 `contains` 易误匹配）
+* `ClashGroup` 新增 `tolerance` 字段（校验 `0..65535` 范围，兼容数字与字符串写法），`interval` 同样兼容数字 / 字符串并按整分钟或秒输出（修复小于 60 秒被截断为 `0m` 的问题）；`interval > 1800s` 时自动同步调大 `idle_timeout` 以满足内核校验；`url-test` 不再设置 `interrupt_exist_connections: true`，避免自动测速切换节点时中断已有下载、通话与长连接
+
+**订阅协议转换细节修复**
+
+* Base64 `vless://` REALITY 链接缺少 `fp=` 参数时默认补齐 uTLS `chrome` 指纹，避免内核拒收未开启 uTLS 的 REALITY 节点
+* Clash `client-fingerprint: none` 视作不启用 uTLS，不再向 sing-box 输出其不识别的 `none` 指纹
+
+### Dependencies
+
+* 升级 sing-box 内核至 **1.14.9**（Android `libbox` `1.14.4` → `1.14.9`，Windows `amd64` / `arm64` 的 `sing-box.exe`、`libcronet.dll` 与 `LICENSE` 同步更新；`README.md` / `README_CN.md` 同步更新版本号）
+* 适配 `libbox` 1.14.9 新增的 `PlatformInterface.underAppStore()` 方法（Android 端 `PlatformInterfaceWrapper` 默认返回 `false`）
+* 基于 sing-box 1.14.9 JSON Schema 重新生成配置模型，同步字段增删与类型调整（如 `TunInbound` 新增 `stack`、移除 `autoRedirectTproxyMark` / `multiQueue`，`CacheFileOptions` 新增 `rdrcTimeout`、移除 `bufferSize` / `flushInterval`，`Rule` / `DNSRule` / `NestedRule` / `NestedDNSRule` 移除 `dnsServerAddress` / `dnsSearchDomain`，`HttpOutbound` 移除已下线的连接调优字段，以及部分字段在 `String?` / `Object?` 间按 schema 对齐）
+
+### CI
+
+* 为合入 `main` 的 Pull Request 启用 `build`（`flutter test`）与 `subcheck`（对比 `HEAD^1` → `HEAD`）检查
+* 为 `.github/workflows/ci.yml` 顶层声明最小只读权限 `permissions: contents: read`
+
+## 4.1.1
+
+### Features
+
+**Windows：实时流量状态流（`connectedStatusStream`）**
+
+* `ClashHttpClient` 新增 `subscribeTraffic()`，连接 Clash API WebSocket `/traffic` 端点（使用当前生效的 `effectiveClashApiPort`），将每秒推送的 `{"up": ..., "down": ...}` 解析为 `ClientStatus`（`trafficAvailable: true`，含实时上下行速率与会话累计总量）；复用 `StreamController` 桥接并在 `onCancel` 显式关闭底层 WebSocket，避免取消订阅挂起
+* `FlutterSingBoxWindows` 覆写 `connectedStatusStream` 并新增 `emitClientStatus()`，补齐此前 Windows 端调用该流抛出 `UnimplementedError` 的缺口；代理进入 `ProxyStarted` 时自动订阅并支持断线后延迟重连，`ProxyStopped` 与 `dispose()` 时取消订阅并释放资源
+
 ## 4.1.0
 
 ### Features
 
-**macOS 兼容层（暂不代理）**
+**Windows：端口被占用时自动回退**
 
-* `pubspec.yaml` 声明 `macos` 平台（Dart-only），新增 `FlutterSingBoxMacos` 实现，消除 App 在 macOS 上启动时 4 条 EventChannel `MissingPluginException`
-* macOS 上全部平台 API 可安全调用：`startVpn()` 经 `proxyStateStream` 下发带原因的 `ProxyStopped`（不抛异常、不假装已连接），`getSingBoxVersion()` 返回 `unsupported`，服务查询返回 `WindowsServiceStatus.unsupported`
-* 5 条流在 macOS 上稳定可用：4 条事件流为空广播流，`proxyStateStream` 为新订阅者重放当前状态
-* `init()` 在 macOS 上仍释放内置规则集，与 Android/Windows 的初始化语义保持一致
-* 本轮**不提供代理能力**：不含 sing-box 内核、系统代理与 TUN；完整 macOS 能力留待后续方案
+* 启动 / 重启前由 `PortResolver` 解析可用端口：用户首选 → 上次实际生效 → 固定候选（mixed：7890 / 7897 / 8890 / 8891 / 8892 / 8899 / 10800；Clash API：9090 / 9091 / 9092 / 9097 / 9099）→ 操作系统随机分配。成对解析保证 mixed 与 Clash API 不相等，并跳过 1024 以下的端口；探测使用 loopback 绑定，与 sing-box 对「占用 / 系统排除段」的判断一致
+* `ConfigPortPatcher` 把选中的端口写回 `using_config.json`：改写所有 `type == "mixed"` inbound 的 `listen_port`，以及 `experimental.clash_api.external_controller` 的端口部分（保留 host，兼容 `[::1]:9090` 写法）。配置不可读 / 不可写时跳过改写，只按原配置启动一次
+* 启动 / 重启返回端口绑定错误（WSAEADDRINUSE / WSAEACCES / `address already in use` / `permission denied`）时换端口重试，最多 3 次；TOCTOU 抢占与 Windows 系统排除段都能自动恢复，最终失败的错误文本保留已尝试端口列表
+* 实际生效端口写入 `CsSettingsStorage.effectiveMixedPort` / `effectiveClashApiPort`，系统代理注册表、Clash HTTP / WebSocket 客户端、启动期状态恢复都优先读取 effective；断开连接时保留上次 effective，每次 start / restart 重新解析
+* 重启（配置重载）时旧 sing-box 仍占用当前实际端口，不能预检它：仅在「用户首选 ≠ 上次实际」时探测首选，其余情况沿用实际 / 配置端口
+
+**Windows：ProgramData 部署与 helper 更新门**
+
+* 新增 `DeploymentManifest` 模型读取 `%ProgramData%\ClashSing\bin\deployment.json`（schema / helperVersion / 各文件 sha256 + size），与 bundled 三个二进制的摘要比对判断部署是否最新
+* 新增 `AssetUtil.copyAssetToDirectoryWithDigest()`，释放资产时返回 bundled 字节的 sha256；原 `copyAssetToDirectory()` 保留为薄封装。`init()` 缓存三个资产的摘要供更新判定
+* `hasPendingHelperUpdate()` 升级为双轨判定：helper >= 0.3.0（`WindowsConstants.minHelperVersionForProgramData`）时以部署清单摘要 + `.old` + 服务状态判定；旧 helper 继续使用暂存目录 `.old` + running 的既有逻辑
+* `restartService()` 在支持 ProgramData 部署且清单与 bundled 摘要不一致时改走提权 `install`（部署 + 重新注册 + 启动），并轮询到清单生效且服务 running / stopped；否则沿用两段式 `restart`
+
+**Windows：提权 helper 退出码透传**
+
+* PowerShell 提权命令改用 `Start-Process -Verb RunAs -Wait -PassThru`，并通过 `exit $p.ExitCode` 把提权 helper 的真实退出码透传给调用方：安装 / 更新服务时不再在 UAC 同意后立即返回，避免状态轮询把「旧服务刚停」误判为完成
+* 提权进程未能启动（用户拒绝 UAC、可执行文件不存在）时确保非 0 退出：`$ErrorActionPreference = 'Stop'` 防止 Windows PowerShell 5.1 把 `Start-Process` 的 ShellExecute 失败当成非终止错误继续执行 `exit $null`（退出码 0），从而把「用户拒绝提权」误报为成功
+* 提权子命令超时相应放宽（install / uninstall 15s → 60s，start 15s → 30s，restart 30s → 90s），覆盖「UAC 等待用户点击 + 提权 helper 完整执行」
+
+### Fixes
+
+* 加固 Windows 端口回退失败路径：Clash API 端口后缀不是整数时不再改写 `external_controller`（避免 `[::1]` 这类 IPv6 写法被拼坏）；错误文本解析不出失败端口时把本次已 patch 的端口计入排除集（避免重复选回同一端口、最终提示退化为「已尝试 无」）；effective 端口写入失败不再让 `start()` / `restart()` 抛出，保持「失败只走状态流」的契约
+
+### Dependencies
+
+* 打包的 `clash_sing_helper.exe`（amd64 / arm64）升级到 **v0.3.0**（version `1000300`）：新增 `version` / `cleanup` 子命令、ProgramData 部署（资产落盘 + `deployment.json` 清单 + 目录 ACL 校验）、服务从自身目录派生并校验 `sing-box.exe` 路径、控制接口只监听回环地址、启动内核前先 `check` 配置并经标准输入交给内核
 
 ## 4.0.0
 
@@ -34,6 +107,10 @@
 
 ### Fixes
 
+**Base64 订阅兼容多种换行符（clash_sing_app#29）**
+
+* `Base64Provider` 解析分享链接列表改用 `LineSplitter`，兼容 `\r\n`（Xboard / V2Board 通用订阅常见）、`\n` 与老式 `\r` 三种换行；此前只按 `\n` 切分，行尾残留的 `\r` 混进 vmess 的 base64 JSON 导致解码抛异常、整行节点被丢，其它协议的节点名也会带上不可见的 `\r`。拆行后逐行 `trim` 并滤掉空行
+
 **首次连接不再同步下载内置规则集（clash_sing_app#27）**
 
 * 打包官方 `geoip-cn.srs` / `geosite-cn.srs`（`assets/rulesets/`，合计约 89 KB）。`init()` 时释放到存储根下的 `rule-sets/`；`SingBoxConfigProvider` 给模板里可识别的官方 remote 规则集写入 `initial_path`，无缓存首启优先读本地文件，成功下载后仍按 `update_interval` 后台更新
@@ -47,6 +124,21 @@
 
 * `LocalResolver` 对齐上游 SFA `124a7c1`：查询被内核取消时，除取消系统查询外同时恢复等待中的协程。此前只调 `signal.cancel()`，而 `DnsResolver` 取消后不保证回调，`runBlocking` 会永久占住线程。国内域名会并发走 `system` 与 `udp-bytedance` 竞速，输掉的 `system` 查询每次泄漏一个线程，VPN 进程的线程和内存只增不减，断开重连也不释放（真机常开 VPN 约 20 小时实测累积 93 个）
 * 回调里的 `resume` 改为 `tryResume`：取消后系统查询的应答仍可能晚到，二次 resume 会抛 `Already resumed` 导致进程崩溃
+
+**原生订阅的旧版写法先升级再解析（clash_sing_app#30）**
+
+* 新增 `SingBoxLegacyUpgrader`：`SingBoxConfigProvider.provide` 解析原生 JSON 之前，按迁移项列表把旧版写法升级成当前内核认的写法，主路径与 `_fixSingBoxConfig` 回退路径都用升级后的配置。每个迁移项对应官方迁移文档的一节，兼容更多旧写法时往列表里加一项；认不出的写法原样保留，升级出错时按原配置继续
+* 迁移项：DNS 服务器旧写法（`address`，1.14.0 已删除；`type` 为空字符串或 `legacy` 的也算）→ `type` + `server`，地址与类型的转换参照 sing-box 1.12–1.13 内部的升级逻辑，`rcode://` 服务器（协议头不分大小写，含没有 `tag` 的）去掉，指向它的规则改写成 `predefined` 动作并去掉 route 动作专用的字段。此前旧写法原样透传，Xboard 默认模板、wyx2685/v2board 旧模板这类订阅导入后被内核整份拒收（`legacy DNS server formats ... removed in sing-box 1.14.0`）
+  * `detour` 按 1.13 的实际拨号改写：1.13 对旧写法服务器有拨号豁免，新写法没有。没写 `detour` 的服务器在 1.13 走默认出站（`route.final` 指定的出站或 endpoint，没有时是第一个出站），升级后写上该出站；指向空 `direct` 出站时去掉 `detour`（不写就是直连），否则 1.14 启动 DNS 服务器时报错。空 `direct` 按内核的判法：除 `type`、`tag` 外的字段都等于未设置，即 `null`、拨号字段的空列表、标量拨号字段（如 `bind_interface`、`domain_strategy`）的零值、解析为 0 的 `routing_mark`（数字 0 或 `"0x0"` 这类字符串）、等于 0 的时长（只认 `"0"` 或每段都是「零 + 单位」的常见写法，如 `connect_timeout: "0s"`、`"0h0m0s"`；带正负号、`d` 单位等罕见写法按已设置处理），以及 `domain_strategy: "as_is"`；判断的是生成模型读入再序列化后的出站，模型不保留的字段（如 `direct` 的 `domain_strategy`）不算
+  * 去掉 `detour` 的服务器主机是域名、又没写 `address_resolver` 时补上 `domain_resolver`：1.14 对这种服务器报 `missing domain resolver for domain server address`，1.13 则由 `direct` 出站解析它的域名。取值按 1.13 的来源顺序：订阅原文的 `route.default_domain_resolver` → `outbound` 规则给这个 `direct` 或 `any` 的解析器 → `dns.servers` 里唯一的另一台服务器；都没有时不写
+  * 没有 `tag` 的服务器按它在 `dns.servers` 里的下标补上 `tag`（与 1.14 的命名一致，重名时加后缀）。此前生成的模型要求 `tag` 是字符串，导入直接报错
+  * 服务器级的 `strategy`、`client_subnet` 不迁移：新写法把它们放在 `dns` 全局或规则上，按服务器无法等价表达
+* 迁移项：DNS 规则的 `outbound` 条件 → 出站的 `domain_resolver` 或 `route.default_domain_resolver`，规则本身去掉。此前生成的 `DNSRule` 没有 `outbound` 字段，`{"outbound": "any", "server": "local"}` 读进来只剩 `{"server": "local"}`，排在最前面，所有 DNS 查询都走这台服务器
+  * 按旧规则的首条命中处理：`any` 规则之后的具体出站规则不再生效；规则带的 `strategy` / `disable_cache` / `rewrite_ttl` / `client_subnet` 随 `domain_resolver` 的对象形式保留
+  * 还带别的匹配条件的规则、子规则里有 `outbound` 条件的逻辑规则，新写法无法等价表达，整条去掉，不写解析器；`outbound` 为空列表或 `null` 的规则只去掉这个键
+  * `_fixSingBoxConfig` 回退路径用模板的 `route`，订阅迁移出的 `route.default_domain_resolver` 指向的服务器在合并后存在时，用它顶替模板的值；订阅没有 `route` 段时不写解析器，回退仍用模板的值
+* `_fixSingBoxConfig` 回退合并订阅的 DNS 规则时，跳过引用了模板里没有的规则集的规则（含逻辑规则的子规则）。回退路径用模板的 `route`，订阅自己定义的规则集不会带过来，规则还引用它时内核以 `rule-set not found` 拒绝整份配置（wyx2685/v2board 旧模板的 `category-ads-all` 广告规则就是这样）
+* `_fixSingBoxConfig` 回退删掉代理组之后，DNS 服务器的 `detour`（订阅原文写的或升级时补写的）指向已不存在的出站时，改为修正后的 `route.final`，`route.final` 是空 `direct` 时去掉 `detour`，与路由规则的处理一致；`detour` 指向的出站存在但是空 `direct`（例如订阅没有 `direct`、回退时补进来的那个）时同样去掉。此前内核启动时报 `outbound detour not found`
 
 ## 3.1.0
 

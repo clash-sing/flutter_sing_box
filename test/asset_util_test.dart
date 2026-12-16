@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_sing_box/src/utils/asset_util.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -120,6 +121,35 @@ void main() {
       expect(ok, isTrue);
       // .old 现在应是本次重命名的旧 dest，而非已被清理的残留
       expect(await File('${dest.path}.old').readAsBytes(), [9, 9, 9]);
+    });
+  });
+
+  group('AssetUtil.copyBytesToDirectoryWithDigest', () {
+    late Directory tmp;
+    setUp(() async {
+      tmp = await Directory.systemTemp.createTemp('asset_digest_test_');
+    });
+    tearDown(() async {
+      if (await tmp.exists()) await tmp.delete(recursive: true);
+    });
+
+    test('返回 sha256 且写入目标', () async {
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      final target = p.join(tmp.path, 'sing-box.exe');
+      final res = await AssetUtil.copyBytesToDirectoryWithDigest(bytes, target);
+      expect(res.ok, isTrue);
+      expect(res.sha256, sha256.convert(bytes).toString());
+      expect(await File(target).readAsBytes(), bytes);
+    });
+
+    test('目标已存在内容不同 → 覆盖且摘要不变', () async {
+      final target = p.join(tmp.path, 'sing-box.exe');
+      await File(target).writeAsBytes([9, 9, 9]);
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      final res = await AssetUtil.copyBytesToDirectoryWithDigest(bytes, target);
+      expect(res.ok, isTrue);
+      expect(res.sha256, sha256.convert(bytes).toString());
+      expect(await File(target).readAsBytes(), bytes);
     });
   });
 }

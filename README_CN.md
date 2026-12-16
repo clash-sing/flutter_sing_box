@@ -1,11 +1,11 @@
 # flutter_sing_box
 
 [![pub package](https://img.shields.io/pub/v/flutter_sing_box.svg)](https://pub.dev/packages/flutter_sing_box)
-[![license](https://img.shields.io/github/license/clash-sing/flutter_sing_box.svg)](https://github.com/clash-sing/flutter_sing_box/blob/master/LICENSE)
+[![license](https://img.shields.io/github/license/clash-sing/flutter_sing_box.svg)](https://github.com/clash-sing/flutter_sing_box/blob/main/LICENSE)
 
 [English](https://github.com/clash-sing/flutter_sing_box/blob/main/README.md) | 中文简体
 
-一个基于 [sing-box](https://github.com/SagerNet/sing-box) 的强大 Flutter 插件，sing-box 是一个通用的代理平台。本插件在 Android（arm64-v8a、armeabi-v7a、x86_64）与 Windows（amd64 与 arm64）平台内置 sing-box `1.14.1` 内核。
+一个基于 [sing-box](https://github.com/SagerNet/sing-box) 的强大 Flutter 插件，sing-box 是一个通用的代理平台。本插件在 Android（arm64-v8a、armeabi-v7a、x86_64）与 Windows（amd64 与 arm64）平台内置 sing-box `1.14.9` 内核。
 
 ## 🚀 使用此插件的项目
 
@@ -13,15 +13,16 @@
 
 ## 功能特性
 
-- **VPN / 服务管理**: 在 Android 上通过 VpnService 启停 VPN 服务；在 Windows 上以系统服务方式托管 sing-box，提供 `installService()` / `uninstallService()` / `queryServiceStatus()` 服务生命周期管理接口。
+- **VPN / 服务管理**: 在 Android 上通过 VpnService 启停 VPN 服务；在 Windows 上以系统服务方式托管 sing-box，提供 `installService()` / `uninstallService()` / `startService()` / `stopService()` / `queryServiceStatus()` 服务生命周期管理接口。
 - **双代理模式（Windows）**: Tun 模式（虚拟网卡整机透明代理）与系统代理模式（基于注册表，覆盖遵守系统代理的应用）。
 - **高级配置支持**:
-  - **原生 sing-box**: 直接支持原生 JSON 配置（需使用新版 DNS 格式——sing-box 1.14.1 已移除旧版 `dns.servers` 格式）。
+  - **原生 sing-box**: 直接支持原生 JSON 配置。旧版 DNS 服务器格式（内核 1.14.0 已移除）在导入时自动升级。
   - **YAML 转 sing-box**: 自动转换 Clash 风格的 YAML 配置。
   - **Base64 转 sing-box**: 无缝解析 Base64 编码的订阅链接。
-- **配置文件管理**: 导入、管理并在本地和远程配置文件（订阅链接）之间切换。
+  - **内置规则集**: 打包官方 `geoip-cn.srs` / `geosite-cn.srs`，`init()` 时释放到存储根目录；生成的配置通过 `initial_path` 优先引用本地副本，首次连接不再同步下载规则集（远程副本仍按 `update_interval` 在后台更新）。
+- **订阅获取与解析**: 下载远程订阅（或读取本地订阅文件）并解析为 sing-box 配置——支持原生 JSON、Clash YAML 与 Base64 链接列表。解析无副作用：不落盘不落库，订阅档案的持久化由宿主 App 自行负责（`ProfileService.fetchAndParse`）。
 - **Clash API 支持**: 全面支持兼容 Clash 的 API——管理代理与策略组、切换出站节点、测试延迟，并提供基于 WebSocket 的实时日志流（断线自动重连）。
-- **实时监控**: 通过流（Stream）实时监控连接状态、流量（上传/下载）和日志；代理生命周期以 `ProxyState` 密封类暴露，其 `ProxyStopped.errMessage` 携带异常停止（启动失败、内核崩溃等）的原因。
+- **实时监控**: 在 Android 与 Windows 上通过流（Stream）实时监控日志、代理状态、分组与 Clash 模式，在 Android 上还可监控连接状态与流量（上传/下载）；`connectedStatusStream`（流量）目前仅 Android 实现。代理生命周期以 `ProxyState` 密封类暴露，其 `ProxyStopped.errMessage` 携带异常停止（启动失败、内核崩溃等）的原因。
 - **多协议支持**: 继承 sing-box 对各种协议的支持，包括 Hysteria, TUIC, WireGuard, Shadowsocks 等。
 
 ## 平台支持
@@ -82,6 +83,8 @@ FlutterSingBox().connectedStatusStream.listen((status) {
 });
 ```
 
+> `connectedStatusStream` 目前仅 Android 实现；Windows 上调用会抛 `UnimplementedError`。
+
 #### 监听代理状态
 
 代理生命周期以 `ProxyState` **密封类**形式暴露——`ProxyStopped` / `ProxyStarting` / `ProxyStarted` / `ProxyStopping`——推荐以穷尽模式匹配消费：
@@ -110,10 +113,11 @@ FlutterSingBox().proxyStateStream.listen((state) {
 在 Windows 上，sing-box 以系统服务（`clash_sing_service`）方式运行，而非 VPN 服务：
 
 - 首次使用需调用 `installService()` 安装服务（会触发 UAC 提权确认）；可通过 `queryServiceStatus()` 查询服务状态、`uninstallService()` 卸载服务。
-- `startVpn()` / `stopVpn()` 在 Windows 上映射为系统服务的启动 / 停止。
+- `startVpn()` / `stopVpn()` 通过 helper HTTP API（`/start` / `/stop`）控制 sing-box 进程；Windows 服务本身的启停由 `startService()` / `stopService()` 负责。
 - 自 2.0.0 起，`startVpn()` / `serviceReload()` 失败不再抛出异常；失败原因以 `ProxyStopped(errMessage: ...)` 形式经 `proxyStateStream` 发出。
-- 通过 `ProxyMode` 提供两种代理模式：`tun`（默认，虚拟网卡整机透明代理）与 `systemProxy`（基于注册表的系统代理，默认混合端口 `8890`）。
+- 通过 `ProxyMode` 提供两种代理模式：`tun`（默认，虚拟网卡整机透明代理）与 `systemProxy`（基于注册表的系统代理）。mixed 端口首选 `8890`；若被占用（或落在 Windows 系统排除段），插件会依次回退到上次实际生效端口、固定候选端口，最后由操作系统分配空闲端口，并改写 `using_config.json`；系统代理与 Clash API 客户端都跟随实际生效端口。
 - **双架构二进制（amd64 / arm64）**：插件同时打包两种架构的 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe`；`init()` 启动时探测机器的**原生**架构（基于 `GetNativeSystemInfo`）并只释放匹配的一套。应用侧保持 amd64 构建、零改动即可——在 arm64 设备（如骁龙笔记本）上，应用 UI 由 Windows 内置的 x64 模拟层运行，而内核与系统服务以原生 arm64 运行。注意双架构打包会相应增大发布体积。
+- **Helper 自动更新**：helper >= 0.3.0 时，安装或更新服务会把 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe` 部署到 `%ProgramData%\ClashSing\bin`，并在 `deployment.json` 中记录各文件的 sha256。`hasPendingHelperUpdate()` 将该清单与打包资产的摘要对比（同时检查遗留的 `.old` 与服务安装状态；旧版 helper 退回 `.old` + 服务运行中的兼容判定）。`restartService()`（UAC 提权）在部署过期时改走 `install`——部署、重新注册并启动服务，然后等待新清单生效；部署已是最新时则执行普通重启。任何失败（用户拒绝 UAC、超时、重启出错）时返回 `false` 而不抛异常，调用方可继续使用旧服务。
 
 ### macOS 平台说明
 
@@ -135,6 +139,22 @@ dependencies:
 
 注意：Dart 侧 mmkv 与原生 AAR 必须同版（两者 cbridge 签名跨大版本不兼容），自动配对机制保证了这一点——请勿在应用 Gradle 里另行手写 mmkv 版本覆盖它。
 
+### 迁移到 4.0.0
+
+- **存储层精简。** `ProfileStorage` 已移除，由 `CoreStorage` 取代：仅保留路径契约（`getStorageDirectory()` / `getProfilePath(id)`）与 Dart↔原生交接键（`using_config` / `selected_profile_name`）。profile 元数据 CRUD（档案列表、选中项、用量元数据）整体移除——订阅数据的事实源与持久化归宿主 App。
+- **订阅导入拆分。** `ProfileService.importProfile` 已移除，改用 `ProfileService().fetchAndParse()`：纯「下载 + 解析」，不落盘不落库，返回 `SubscriptionFetchResult` 快照：
+
+  ```dart
+  final result = await ProfileService().fetchAndParse(
+    link: Uri.parse('https://example.com/subscribe'),
+  );
+  // result.singBox — 解析后的配置模型；name / userInfo 等为订阅元数据
+  // 档案持久化由宿主 App 自行完成。
+  ```
+
+- **模型删除。** `Profile` / `TypedProfile` 已删除（`UserInfo` 保留）。
+- **Android 原生侧** 改读 `selected_profile_name` 交接键，Kotlin 侧 `Profile` 模型删除。
+
 ### 迁移到 2.0.0
 
 - **`ProxyState` 改为密封类**——`ProxyStopped` / `ProxyStarting` / `ProxyStarted` / `ProxyStopping`，各为独立的 `final class`。对旧枚举的穷尽 `switch` 必须迁移为类型模式（`case ProxyStopped():`）；旧式 `== ProxyState.started` 比较通过保留的 `static const` 兼容常量继续可用，`name` / `fromName()` 语义不变。
@@ -142,7 +162,7 @@ dependencies:
 
 ## 示例
 
-查看 [example](https://github.com/clash-sing/flutter_sing_box/tree/master/example) 目录，了解使用 Riverpod 进行状态管理的完整演示应用程序。
+查看 [example](https://github.com/clash-sing/flutter_sing_box/tree/main/example) 目录，了解使用 Riverpod 进行状态管理的完整演示应用程序。
 
 ## 贡献
 

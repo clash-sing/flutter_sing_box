@@ -18,7 +18,7 @@ class Hysteria2Realm {
   String? realmId;
   /// 对应 JSON 键 `stun_servers`，可空（null 不参与序列化）。
   @JsonKey(name: 'stun_servers')
-  List<String>? stunServers;
+  Object? stunServers;
   /// 对应 JSON 键 `ip_version`，可空（null 不参与序列化）。
   @JsonKey(name: 'ip_version')
   int? ipVersion;

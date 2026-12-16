@@ -21,7 +21,7 @@ DNS _$DNSFromJson(Map<String, dynamic> json) => DNS()
   ..disableExpire = json['disable_expire'] as bool?
   ..cacheCapacity = (json['cache_capacity'] as num?)?.toInt()
   ..optimistic = json['optimistic']
-  ..clientSubnet = json['client_subnet'];
+  ..clientSubnet = json['client_subnet'] as String?;
 
 Map<String, dynamic> _$DNSToJson(DNS instance) => <String, dynamic>{
   'servers': ?instance.servers?.map((e) => e.toJson()).toList(),

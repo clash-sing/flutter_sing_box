@@ -11,7 +11,7 @@ class MixedInbound extends Inbound with ListenFields, DialerFields {
   @override
   String tag;
   /// 对应 JSON 键 `listen`，可空（null 不参与序列化）。
-  Object? listen;
+  String? listen;
   /// 对应 JSON 键 `listen_port`，可空（null 不参与序列化）。
   @JsonKey(name: 'listen_port')
   int? listenPort;

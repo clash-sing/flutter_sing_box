@@ -2,30 +2,116 @@ import 'dart:io';
 
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_sing_box/flutter_sing_box_platform_interface.dart';
+import 'package:flutter_sing_box/src/windows/config_port_patcher.dart';
 import 'package:flutter_sing_box/src/windows/helper_http_client.dart';
+import 'package:flutter_sing_box/src/windows/port_resolver.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// 本地假 helper API：记录收到的请求路径，统一返回 JSON 编码的 [response]。
+/// 单条假 helper 响应。
+class _FakeResponse {
+  const _FakeResponse(this.body, {this.status = 200, this.plainText = false});
+
+  /// 响应体：JSON 响应为字符串值（外层补引号），text/plain 为原始文本。
+  final String body;
+
+  /// HTTP 状态码。
+  final int status;
+
+  /// true 时按 text/plain 原样返回错误文本（模拟 helper 的失败响应）。
+  final bool plainText;
+}
+
+/// 本地假 helper API：记录收到的请求路径，按注入的响应返回。
 class _FakeHelperServer {
   _FakeHelperServer(this.server);
 
   final HttpServer server;
   final List<String> requests = [];
 
-  static Future<_FakeHelperServer> start(String response, {int status = 200}) async {
+  /// 按请求顺序使用的响应；用尽后重复最后一条。
+  final List<_FakeResponse> _responses = [];
+  int _cursor = 0;
+
+  static Future<_FakeHelperServer> start(
+    String response, {
+    int status = 200,
+    bool plainText = false,
+  }) async {
+    return _FakeHelperServer.sequence([
+      _FakeResponse(response, status: status, plainText: plainText),
+    ]);
+  }
+
+  /// 按请求顺序依次返回 [responses]（帮助模拟「先失败后成功」的 TOCTOU 场景）。
+  static Future<_FakeHelperServer> sequence(List<_FakeResponse> responses) async {
     final fake = _FakeHelperServer(await HttpServer.bind('127.0.0.1', 0));
-    fake.server.listen((request) async {
-      fake.requests.add(request.uri.path);
-      // dio 只对 application/json 响应做 JSON 解码（生产 Go 服务端也设了此头）
-      request.response.statusCode = status;
-      request.response.headers.contentType = ContentType.json;
-      request.response.write('"$response"');
-      await request.response.close();
-    });
+    fake._responses.addAll(responses);
+    fake.server.listen(fake._handle);
     return fake;
   }
 
+  Future<void> _handle(HttpRequest request) async {
+    requests.add(request.uri.path);
+    final index = _cursor < _responses.length ? _cursor++ : _responses.length - 1;
+    final response = _responses[index];
+    request.response.statusCode = response.status;
+    if (response.plainText) {
+      request.response.headers.contentType = ContentType.text;
+      request.response.write(response.body);
+    } else {
+      // dio 只对 application/json 响应做 JSON 解码（生产 Go 服务端也设了此头）
+      request.response.headers.contentType = ContentType.json;
+      request.response.write('"${response.body}"');
+    }
+    await request.response.close();
+  }
+
   int get port => server.port;
+}
+
+/// 假配置端口改写器：记录 read/patch 调用与参数，结果可配置。
+class _FakeConfigPortPatcher extends ConfigPortPatcher {
+  _FakeConfigPortPatcher({required this.parsed, this.patchResult = true});
+
+  /// read 的返回值；null 模拟配置不可读。
+  final ConfigPorts? parsed;
+
+  /// patch 的返回值；false 模拟改写失败。
+  final bool patchResult;
+
+  /// read 收到的 configPath 序列。
+  final List<String> readPaths = [];
+
+  /// patch 收到的端口参数序列。
+  final List<({int? mixed, int? clashApi})> patches = [];
+
+  @override
+  Future<ConfigPorts?> read(String configPath) async {
+    readPaths.add(configPath);
+    return parsed;
+  }
+
+  @override
+  Future<bool> patch(
+    String configPath, {
+    required int? mixed,
+    required int? clashApi,
+  }) async {
+    patches.add((mixed: mixed, clashApi: clashApi));
+    return patchResult;
+  }
+}
+
+/// 构造 fake 探测的解析器：[available] 为 null 时所有端口视为可用。
+PortResolver _fakeResolver({bool Function(int port)? available, List<int>? probed}) {
+  return PortResolver(
+    probe: (int port) async {
+      probed?.add(port);
+      return available?.call(port) ?? true;
+    },
+    // 固定随机端口，避免测试依赖真实 socket 分配
+    randomFreePort: () async => 55001,
+  );
 }
 
 HelperConfig _configOf(int port) => HelperConfig(
@@ -109,6 +195,595 @@ void main() {
     });
   });
 
+  group('start 端口回退与重试', () {
+    test('start 成功：按解析端口改写配置并持久化 effective', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8899, clashApi: 9091),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(available: (port) => port == 8890 || port == 9090),
+        patcher: patcher,
+      );
+
+      await client.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.readPaths, ['config.json']);
+      expect(patcher.patches, [(mixed: 8890, clashApi: 9090)]);
+      expect(fake.requests, ['/start']);
+      expect(CsSettingsStorage().effectiveMixedPort, 8890);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9090);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('首选端口来自 storage 而非配置文件', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      CsSettingsStorage().mixedPort = 8890;
+      final probed = <int>[];
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8899, clashApi: 9091),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(probed: probed),
+        patcher: patcher,
+      );
+
+      await client.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(probed.first, 8890);
+      expect(probed, isNot(contains(8899)));
+      expect(patcher.patches.single.mixed, 8890);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('TOCTOU：端口绑定失败后换端口重试，无中间 stopped', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.sequence(const [
+        _FakeResponse(
+          'start failed: :8890: bind: Only one usage of each socket address',
+          status: 500,
+          plainText: true,
+        ),
+        _FakeResponse('success'),
+      ]);
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(),
+        patcher: patcher,
+      );
+
+      await client.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests, ['/start', '/start']);
+      expect(patcher.patches.length, 2);
+      expect(patcher.patches[0], (mixed: 8890, clashApi: 9090));
+      expect(patcher.patches[1].mixed, isNot(8890));
+      expect(CsSettingsStorage().effectiveMixedPort, patcher.patches[1].mixed);
+      expect(CsSettingsStorage().effectiveClashApiPort, patcher.patches[1].clashApi);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('三次端口绑定失败：停止并清空 effective，errMessage 含自动切换失败', () async {
+      final events = await setUpPlatform();
+      CsSettingsStorage().effectiveMixedPort = 8891;
+      CsSettingsStorage().effectiveClashApiPort = 9091;
+      final fake = await _FakeHelperServer.start(
+        'start failed: :8890: bind: Only one usage of each socket address',
+        status: 500,
+        plainText: true,
+      );
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(),
+        patcher: patcher,
+      );
+
+      await client.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests.length, 3);
+      expect(patcher.patches.length, 3);
+      expect(events.length, 3);
+      expect(events[1], ProxyState.starting);
+      expect(events[2], isA<ProxyStopped>());
+      final String errMessage = (events.last as ProxyStopped).errMessage!;
+      expect(errMessage, contains('端口自动切换失败'));
+      expect(errMessage, contains('Only one usage of each socket address'));
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+    });
+
+    test('bind 错误无法解析失败端口：把本次已 patch 的端口计入已尝试', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start(
+        'start failed: listen tcp: bind: Only one usage of each socket address',
+        status: 500,
+        plainText: true,
+      );
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(),
+        patcher: patcher,
+      );
+
+      await client.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests.length, 3);
+      final String errMessage = (events.last as ProxyStopped).errMessage!;
+      expect(errMessage, contains('端口自动切换失败'));
+      // 错误文本没有 `:port: bind:` 时，仍应把已尝试的端口列出来
+      expect(errMessage, isNot(contains('已尝试 无')));
+      expect(errMessage, contains('8890'));
+      expect(errMessage, contains('9090'));
+      // 下一轮重选不再回到已 patch 过的端口
+      expect(patcher.patches[1].mixed, isNot(8890));
+      expect(patcher.patches[1].clashApi, isNot(9090));
+    });
+
+    test('非端口错误：不重试，直接停止', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start(
+        'start failed: sing-box exited: FATAL: initialize rule-set: no such file',
+        status: 500,
+        plainText: true,
+      );
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8899, clashApi: 9091),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(),
+        patcher: patcher,
+      );
+
+      await client.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests, ['/start']);
+      expect(patcher.patches.length, 1);
+      expect(events.last, isA<ProxyStopped>());
+      expect((events.last as ProxyStopped).errMessage, contains('FATAL: initialize rule-set'));
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+    });
+
+    test('配置不可读：不探测端口，成功时清空 effective 并 started', () async {
+      final events = await setUpPlatform();
+      CsSettingsStorage().effectiveMixedPort = 8891;
+      CsSettingsStorage().effectiveClashApiPort = 9091;
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      final probed = <int>[];
+      final patcher = _FakeConfigPortPatcher(parsed: null);
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(probed: probed),
+        patcher: patcher,
+      );
+
+      await client.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(probed, isEmpty);
+      expect(patcher.patches, isEmpty);
+      expect(fake.requests, ['/start']);
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('配置不可读：失败时停止并清空 effective', () async {
+      final events = await setUpPlatform();
+      // 预置有效端口：验证失败路径确实清空，而非只断言 setUp 清零后的 null
+      CsSettingsStorage().effectiveMixedPort = 8891;
+      CsSettingsStorage().effectiveClashApiPort = 9091;
+      final fake = await _FakeHelperServer.start(
+        'start failed: sing-box exited',
+        status: 500,
+        plainText: true,
+      );
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(parsed: null);
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(),
+        patcher: patcher,
+      );
+
+      await client.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests, ['/start']);
+      expect(events.last, isA<ProxyStopped>());
+      expect((events.last as ProxyStopped).errMessage, contains('sing-box exited'));
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+    });
+
+    test('patch 失败但配置可读：持久化配置端口并只请求一次', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8899, clashApi: 9091),
+        patchResult: false,
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(),
+        patcher: patcher,
+      );
+
+      await client.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.patches.length, 1);
+      expect(fake.requests, ['/start']);
+      expect(CsSettingsStorage().effectiveMixedPort, 8899);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9091);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('配置无 mixed inbound：mixed 直接用首选且不探测', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      CsSettingsStorage().mixedPort = 8891;
+      final probed = <int>[];
+      final patcher = _FakeConfigPortPatcher(parsed: const ConfigPorts(clashApi: 9091));
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(probed: probed),
+        patcher: patcher,
+      );
+
+      await client.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.patches.single.mixed, 8891);
+      expect(probed, isNot(contains(8891)));
+      expect(probed, contains(9090));
+      expect(CsSettingsStorage().effectiveMixedPort, 8891);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9090);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+  });
+
+  group('restart 端口选择与重试（D4）', () {
+    test('preferred == effective：不探测，patch 用 effective', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      // storage 首选为默认值 mixed=8890 / Clash API=9090，与 effective 相同
+      CsSettingsStorage().effectiveMixedPort = 8890;
+      CsSettingsStorage().effectiveClashApiPort = 9090;
+      final probed = <int>[];
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8899, clashApi: 9091),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(probed: probed),
+        patcher: patcher,
+      );
+
+      await client.restart();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(probed, isEmpty);
+      expect(patcher.patches, [(mixed: 8890, clashApi: 9090)]);
+      expect(fake.requests, ['/restart']);
+      expect(CsSettingsStorage().effectiveMixedPort, 8890);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9090);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('preferred != effective 且 preferred 可用：探测后切到 preferred', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      CsSettingsStorage().effectiveMixedPort = 8891;
+      CsSettingsStorage().effectiveClashApiPort = 9090;
+      final probed = <int>[];
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8891, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(probed: probed),
+        patcher: patcher,
+      );
+
+      await client.restart();
+      await Future<void>.delayed(Duration.zero);
+
+      // 只探测 mixed 首选；Clash API 首选 == effective 不探测
+      expect(probed, [8890]);
+      expect(patcher.patches, [(mixed: 8890, clashApi: 9090)]);
+      expect(CsSettingsStorage().effectiveMixedPort, 8890);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9090);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('preferred != effective 且 preferred 不可用：沿用 effective', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      CsSettingsStorage().effectiveMixedPort = 8891;
+      CsSettingsStorage().effectiveClashApiPort = 9090;
+      final probed = <int>[];
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8891, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(available: (port) => port != 8890, probed: probed),
+        patcher: patcher,
+      );
+
+      await client.restart();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(probed, [8890]);
+      expect(patcher.patches, [(mixed: 8891, clashApi: 9090)]);
+      expect(CsSettingsStorage().effectiveMixedPort, 8891);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9090);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('effective 缺失：用配置端口且不探测', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      final probed = <int>[];
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8899, clashApi: 9091),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(probed: probed),
+        patcher: patcher,
+      );
+
+      await client.restart();
+      await Future<void>.delayed(Duration.zero);
+
+      // 服务在跑：配置里的端口即实际端口，不能预检（会被自身进程占用误导）
+      expect(probed, isEmpty);
+      expect(patcher.patches, [(mixed: 8899, clashApi: 9091)]);
+      expect(CsSettingsStorage().effectiveMixedPort, 8899);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9091);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('重启 bind 错误后换端口重试，无中间 stopped', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.sequence(const [
+        _FakeResponse(
+          'restart failed: :8890: bind: Only one usage of each socket address',
+          status: 500,
+          plainText: true,
+        ),
+        _FakeResponse('success'),
+      ]);
+      addTearDown(() => fake.server.close(force: true));
+      CsSettingsStorage().effectiveMixedPort = 8890;
+      CsSettingsStorage().effectiveClashApiPort = 9090;
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(),
+        patcher: patcher,
+      );
+
+      await client.restart();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests, ['/restart', '/restart']);
+      expect(patcher.patches.length, 2);
+      expect(patcher.patches[0], (mixed: 8890, clashApi: 9090));
+      expect(patcher.patches[1].mixed, isNot(8890));
+      expect(CsSettingsStorage().effectiveMixedPort, patcher.patches[1].mixed);
+      expect(CsSettingsStorage().effectiveClashApiPort, patcher.patches[1].clashApi);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('restart 三次端口绑定失败：停止并清空 effective，errMessage 含自动切换失败', () async {
+      final events = await setUpPlatform();
+      CsSettingsStorage().effectiveMixedPort = 8891;
+      CsSettingsStorage().effectiveClashApiPort = 9091;
+      final fake = await _FakeHelperServer.start(
+        'restart failed: :8890: bind: Only one usage of each socket address',
+        status: 500,
+        plainText: true,
+      );
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(),
+        patcher: patcher,
+      );
+
+      await client.restart();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests.length, 3);
+      expect(patcher.patches.length, 3);
+      expect(events.length, 3);
+      expect(events[1], ProxyState.starting);
+      expect(events[2], isA<ProxyStopped>());
+      final String errMessage = (events.last as ProxyStopped).errMessage!;
+      expect(errMessage, contains('端口自动切换失败'));
+      expect(errMessage, contains('Only one usage of each socket address'));
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+    });
+
+    test('restart 非端口错误：不重试，直接停止并清空 effective', () async {
+      final events = await setUpPlatform();
+      CsSettingsStorage().effectiveMixedPort = 8891;
+      CsSettingsStorage().effectiveClashApiPort = 9091;
+      final fake = await _FakeHelperServer.start(
+        'restart failed: sing-box exited: FATAL: initialize rule-set: no such file',
+        status: 500,
+        plainText: true,
+      );
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8899, clashApi: 9091),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(),
+        patcher: patcher,
+      );
+
+      await client.restart();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests, ['/restart']);
+      expect(patcher.patches.length, 1);
+      expect(events.last, isA<ProxyStopped>());
+      expect((events.last as ProxyStopped).errMessage, contains('FATAL: initialize rule-set'));
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+    });
+
+    test('parsed.mixed 缺失：mixed 用首选且不探测', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      CsSettingsStorage().effectiveMixedPort = 8891;
+      CsSettingsStorage().effectiveClashApiPort = 9090;
+      final probed = <int>[];
+      // 配置无 mixed inbound：无法 patch，直接用首选（不探测、不沿用 effective）
+      final patcher = _FakeConfigPortPatcher(parsed: const ConfigPorts(clashApi: 9090));
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(probed: probed),
+        patcher: patcher,
+      );
+
+      await client.restart();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(probed, isEmpty);
+      expect(patcher.patches, [(mixed: 8890, clashApi: 9090)]);
+      expect(CsSettingsStorage().effectiveMixedPort, 8890);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('Clash API 与 mixed 相等时换一个候选端口', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      // 用户把 Clash API 首选也设为 8890，与 mixed 相同
+      CsSettingsStorage().setClashApiPort(8890);
+      CsSettingsStorage().effectiveMixedPort = 8890;
+      CsSettingsStorage().effectiveClashApiPort = 8890;
+      final probed = <int>[];
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 8890),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(probed: probed),
+        patcher: patcher,
+      );
+
+      await client.restart();
+      await Future<void>.delayed(Duration.zero);
+
+      // Clash API 在候选里重选（9090），mixed 保留给 mixed
+      expect(probed, [9090]);
+      expect(patcher.patches, [(mixed: 8890, clashApi: 9090)]);
+      expect(CsSettingsStorage().effectiveMixedPort, 8890);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9090);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('配置不可读：不探测、不 patch，成功时清空 effective 并 started', () async {
+      final events = await setUpPlatform();
+      CsSettingsStorage().effectiveMixedPort = 8891;
+      CsSettingsStorage().effectiveClashApiPort = 9091;
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      final probed = <int>[];
+      final patcher = _FakeConfigPortPatcher(parsed: null);
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(probed: probed),
+        patcher: patcher,
+      );
+
+      await client.restart();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(probed, isEmpty);
+      expect(patcher.patches, isEmpty);
+      expect(fake.requests, ['/restart']);
+      // 无法确认实际端口：清空 effective，消费方回退首选
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('配置不可读：失败时停止并清空 effective', () async {
+      final events = await setUpPlatform();
+      // 预置有效端口：验证失败路径确实清空，而非只断言 setUp 清零后的 null
+      CsSettingsStorage().effectiveMixedPort = 8891;
+      CsSettingsStorage().effectiveClashApiPort = 9091;
+      final fake = await _FakeHelperServer.start(
+        'restart failed: sing-box exited',
+        status: 500,
+        plainText: true,
+      );
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(parsed: null);
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        resolver: _fakeResolver(),
+        patcher: patcher,
+      );
+
+      await client.restart();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests, ['/restart']);
+      expect(events.last, isA<ProxyStopped>());
+      expect((events.last as ProxyStopped).errMessage, contains('sing-box exited'));
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+    });
+  });
+
   group('端口现读（服务重启换端口，任何跨调用缓存都会作废）', () {
     test('stop：helper.json 端口变化后，请求打到新端口', () async {
       await setUpPlatform();
@@ -157,5 +832,113 @@ void main() {
     await HelperHttpClient.forTest(() async => _configOf(fake.port)).status();
     await Future<void>.delayed(Duration.zero);
     expect(events, [ProxyState.stopped, ProxyState.started]);
+  });
+
+  group('status 启动恢复：以 effective 为准', () {
+    test('effective 已存在：不读配置、不覆盖，emit started', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('running');
+      addTearDown(() => fake.server.close(force: true));
+      CsSettingsStorage().effectiveMixedPort = 8899;
+      CsSettingsStorage().effectiveClashApiPort = 9091;
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        patcher: patcher,
+      );
+
+      await client.status();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.readPaths, isEmpty);
+      expect(CsSettingsStorage().effectiveMixedPort, 8899);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9091);
+      expect(events, [ProxyState.stopped, ProxyState.started]);
+    });
+
+    test('effective 缺失：读配置兜底补齐，emit started', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('running');
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        patcher: patcher,
+      );
+
+      await client.status();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.readPaths, ['config.json']);
+      expect(CsSettingsStorage().effectiveMixedPort, 8890);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9090);
+      expect(events, [ProxyState.stopped, ProxyState.started]);
+    });
+
+    test('stopped 分支：不读配置，emit stopped', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('stopped');
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        patcher: patcher,
+      );
+
+      await client.status();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.readPaths, isEmpty);
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+      expect(events, [ProxyState.stopped, ProxyState.stopped]);
+    });
+
+    test('部分 effective 缺失：只补缺失项，不覆盖已有项', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('running');
+      addTearDown(() => fake.server.close(force: true));
+      CsSettingsStorage().effectiveMixedPort = 8899;
+      final patcher = _FakeConfigPortPatcher(
+        parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
+      );
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        patcher: patcher,
+      );
+
+      await client.status();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.readPaths, ['config.json']);
+      expect(CsSettingsStorage().effectiveMixedPort, 8899);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9090);
+      expect(events, [ProxyState.stopped, ProxyState.started]);
+    });
+
+    test('配置不可读：缺失项保持 null，emit started', () async {
+      final events = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('running');
+      addTearDown(() => fake.server.close(force: true));
+      final patcher = _FakeConfigPortPatcher(parsed: null);
+      final client = HelperHttpClient.forTest(
+        () async => _configOf(fake.port),
+        patcher: patcher,
+      );
+
+      await client.status();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(patcher.readPaths, ['config.json']);
+      expect(CsSettingsStorage().effectiveMixedPort, isNull);
+      expect(CsSettingsStorage().effectiveClashApiPort, isNull);
+      expect(events, [ProxyState.stopped, ProxyState.started]);
+    });
   });
 }

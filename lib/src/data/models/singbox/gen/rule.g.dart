@@ -45,8 +45,6 @@ Rule _$RuleFromJson(Map<String, dynamic> json) => Rule()
   ..sourceMacAddress = json['source_mac_address']
   ..sourceHostname = json['source_hostname']
   ..preferredBy = json['preferred_by']
-  ..dnsServerAddress = json['dns_server_address']
-  ..dnsSearchDomain = json['dns_search_domain']
   ..ruleSet = json['rule_set']
   ..ruleSetIpCidrMatchSource = json['rule_set_ip_cidr_match_source'] as bool?
   ..invert = json['invert'] as bool?
@@ -55,7 +53,7 @@ Rule _$RuleFromJson(Map<String, dynamic> json) => Rule()
   ..overrideAddress = json['override_address'] as String?
   ..overridePort = (json['override_port'] as num?)?.toInt()
   ..networkStrategy = json['network_strategy'] as String?
-  ..fallbackDelay = (json['fallback_delay'] as num?)?.toInt()
+  ..fallbackDelay = json['fallback_delay'] as String?
   ..udpDisableDomainUnmapping = json['udp_disable_domain_unmapping'] as bool?
   ..udpConnect = json['udp_connect'] as bool?
   ..udpTimeout = json['udp_timeout'] as String?
@@ -73,7 +71,7 @@ Rule _$RuleFromJson(Map<String, dynamic> json) => Rule()
   ..disableCache = json['disable_cache'] as bool?
   ..disableOptimisticCache = json['disable_optimistic_cache'] as bool?
   ..rewriteTtl = (json['rewrite_ttl'] as num?)?.toInt()
-  ..clientSubnet = json['client_subnet']
+  ..clientSubnet = json['client_subnet'] as String?
   ..mode = json['mode'] as String?
   ..rules = (json['rules'] as List<dynamic>?)
       ?.map((e) => NestedRule.fromJson(e as Map<String, dynamic>))
@@ -118,8 +116,6 @@ Map<String, dynamic> _$RuleToJson(Rule instance) => <String, dynamic>{
   'source_mac_address': ?instance.sourceMacAddress,
   'source_hostname': ?instance.sourceHostname,
   'preferred_by': ?instance.preferredBy,
-  'dns_server_address': ?instance.dnsServerAddress,
-  'dns_search_domain': ?instance.dnsSearchDomain,
   'rule_set': ?instance.ruleSet,
   'rule_set_ip_cidr_match_source': ?instance.ruleSetIpCidrMatchSource,
   'invert': ?instance.invert,

@@ -45,8 +45,6 @@ DNSRule _$DNSRuleFromJson(Map<String, dynamic> json) => DNSRule()
   ..sourceMacAddress = json['source_mac_address']
   ..sourceHostname = json['source_hostname']
   ..preferredBy = json['preferred_by']
-  ..dnsServerAddress = json['dns_server_address']
-  ..dnsSearchDomain = json['dns_search_domain']
   ..ruleSet = json['rule_set']
   ..ruleSetIpCidrMatchSource = json['rule_set_ip_cidr_match_source'] as bool?
   ..matchResponse = json['match_response']
@@ -66,7 +64,7 @@ DNSRule _$DNSRuleFromJson(Map<String, dynamic> json) => DNSRule()
   ..disableCache = json['disable_cache'] as bool?
   ..disableOptimisticCache = json['disable_optimistic_cache'] as bool?
   ..rewriteTtl = (json['rewrite_ttl'] as num?)?.toInt()
-  ..clientSubnet = json['client_subnet']
+  ..clientSubnet = json['client_subnet'] as String?
   ..removeClientSubnet = json['remove_client_subnet'] as bool?
   ..tag = json['tag'] as String?
   ..method = json['method'] as String?
@@ -119,8 +117,6 @@ Map<String, dynamic> _$DNSRuleToJson(DNSRule instance) => <String, dynamic>{
   'source_mac_address': ?instance.sourceMacAddress,
   'source_hostname': ?instance.sourceHostname,
   'preferred_by': ?instance.preferredBy,
-  'dns_server_address': ?instance.dnsServerAddress,
-  'dns_search_domain': ?instance.dnsSearchDomain,
   'rule_set': ?instance.ruleSet,
   'rule_set_ip_cidr_match_source': ?instance.ruleSetIpCidrMatchSource,
   'match_response': ?instance.matchResponse,

@@ -12,6 +12,18 @@ typedef AssetBytesWriter = Future<void> Function(Uint8List bytes, File dest);
 typedef AssetFileRenamer = Future<File> Function(File source, String newPath);
 
 
+/// 资产复制结果：是否成功 + bundled 字节的 sha256（成功时非空）。
+class AssetCopyResult {
+  /// 构造复制结果。
+  const AssetCopyResult({required this.ok, this.sha256});
+
+  /// 是否写入成功或目标已一致。
+  final bool ok;
+
+  /// bundled 资产字节的 sha256。
+  final String? sha256;
+}
+
 /// 插件打包资产的释放与校验工具。
 abstract final class AssetUtil {
   /// 缓存 Future 而非结果：第一个调用同步地把加载 Future 存下来，
@@ -49,28 +61,57 @@ abstract final class AssetUtil {
   ///
   /// 返回 true 表示写入成功，或目标文件已一致无需写入；失败返回 false。
   static Future<bool> copyAssetToDirectory(String assetPath, String destPath) async {
+    return (await copyAssetToDirectoryWithDigest(assetPath, destPath)).ok;
+  }
+
+  /// 同 [copyAssetToDirectory]，并返回 bundled 资产字节的 sha256。
+  static Future<AssetCopyResult> copyAssetToDirectoryWithDigest(
+    String assetPath,
+    String destPath,
+  ) async {
     debugPrint('复制 asset 到目录: $assetPath -> $destPath');
-    if (await assetExists(assetPath) == false) return false;
+    if (await assetExists(assetPath) == false) {
+      return const AssetCopyResult(ok: false);
+    }
 
     try {
       final ByteData byteData = await rootBundle.load(assetPath);
       final Uint8List bytes =
           byteData.buffer.asUint8List(byteData.offsetInBytes, byteData.lengthInBytes);
+      final String digest = sha256.convert(bytes).toString();
 
       // destPath 可能是目录（文件名取 basename）或完整文件路径
       final File destFile = await _resolveDestFile(assetPath, destPath);
 
       // 内容一致则说明已写入，无需再写入
       if (await _bytesEqualFile(bytes, destFile)) {
-        return true;
+        return AssetCopyResult(ok: true, sha256: digest);
       }
 
       // 写入目标位置（目标被运行中进程锁定时自动重命名降级）
       await destFile.parent.create(recursive: true);
-      return await writeBytesWithRenameFallback(bytes, destFile);
+      final bool ok = await writeBytesWithRenameFallback(bytes, destFile);
+      return AssetCopyResult(ok: ok, sha256: ok ? digest : null);
     } catch (e) {
       debugPrint('复制 asset 到目录失败: $assetPath -> $destPath, $e');
-      return false;
+      return const AssetCopyResult(ok: false);
+    }
+  }
+
+  /// 直接写入内存字节并返回其 sha256；供单测与已加载资产使用。
+  static Future<AssetCopyResult> copyBytesToDirectoryWithDigest(
+    Uint8List bytes,
+    String destPath,
+  ) async {
+    final String digest = sha256.convert(bytes).toString();
+    try {
+      final File dest = File(destPath);
+      await dest.parent.create(recursive: true);
+      final bool ok = await writeBytesWithRenameFallback(bytes, dest);
+      return AssetCopyResult(ok: ok, sha256: ok ? digest : null);
+    } catch (e) {
+      debugPrint('写入字节到目录失败: $destPath, $e');
+      return const AssetCopyResult(ok: false);
     }
   }
 

@@ -37,7 +37,7 @@ flutter test --plain-name "用例名称"
 
 - `build.yaml` excludes `example/**` on purpose: desktop builds create `example/windows/flutter/ephemeral/.plugin_symlinks` symlinks that make build_runner pick up third-party plugin sources as this package's, breaking the build — don't remove that exclusion.
 - Android native (Kotlin) unit tests run through the example app: `cd example/android && ./gradlew testDebugUnitTest` (see `android/AGENTS.md`, including the known-failing template test documented there).
-- CI（`.github/workflows/ci.yml`，仅 `v*` tag 触发）四个 job 依次把关：`build`（`flutter analyze --fatal-infos` + `flutter test`）→ `subcheck`（订阅样本回归门，见下节）→ `publish`（pub.dev，走官方 dart-lang workflow）→ `release`（从 `CHANGELOG.md` 提取本版本 `## x.y.z` 段落创建 GitHub Release，缺段落则回退自动生成）。发版动作即：更新 `pubspec.yaml` 版本号 + `CHANGELOG.md` 新段落 → 本机跑 subcheck 对比 → 推 `v*` tag。
+- CI（`.github/workflows/ci.yml`，PR 合入 `main` 与 `v*` tag 触发）：PR 阶段并行跑 `build`（`flutter analyze --fatal-infos` + `flutter test`）与 `subcheck`（对比当前 `main` 与合入后结果）；推 `v*` tag 时在 `build` 与 `subcheck`（对比上一个 `v*` tag）通过后继续执行 `publish`（pub.dev，走官方 dart-lang workflow）→ `release`（从 `CHANGELOG.md` 提取本版本 `## x.y.z` 段落创建 GitHub Release，缺段落则回退自动生成）。发版动作即：更新 `pubspec.yaml` 版本号 + `CHANGELOG.md` 新段落 → 本机跑 subcheck 对比 → 推 `v*` tag。
 
 ### macOS 本地测试环境（Swiftly + Xcode 27）
 
@@ -89,7 +89,7 @@ FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
 
 **profile CRUD 已移除**：订阅数据（档案列表、选中项、用量元数据）的事实源在 app 侧；插件侧 `CoreStorage` 只保留路径契约（存储根目录 + `profiles/profile_<id>.json` 派生，Dart 与原生两侧共用）与交接通道（`using_config` / `selected_profile_name` 两键）。`ProfileService.importProfile` 已由纯「下载+解析」的 `fetchAndParse` 取代（返回 `SubscriptionFetchResult` 快照，持久化由调用方负责）。
 
-**sing-box 生成模型**（`data/models/singbox/gen/`）：由 `tool/gen_models.dart` 从 `assets/schemas/singbox_schema.json` 生成——Outbound / Inbound / DnsServer 三个 sealed 判别族（按 `type` 判别，未知类型落到 `Unknown*` 透传变体）、`gen/shared/` 的 mixin 共享字段块（`DialerFields` / `ListenFields` 等）、`SingBox` 把未建模顶层段收进 `unknownSections` 原样保真（读入收存、输出合并）。生成物勿手改。schema 升级流程：替换 `assets/schemas/singbox_schema.json` → `dart run tool/gen_models.dart` → `dart run build_runner build` → 跑测试。`tool/` 其余工具：`src/`（gen_models 的 emitter / IR 支撑代码）、`diagnose_schema.dart`（schema 差异诊断）、`doc_coverage.dart`（doc 注释覆盖率统计）、`subcheck/`（CI 订阅样本回归门，见上）。
+**sing-box 生成模型**（`data/models/singbox/gen/`）：由 `tool/gen_models.dart` 按 `android/build.gradle.kts` 的 `libbox` 版本自动定位 `assets/schemas/singbox-schema_<ver>.json` 生成——Outbound / Inbound / DnsServer 三个 sealed 判别族（按 `type` 判别，未知类型落到 `Unknown*` 透传变体）、`gen/shared/` 的 mixin 共享字段块（`DialerFields` / `ListenFields` 等）、`SingBox` 把未建模顶层段收进 `unknownSections` 原样保真（读入收存、输出合并），并同步生成 `singbox_version.dart`（`kSingBoxVersion` / `kSingBoxSchemaAsset`，供 `SingBoxSchemaValidator` 与 Windows `getSingBoxVersion()` 直接引用，旧别名 `FlutterSingBoxConstants.schemaConfig` 已标 `@Deprecated` 过渡，代码零手写版本号）。生成物勿手改。`assets/schemas/` 仅保留当前版本单个 schema 文件（删旧留新，防 App 资产膨胀）。内核/schema 升级流程：更新 `android/build.gradle.kts` 的 `libbox` 与 Windows 双架构 `sing-box.exe` → 放入 `assets/schemas/singbox-schema_<ver>.json` 并删除旧文件 → `dart run tool/gen_models.dart` → `dart run build_runner build` → `flutter test`（`test/singbox_version_sync_test.dart` 强制校验 Android `libbox` / Windows `sing-box.exe` / 单文件 schema / `gen/` 模型四方同步）。`tool/` 其余工具：`src/`（gen_models 的 emitter / IR / 版本解析支撑代码）、`diagnose_schema.dart`（schema 差异诊断）、`doc_coverage.dart`（doc 注释覆盖率统计）、`check_helper_asset.sh`（发版前校验随包 helper 的 restart 特征串与版本哨兵）、`subcheck/`（CI 订阅样本回归门，见上）。
 
 ### Key Design Patterns
 
@@ -102,23 +102,27 @@ FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
 ### Bundled Assets
 
 - `assets/configs/singbox_config_template.json` — 内置 sing-box 配置模板（全平台打包）。`SingBoxConfigProvider` 加载它作为基准，补全/修复用户原生 JSON 配置中缺失的字段（见 `_fixSingBoxConfig`），路径常量是 `FlutterSingBoxConstants.templateConfig`。
+- `assets/rulesets/` — 内置官方 `geoip-cn.srs` / `geosite-cn.srs`（合计约 89 KB，全平台打包）。`init()` 时由 `RuleSetAssets`（`src/utils/rule_set_assets.dart`）释放到存储根下的 `rule-sets/`；`SingBoxConfigProvider` 给模板里可识别的 SagerNet 官方 remote 规则集写入 `initial_path`，无缓存首启优先读本地文件，之后仍按 `update_interval` 后台更新。宿主 App 可用 `RuleSetAssets.applyInitialPaths()` 为缺少 `initial_path` 的存量档案补齐路径。
 - `assets/windows/` — 双架构二进制目录：`amd64/` 与 `arm64/` 各含 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe`，父目录仅 `LICENSE`（见 Windows Side）；pubspec 中父目录与两个架构子目录均需显式声明（目录资产非递归）并通过 `platforms: [windows]` 过滤，仅 Windows 构建时打包。运行时由 `WindowsArch`（`src/windows/windows_arch.dart`，基于 GetNativeSystemInfo 取真机架构）选择其一释放——x64 App 在 ARM64 机器上模拟运行时也正确选出 arm64。
 
 ### Native Side (Android)
 
-- Kotlin, min SDK 26, sing-box libbox **1.14.4** (jitpack `com.github.singbox-android:libbox`) — keep this version in sync when upgrading sing-box（1.14.4 起 `PlatformInterface` 移除了 `useProcFS()`，legacy Android 的连接属主查找改为 `findConnectionOwner` 内按 `SDK_INT >= Q` 分支、`< Q` 走 `Libbox.findConnectionOwner` procfs 搜索）
+- Kotlin, min SDK 26, sing-box libbox **1.14.9** (jitpack `com.github.singbox-android:libbox`) — keep this version in sync when upgrading sing-box（1.14.4 起 `PlatformInterface` 移除了 `useProcFS()`，legacy Android 的连接属主查找改为 `findConnectionOwner` 内按 `SDK_INT >= Q` 分支、`< Q` 走 `Libbox.findConnectionOwner` procfs 搜索）
 - **Read `android/AGENTS.md` before touching `android/`** — it documents the two-package layout (plugin layer + vendored sing-box-for-android service layer), the `:remote` process model, AIDL vs libbox CommandClient channels, and known gotchas.
 
 ### Windows Side
 
 - The `windows/` native dir is only a CMake + C-API registration stub (`FlutterSingBoxPluginCApi`); all Windows logic lives in Dart.
-- `init()` copies three bundled assets (`assets/windows/<amd64|arm64>/`: `sing-box.exe`, `libcronet.dll`, `clash_sing_helper.exe`, selected by native machine architecture — see `WindowsArch`) next to the app executable, then clears a stale system proxy left over from a previous crash.
+- `init()` copies three bundled assets (`assets/windows/<amd64|arm64>/`: `sing-box.exe`, `libcronet.dll`, `clash_sing_helper.exe`, selected by native machine architecture — see `WindowsArch`) into the per-user storage root from `CoreStorage.getStorageDirectory()` — on Windows `getApplicationCacheDirectory()` resolves to `%LOCALAPPDATA%\<CompanyName>\<ProductName>` (from the host exe's VERSIONINFO; `%LOCALAPPDATA%\com.clashsing\clash_sing_app` for the app), **not** next to the app executable, because the app is installed under Program Files, which is read-only for the non-elevated runtime. It then clears a stale system proxy left over from a previous crash.
+- When the Windows service is installed or updated, the elevated helper deploys the three binaries to `%ProgramData%\ClashSing\bin` (SYSTEM/Administrators writable, Users RX) and registers the service with that helper plus `service -dir <user storage root>`; `helper.json`, logs and rule-sets stay in the per-user storage root. The service derives and verifies `sing-box.exe` from its own directory instead of trusting the user-writable `helper.json` `execute`.
+- `hasPendingHelperUpdate()` compares the bundled sha256 against `%ProgramData%\ClashSing\bin\deployment.json` (plus `*.old`) and `restartService()` routes to an elevated `install` when the deployment is stale; helpers below `minHelperVersionForProgramData` fall back to the staged `.old` signal.
 - Runtime flow: `HelperCli` drives the `clash_sing_service` Windows system service (installed via a UAC-elevated helper), which runs sing-box as LocalSystem and exposes an HTTP API. Two proxy modes via `ProxyMode`: `tun` (default, system-wide) and `systemProxy` (registry-based, default mixed port 8890).
+- **端口自动回退**：Windows 端 start/restart 前由 `PortResolver` 选可用端口（首选设置 → 上次实际 → 候选 → OS 随机），`ConfigPortPatcher` 改写 `using_config.json` 的 mixed `listen_port` 与 `clash_api.external_controller`；实际端口存 `CsSettingsStorage().effectiveMixedPort/effectiveClashApiPort`，系统代理注册表与 `ClashHttpClient` 读 effective。断开连接时有意保留上次 effective 端口（不清除），每次 start/restart 都会重新解析并更新。实际绑定仍失败（TOCTOU）时最多重试 2 次。不需要改 Go helper、不需要重新构建 helper 二进制。
 - Since 2.0.0, Windows `start()` / `restart()` **no longer throw on failure** — the failure reason is emitted on `proxyStateStream` as `ProxyStopped(errMessage: ...)` (also resetting the state machine from `starting`), making the state stream the single source of truth for startup failures; callers awaiting these futures cannot catch failures from the returned future. Aligned with the Android native alert path.
 - Helper HTTP API 监听**随机端口**，每次服务重启都会变化并写回 `helper.json`——`HelperHttpClient` 因此不缓存端口，每次请求前重读配置，连接被拒/超时时重读（可能已更新的）端口并重试一次。
 - `started` 状态下每 3 秒（`WindowsConstants.helperWatchInterval`）探测 helper `/status` 做崩溃检测：`stopped` 回复或 helper 不可达都以 `ProxyStopped(errMessage: ...)` 上报（区分「内核已停止」与「服务崩溃」）；每次代理状态切换（start/restart/stop/dispose）递增代数计数器并取消在途探测，避免把用户主动操作误报为崩溃。
-- The bundled `sing-box.exe` / `libcronet.dll` are core version **1.14.1**, both `amd64` and `arm64` taken from the official release zips — keep them in sync with the Android libbox version when upgrading sing-box.
-- `clash_sing_helper.exe` is built by the sibling Go repo `clash_sing_service` — after changing it, rebuild and overwrite `assets/windows/clash_sing_helper.exe` here, or apps keep using the old version (full cross-repo chain described in the workspace-level `../AGENTS.md`).
+- The bundled `sing-box.exe` / `libcronet.dll` are core version **1.14.9**, both `amd64` and `arm64` taken from the official release zips — keep them in sync with the Android libbox version when upgrading sing-box.
+- `clash_sing_helper.exe` is built by the sibling Go repo `clash_sing_service` — after changing it, rebuild and overwrite `assets/windows/clash_sing_helper.exe` here, or apps keep using the old version (full cross-repo chain described in the workspace-level `../CLAUDE.md`).
 
 ## Conventions
 
