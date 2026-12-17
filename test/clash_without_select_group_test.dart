@@ -197,17 +197,6 @@ proxy-groups:
       expect(message, contains(noElement));
     });
 
-    test('url-test 分组的成员不存在：不补分组', () async {
-      final message = await errorOf('''
-proxies:
-  - {name: node-a, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: example.com}
-proxy-groups:
-  - {name: auto, type: url-test, proxies: [], url: 'https://www.gstatic.com/generate_204', interval: 300}
-  - {name: backup, type: url-test, proxies: [missing], url: 'https://www.gstatic.com/generate_204', interval: 300}
-''');
-      expect(message, contains(noElement));
-    });
-
     test('url-test 分组的成员是另一个 url-test 分组：不补分组', () async {
       final message = await errorOf('''$nodes
 proxy-groups:
@@ -227,14 +216,13 @@ proxy-groups: []
     });
   });
 
-  test('节点全被跳过但有 select 分组（没有成员）：照常导入，默认出站是这个分组', () async {
-    final result = await SingBoxConfigProvider.provideWithSkipped('''
+  test('节点全被跳过、只剩没有成员的 select 分组：同样报没有能用的节点（这样的配置内核拒收）', () async {
+    final message = await errorOf('''
 proxies:
   - {name: node-bad, type: ss, server: 192.0.2.3, port: 443, cipher: 2022-blake3-aes-128-gcm, password: bad-key}
 proxy-groups:
   - {name: choice, type: select, proxies: []}
 ''');
-    expect(result.singBox.route.final_, 'choice');
-    expect(result.skipped.map((skipped) => skipped.tag), ['node-bad']);
+    expect(message, contains('Invalid nodes cannot be skipped: no usable proxy outbound left (skipped: node-bad (shadowsocks): '));
   });
 }

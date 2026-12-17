@@ -468,9 +468,11 @@ class SingBoxConfigProvider {
     }
     // 按原来的规则删组：没有成员或只剩一个成员的组都删。按这个规则删完后
     // 既没有 route.final 指向的出站、也没有 selector 时（例如只有一个节点的
-    // 订阅），后面 [_fixOutboundInRoute] 报 Bad state: No element，这时改为
-    // 只删 [_isRemovableGroup] 判定的组：sing-box 接受只有一个成员的
-    // selector / urltest。只在这种情况下放宽，原来能导入的订阅删组结果不变
+    // 订阅），后面 [_fixOutboundInRoute] 找不到默认出站（Clash、Base64 订阅改为
+    // 补一个默认分组，补不出时报 Bad state: No element），这时改为只删
+    // [_isRemovableGroup] 判定的组：sing-box 接受只有一个成员的 selector /
+    // urltest，留下的组也是补出的默认分组的成员。只在这种情况下放宽，原来能
+    // 导入的订阅删组结果不变
     bool removableByOldRule(Outbound group, List<String> members) => members.length <= 1;
     final removedByOldRule = _groupsRemovedBy(groups, removableByOldRule);
     final oldRuleImports = defaultSingBox.outbounds.any(
@@ -576,23 +578,24 @@ class SingBoxConfigProvider {
     }
   }
 
-  /// 修复路由中的默认出站。route.final 指向的出站不存在时改为第一个 selector；
-  /// 没有 selector 时：节点全被跳过的，报错与主路径一致，写明跳过的节点和原因；
-  /// [insertSelector] 为 true（Clash、Base64 订阅）时补一个默认分组；补不出或
-  /// 不补时抛 `Bad state: No element`。
+  /// 修复路由中的默认出站。节点全被跳过时导入失败，报错与主路径一致，写明跳过
+  /// 的节点和原因：剩下的分组没有能走代理的成员，留下的配置内核拒收（空分组报
+  /// missing tags）或只能直连。route.final 指向的出站不存在时改为第一个 selector；
+  /// 没有 selector、[insertSelector] 为 true（Clash、Base64 订阅）时补一个默认分组；
+  /// 补不出或不补时抛 `Bad state: No element`。
   static void _fixOutboundInRoute(
     SingBox singBox,
     List<SkippedOutbound> skipped, {
     required bool insertSelector,
   }) {
+    if (skipped.isNotEmpty && !singBox.outbounds.any(_isProxyNode)) {
+      _cannotSkip('no usable proxy outbound left', skipped);
+    }
     List<String> tags = singBox.outbounds.map((element) => element.tag).toList();
     if (!tags.contains(singBox.route.final_)) {
       final selector = singBox.outbounds
           .where((element) => element.type == OutboundType.selector)
           .firstOrNull;
-      if (selector == null && skipped.isNotEmpty && !singBox.outbounds.any(_isProxyNode)) {
-        _cannotSkip('no usable proxy outbound left', skipped);
-      }
       final firstOutbound =
           selector ??
           (insertSelector ? _insertDefaultSelector(singBox) : null) ??
