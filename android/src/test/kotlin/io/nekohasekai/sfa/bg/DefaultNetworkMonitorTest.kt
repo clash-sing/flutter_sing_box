@@ -55,7 +55,9 @@ internal class DefaultNetworkMonitorTest {
     }
 
     // PluginManager.init 会初始化 MMKV 与 libbox 的原生库，JVM 单元测试里加载不了，
-    // 这里只把 Context 写进它的私有字段，让 connectivity 取到模拟对象
+    // 这里只把 Context 写进它的私有字段，让 connectivity 取到模拟对象。connectivity 是
+    // lazy 属性，第一次取到的模拟对象在同一个 JVM 里一直有效，清掉 Context 也不会重取；
+    // 再加用例时要共用这个模拟对象
     private fun setAppContext(context: Context?) {
         PluginManager::class.java.getDeclaredField("_appContext").apply {
             isAccessible = true
