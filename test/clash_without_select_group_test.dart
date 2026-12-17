@@ -11,8 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 ///
 /// 回退路径（Clash、Base64）用模板的路由，默认出站要落到一个 selector 上。
 /// 订阅没有 select 分组时补一个，成员是订阅的分组和节点；补出的分组内核会
-/// 拒收时不补，照旧报错。没有 select 分组、节点又全被跳过时导入失败，报错与
-/// 原生配置一致，写明跳过的节点和原因；有 select 分组时照常导入。
+/// 拒收时不补，照旧报错。有节点被跳过、又没有能走代理的节点剩下时导入失败
+/// （不论有没有 select 分组），报错与原生配置一致，写明跳过的节点和原因。
 void main() {
   setUpAll(() {
     // _fixSingBoxConfig 经 rootBundle 加载内置模板；按 asset key 读仓库内真实文件
@@ -98,6 +98,20 @@ proxy-groups:
       expect(singBox.route.final_, '节点选择');
       expect(byTag(singBox).keys, isNot(contains(FlutterSingBoxConstants.defaultGroup)));
     });
+
+    test('节点与没有成员的 url-test 分组同名、另有 select 分组：不补分组，照常导入', () async {
+      final singBox = await SingBoxConfigProvider.provide('''
+proxies:
+  - {name: auto, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: example.com}
+  - {name: node-b, type: trojan, server: 192.0.2.2, port: 443, password: pw, sni: example.com}
+proxy-groups:
+  - {name: auto, type: url-test, proxies: [missing], url: 'https://www.gstatic.com/generate_204', interval: 300}
+  - {name: choice, type: select, proxies: [auto, node-b]}
+''');
+      expect(singBox.route.final_, 'choice');
+      expect(byTag(singBox).keys, isNot(contains(FlutterSingBoxConstants.defaultGroup)));
+      expectRouteResolves(singBox);
+    });
   });
 
   group('节点全被跳过', () {
@@ -175,6 +189,38 @@ proxies:
   - {name: node-b, type: trojan, server: 192.0.2.2, port: 443, password: pw, sni: example.com}
 proxy-groups:
   - {name: auto, type: url-test, proxies: [node-b], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      expect(message, contains(noElement));
+    });
+
+    test('节点与分组同名、分组因没有成员被删：删组前标签已重复，不补分组', () async {
+      final message = await errorOf('''
+proxies:
+  - {name: auto, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: example.com}
+  - {name: node-b, type: trojan, server: 192.0.2.2, port: 443, password: pw, sni: example.com}
+proxy-groups:
+  - {name: auto, type: url-test, proxies: [missing], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      expect(message, contains(noElement));
+    });
+
+    test('两个同名 url-test 分组、其中一个因没有成员被删：删组前标签已重复，不补分组', () async {
+      final message = await errorOf('''$nodes
+proxy-groups:
+  - {name: auto, type: url-test, proxies: [missing], url: 'https://www.gstatic.com/generate_204', interval: 300}
+  - {name: auto, type: url-test, proxies: [node-b], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      expect(message, contains(noElement));
+    });
+
+    test('分组的成员被删后变空、递归删组带走同名节点：删组前标签已重复，不补分组', () async {
+      final message = await errorOf('''
+proxies:
+  - {name: auto, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: example.com}
+  - {name: node-b, type: trojan, server: 192.0.2.2, port: 443, password: pw, sni: example.com}
+proxy-groups:
+  - {name: child, type: url-test, proxies: [missing], url: 'https://www.gstatic.com/generate_204', interval: 300}
+  - {name: auto, type: url-test, proxies: [child], url: 'https://www.gstatic.com/generate_204', interval: 300}
 ''');
       expect(message, contains(noElement));
     });

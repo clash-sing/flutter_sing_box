@@ -511,7 +511,14 @@ class SingBoxConfigProvider {
       final directOutbound = DirectOutbound(tag: OutboundType.direct);
       defaultSingBox.outbounds.insert(index + 1, directOutbound);
     }
-    _fixOutboundInRoute(defaultSingBox, skipped, insertSelector: skipInvalid);
+    // 删组按标签删，同名的出站会一起被删掉（例如与空分组同名的节点），之后
+    // 再查重复就看不到了；删组之前标签已有重复时不补默认分组，照旧报错
+    final hasDuplicateTags = allTags.toSet().length != allTags.length;
+    _fixOutboundInRoute(
+      defaultSingBox,
+      skipped,
+      insertSelector: skipInvalid && !hasDuplicateTags,
+    );
     _fixDnsServerDetour(defaultSingBox);
     return defaultSingBox;
   }
