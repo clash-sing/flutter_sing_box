@@ -1,0 +1,126 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_sing_box/flutter_sing_box.dart'
+    hide Inbound, Outbound, RuleSet, SingBox;
+import 'package:flutter_sing_box/src/data/models/singbox/gen/index.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// 订阅里没有 select 分组、或节点全被跳过时的导入结果。
+///
+/// 回退路径（Clash、Base64）用模板的路由，默认出站要落到一个 selector 上。
+/// 订阅没有 select 分组时补一个，成员是订阅的分组和节点；节点全被跳过时
+/// 导入失败，报错与原生配置一致，写明跳过的节点和原因。
+void main() {
+  setUpAll(() {
+    // _fixSingBoxConfig 经 rootBundle 加载内置模板；按 asset key 读仓库内真实文件
+    TestWidgetsFlutterBinding.ensureInitialized();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMessageHandler('flutter/assets', (ByteData? message) async {
+          final key = utf8.decode(message!.buffer.asUint8List());
+          final file = File(key.replaceFirst(RegExp(r'^packages/[^/]+/'), ''));
+          if (!file.existsSync()) return null;
+          final bytes = utf8.encode(file.readAsStringSync());
+          return ByteData.view(Uint8List.fromList(bytes).buffer);
+        });
+    SingBoxSchemaValidator.resetCache();
+  });
+
+  const nodes = '''
+proxies:
+  - {name: node-a, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: example.com}
+  - {name: node-b, type: trojan, server: 192.0.2.2, port: 443, password: pw, sni: example.com}
+''';
+
+  Map<String, dynamic> byTag(SingBox singBox) => {
+    for (final outbound in singBox.toJson()['outbounds'] as List) outbound['tag'] as String: outbound,
+  };
+
+  /// 默认出站和路由规则指向的出站都存在。
+  void expectRouteResolves(SingBox singBox) {
+    final tags = byTag(singBox).keys.toSet();
+    expect(tags, contains(singBox.route.final_));
+    for (final rule in singBox.route.rules ?? []) {
+      if (rule.outbound case final String outbound) expect(tags, contains(outbound));
+    }
+  }
+
+  group('Clash 订阅没有 select 分组', () {
+    test('只有 url-test 分组：补一个 selector 当默认出站，url-test 分组排第一（默认选中），节点也能手动选', () async {
+      final singBox = await SingBoxConfigProvider.provide('''$nodes
+proxy-groups:
+  - {name: auto, type: url-test, proxies: [node-a, node-b], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      final outbounds = byTag(singBox);
+      expect(singBox.route.final_, FlutterSingBoxConstants.defaultGroup);
+      expect(outbounds[FlutterSingBoxConstants.defaultGroup]['type'], 'selector');
+      expect(outbounds[FlutterSingBoxConstants.defaultGroup]['outbounds'], ['auto', 'node-a', 'node-b']);
+      expect(outbounds['auto']['outbounds'], ['node-a', 'node-b']);
+      expectRouteResolves(singBox);
+    });
+
+    test('只有 load-balance 分组（没有对应的出站类型，不转换）：补的 selector 成员是节点', () async {
+      final singBox = await SingBoxConfigProvider.provide('''$nodes
+proxy-groups:
+  - {name: balance, type: load-balance, proxies: [node-a, node-b], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      final outbounds = byTag(singBox);
+      expect(singBox.route.final_, FlutterSingBoxConstants.defaultGroup);
+      expect(outbounds[FlutterSingBoxConstants.defaultGroup]['outbounds'], ['node-a', 'node-b']);
+      expect(outbounds.keys, isNot(contains('balance')));
+      expectRouteResolves(singBox);
+    });
+
+    test('没写 proxy-groups：按没有分组处理，补的 selector 成员是节点', () async {
+      final singBox = await SingBoxConfigProvider.provide(nodes);
+      expect(singBox.route.final_, FlutterSingBoxConstants.defaultGroup);
+      expect(byTag(singBox)[FlutterSingBoxConstants.defaultGroup]['outbounds'], ['node-a', 'node-b']);
+      expectRouteResolves(singBox);
+    });
+
+    test('有 select 分组时不补：默认出站仍是订阅自己的 select 分组', () async {
+      final singBox = await SingBoxConfigProvider.provide('''$nodes
+proxy-groups:
+  - {name: 节点选择, type: select, proxies: [auto, node-a, node-b]}
+  - {name: auto, type: url-test, proxies: [node-a, node-b], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      expect(singBox.route.final_, '节点选择');
+      expect(byTag(singBox).keys, isNot(contains(FlutterSingBoxConstants.defaultGroup)));
+    });
+  });
+
+  group('节点全被跳过', () {
+    final badSs = 'ss://${base64Url.encode(utf8.encode('2022-blake3-aes-128-gcm:bad-key'))}@192.0.2.3:443';
+    const prefix = 'Invalid nodes cannot be skipped: no usable proxy outbound left (skipped: ';
+
+    Future<String> errorOf(String data) async {
+      try {
+        await SingBoxConfigProvider.provide(data);
+      } catch (e) {
+        return e.toString();
+      }
+      fail('应当导入失败');
+    }
+
+    test('Clash 订阅：报错写明没有能用的节点，以及每个跳过的节点、类型和原因', () async {
+      final message = await errorOf('''
+proxies:
+  - {name: node-bad-1, type: ss, server: 192.0.2.3, port: 443, cipher: 2022-blake3-aes-128-gcm, password: bad-key}
+  - {name: node-bad-2, type: ss, server: 192.0.2.4, port: 443, cipher: 2022-blake3-aes-128-gcm, password: bad-key}
+proxy-groups:
+  - {name: 节点选择, type: select, proxies: [node-bad-1, node-bad-2]}
+''');
+      expect(message, contains(prefix));
+      expect(message, contains('node-bad-1 (shadowsocks): '));
+      expect(message, contains('node-bad-2 (shadowsocks): '));
+    });
+
+    test('Base64 订阅：同样的报错', () async {
+      final message = await errorOf(base64.encode(utf8.encode(['$badSs#node-bad-1', '$badSs#node-bad-2'].join('\n'))));
+      expect(message, contains(prefix));
+      expect(message, contains('node-bad-1 (shadowsocks): '));
+      expect(message, contains('node-bad-2 (shadowsocks): '));
+    });
+  });
+}

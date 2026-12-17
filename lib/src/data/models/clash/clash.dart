@@ -13,8 +13,9 @@ class Clash {
   ClashDns? dns;
   /// 代理节点列表。
   List<ClashProxy> proxies;
-  /// 代理分组列表（对应 JSON 键 `proxy-groups`）。
-  @JsonKey(name: "proxy-groups")
+  /// 代理分组列表（对应 JSON 键 `proxy-groups`）。只有节点列表的订阅（例如供
+  /// proxy-providers 引用的节点文件）不写这一项，按没有分组处理。
+  @JsonKey(name: "proxy-groups", defaultValue: <ClashGroup>[])
   List<ClashGroup> proxyGroups;
 
   /// 构造 Clash 配置模型。
