@@ -88,9 +88,8 @@ class VPNService :
             // 地址固定用 /32。系统设隧道的 IPv4 地址时先加 /32，再改成要的前缀：前缀不是 32 时，
             // 内核会先删掉地址再加回来，netd 收到「地址已删除」就关掉这个地址上的所有连接。这一步
             // 和 establish() 返回以后的启动同时进行，晚了会把协议栈刚开的 TCP 监听一起关掉，
-            // 之后所有 IPv4 TCP 都被拒绝，要重连才恢复。网段的路由原来由系统按前缀加，这里补上。
+            // 之后所有 IPv4 TCP 都被拒绝，要重连才恢复。
             builder.addAddress(address.address(), 32)
-            builder.addRoute(ipv4Network(address.address(), address.prefix()), address.prefix())
         }
 
         val inet6Address = options.inet6Address
@@ -202,6 +201,14 @@ class VPNService :
                 }
             }
 */
+        }
+
+        // 地址按 /32 添加后，系统不再按前缀加隧道网段的路由，这里补上。要放在 excludeRoute 之后：
+        // 网段相同时后加的生效，排除的网段正好等于隧道网段时，这条路由不能丢。
+        val inet4Subnet = options.inet4Address
+        while (inet4Subnet.hasNext()) {
+            val address = inet4Subnet.next()
+            builder.addRoute(ipv4Network(address.address(), address.prefix()), address.prefix())
         }
 
         if (options.isHTTPProxyEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
