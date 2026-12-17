@@ -14,6 +14,7 @@ import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.Notification
 import io.nekohasekai.libbox.TunOptions
 //import io.nekohasekai.sfa.database.Settings
+import io.nekohasekai.sfa.ktx.ipv4Network
 import io.nekohasekai.sfa.ktx.toIpPrefix
 import io.nekohasekai.sfa.ktx.toList
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +85,12 @@ class VPNService :
         val inet4Address = options.inet4Address
         while (inet4Address.hasNext()) {
             val address = inet4Address.next()
-            builder.addAddress(address.address(), address.prefix())
+            // 地址固定用 /32。系统设隧道的 IPv4 地址时先加 /32，再改成要的前缀：前缀不是 32 时，
+            // 内核会先删掉地址再加回来，netd 收到「地址已删除」就关掉这个地址上的所有连接。这一步
+            // 和 establish() 返回以后的启动同时进行，晚了会把协议栈刚开的 TCP 监听一起关掉，
+            // 之后所有 IPv4 TCP 都被拒绝，要重连才恢复。网段的路由原来由系统按前缀加，这里补上。
+            builder.addAddress(address.address(), 32)
+            builder.addRoute(ipv4Network(address.address(), address.prefix()), address.prefix())
         }
 
         val inet6Address = options.inet6Address
