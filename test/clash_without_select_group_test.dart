@@ -37,6 +37,15 @@ proxies:
     for (final outbound in singBox.toJson()['outbounds'] as List) outbound['tag'] as String: outbound,
   };
 
+  Future<String> errorOf(Object data) async {
+    try {
+      await SingBoxConfigProvider.provide(data);
+    } catch (e) {
+      return e.toString();
+    }
+    fail('应当导入失败');
+  }
+
   /// 默认出站和路由规则指向的出站都存在。
   void expectRouteResolves(SingBox singBox) {
     final tags = byTag(singBox).keys.toSet();
@@ -94,15 +103,6 @@ proxy-groups:
     final badSs = 'ss://${base64Url.encode(utf8.encode('2022-blake3-aes-128-gcm:bad-key'))}@192.0.2.3:443';
     const prefix = 'Invalid nodes cannot be skipped: no usable proxy outbound left (skipped: ';
 
-    Future<String> errorOf(String data) async {
-      try {
-        await SingBoxConfigProvider.provide(data);
-      } catch (e) {
-        return e.toString();
-      }
-      fail('应当导入失败');
-    }
-
     test('Clash 订阅：报错写明没有能用的节点，以及每个跳过的节点、类型和原因', () async {
       final message = await errorOf('''
 proxies:
@@ -122,5 +122,118 @@ proxy-groups:
       expect(message, contains('node-bad-1 (shadowsocks): '));
       expect(message, contains('node-bad-2 (shadowsocks): '));
     });
+  });
+
+  group('补不出可用的默认分组时导入失败，报错与不补分组时一致', () {
+    const noElement = 'Bad state: No element';
+
+    /// 读不进模型的原生配置（tun 入站没写 tag），走回退路径。
+    Map<String, dynamic> nativeFallback(List<Map<String, dynamic>> outbounds) => {
+      'inbounds': [
+        {
+          'type': 'tun',
+          'address': ['172.19.0.1/30'],
+        },
+      ],
+      'outbounds': outbounds,
+    };
+    const trojan = {'type': 'trojan', 'tag': 'node-a', 'server': '192.0.2.1', 'server_port': 443, 'password': 'pw'};
+
+    test('原生配置回退：没有 selector 时不补分组（url-test 的成员都是直连）', () async {
+      final message = await errorOf(
+        nativeFallback([
+          {
+            'type': 'urltest',
+            'tag': 'auto',
+            'outbounds': ['direct', 'local'],
+          },
+          {'type': 'direct', 'tag': 'direct'},
+          {'type': 'direct', 'tag': 'local'},
+          trojan,
+        ]),
+      );
+      expect(message, contains(noElement));
+    });
+
+    test('原生配置回退（JSON 字符串）：没有 selector 时不补分组（直连出站的标签不是 direct）', () async {
+      final message = await errorOf(
+        jsonEncode(
+          nativeFallback([
+            {'type': 'direct', 'tag': 'bypass'},
+            trojan,
+          ]),
+        ),
+      );
+      expect(message, contains(noElement));
+    });
+
+    test('节点与分组同名：出站标签会重复，不补分组', () async {
+      final message = await errorOf('''
+proxies:
+  - {name: auto, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: example.com}
+  - {name: node-b, type: trojan, server: 192.0.2.2, port: 443, password: pw, sni: example.com}
+proxy-groups:
+  - {name: auto, type: url-test, proxies: [node-b], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      expect(message, contains(noElement));
+    });
+
+    test('分组名是 direct：与补入的 direct 出站重复，不补分组', () async {
+      final message = await errorOf('''$nodes
+proxy-groups:
+  - {name: direct, type: url-test, proxies: [node-a, node-b], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      expect(message, contains(noElement));
+    });
+
+    test('url-test 分组没有成员：不补分组', () async {
+      final message = await errorOf('''
+proxies:
+  - {name: node-a, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: example.com}
+proxy-groups:
+  - {name: auto, type: url-test, proxies: [], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      expect(message, contains(noElement));
+    });
+
+    test('url-test 分组的成员不存在：不补分组', () async {
+      final message = await errorOf('''
+proxies:
+  - {name: node-a, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: example.com}
+proxy-groups:
+  - {name: auto, type: url-test, proxies: [], url: 'https://www.gstatic.com/generate_204', interval: 300}
+  - {name: backup, type: url-test, proxies: [missing], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      expect(message, contains(noElement));
+    });
+
+    test('url-test 分组的成员是另一个 url-test 分组：不补分组', () async {
+      final message = await errorOf('''$nodes
+proxy-groups:
+  - {name: auto, type: url-test, proxies: [inner, node-a], url: 'https://www.gstatic.com/generate_204', interval: 300}
+  - {name: inner, type: url-test, proxies: [node-a, node-b], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      expect(message, contains(noElement));
+    });
+
+    test('节点名是空字符串：不补分组', () async {
+      final message = await errorOf('''
+proxies:
+  - {name: "", type: trojan, server: 192.0.2.1, port: 443, password: pw}
+proxy-groups: []
+''');
+      expect(message, contains(noElement));
+    });
+  });
+
+  test('节点全被跳过但有 select 分组（没有成员）：照常导入，默认出站是这个分组', () async {
+    final result = await SingBoxConfigProvider.provideWithSkipped('''
+proxies:
+  - {name: node-bad, type: ss, server: 192.0.2.3, port: 443, cipher: 2022-blake3-aes-128-gcm, password: bad-key}
+proxy-groups:
+  - {name: choice, type: select, proxies: []}
+''');
+    expect(result.singBox.route.final_, 'choice');
+    expect(result.skipped.map((skipped) => skipped.tag), ['node-bad']);
   });
 }

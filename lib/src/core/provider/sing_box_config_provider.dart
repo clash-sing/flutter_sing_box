@@ -453,11 +453,6 @@ class SingBoxConfigProvider {
         defaultSingBox.outbounds.add(sbOutbound);
       }
     }
-    // 节点全被跳过：报错与主路径一致，写明跳过的节点和原因。不报这句的话，
-    // 后面分组被删光，只剩一句看不出原因的 Bad state
-    if (skipped.isNotEmpty && !defaultSingBox.outbounds.any(_isProxyNode)) {
-      _cannotSkip('no usable proxy outbound left', skipped);
-    }
     final allTags = defaultSingBox.outbounds.map((outbound) => outbound.tag).toList();
     final groups = defaultSingBox.outbounds.takeWhile(_isGroupOutbound).toList();
     for (var group in groups) {
@@ -513,7 +508,7 @@ class SingBoxConfigProvider {
       final directOutbound = DirectOutbound(tag: OutboundType.direct);
       defaultSingBox.outbounds.insert(index + 1, directOutbound);
     }
-    _fixOutboundInRoute(defaultSingBox);
+    _fixOutboundInRoute(defaultSingBox, skipped, insertSelector: skipInvalid);
     _fixDnsServerDetour(defaultSingBox);
     return defaultSingBox;
   }
@@ -581,13 +576,26 @@ class SingBoxConfigProvider {
     }
   }
 
-  /// 修复路由中的默认出站
-  static void _fixOutboundInRoute(SingBox singBox) {
+  /// 修复路由中的默认出站。route.final 指向的出站不存在时改为第一个 selector；
+  /// 没有 selector 时：节点全被跳过的，报错与主路径一致，写明跳过的节点和原因；
+  /// [insertSelector] 为 true（Clash、Base64 订阅）时补一个默认分组；补不出或
+  /// 不补时抛 `Bad state: No element`。
+  static void _fixOutboundInRoute(
+    SingBox singBox,
+    List<SkippedOutbound> skipped, {
+    required bool insertSelector,
+  }) {
     List<String> tags = singBox.outbounds.map((element) => element.tag).toList();
     if (!tags.contains(singBox.route.final_)) {
+      final selector = singBox.outbounds
+          .where((element) => element.type == OutboundType.selector)
+          .firstOrNull;
+      if (selector == null && skipped.isNotEmpty && !singBox.outbounds.any(_isProxyNode)) {
+        _cannotSkip('no usable proxy outbound left', skipped);
+      }
       final firstOutbound =
-          singBox.outbounds.where((element) => element.type == OutboundType.selector).firstOrNull ??
-          _insertDefaultSelector(singBox) ??
+          selector ??
+          (insertSelector ? _insertDefaultSelector(singBox) : null) ??
           (throw StateError('No element'));
       singBox.route.final_ = firstOutbound.tag;
     }
@@ -604,15 +612,27 @@ class SingBoxConfigProvider {
   /// 订阅没有 select 分组（例如 Clash 订阅只有 url-test 分组、只有 sing-box 没有
   /// 对应类型的分组，或没写分组）时，补一个 selector 放在最前面当默认出站，与
   /// Base64 订阅生成的分组同名。成员是剩下的分组和节点（直连除外），按原来的
-  /// 顺序：分组在前，默认选中订阅的第一个分组，节点也能手动选。没有成员或名字
-  /// 已被占用时不补，返回 null。
+  /// 顺序：分组在前，默认选中订阅的第一个分组，节点也能手动选。以下情况补出的
+  /// 配置内核会拒收、或默认出站可能落到直连上，不补，返回 null：没有成员；名字
+  /// 已被占用；有空字符串标签；出站标签有重复；有 url-test 分组没有成员，或
+  /// 成员不是现存的节点（不存在、是分组、是直连或拦截）。
   static SelectorOutbound? _insertDefaultSelector(SingBox singBox) {
     const tag = FlutterSingBoxConstants.defaultGroup;
+    final tags = singBox.outbounds.map((outbound) => outbound.tag).toList();
+    if (tags.contains(tag) || tags.contains('') || tags.toSet().length != tags.length) return null;
+    final proxyNodes = {
+      for (final outbound in singBox.outbounds)
+        if (_isProxyNode(outbound)) outbound.tag,
+    };
+    final urltestValid = singBox.outbounds.whereType<UrltestOutbound>().every(
+      (group) => group.outbounds?.isNotEmpty == true && group.outbounds!.every(proxyNodes.contains),
+    );
+    if (!urltestValid) return null;
     final members = [
       for (final outbound in singBox.outbounds)
         if (outbound.type == OutboundType.urltest || _isProxyNode(outbound)) outbound.tag,
     ];
-    if (members.isEmpty || singBox.outbounds.any((outbound) => outbound.tag == tag)) return null;
+    if (members.isEmpty) return null;
     final selector = SelectorOutbound(tag: tag)..outbounds = members;
     singBox.outbounds.insert(0, selector);
     return selector;
