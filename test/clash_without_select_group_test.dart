@@ -10,8 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// 订阅里没有 select 分组、或节点全被跳过时的导入结果。
 ///
 /// 回退路径（Clash、Base64）用模板的路由，默认出站要落到一个 selector 上。
-/// 订阅没有 select 分组时补一个，成员是订阅的分组和节点；节点全被跳过时
-/// 导入失败，报错与原生配置一致，写明跳过的节点和原因。
+/// 订阅没有 select 分组时补一个，成员是订阅的分组和节点；补出的分组内核会
+/// 拒收时不补，照旧报错。没有 select 分组、节点又全被跳过时导入失败，报错与
+/// 原生配置一致，写明跳过的节点和原因；有 select 分组时照常导入。
 void main() {
   setUpAll(() {
     // _fixSingBoxConfig 经 rootBundle 加载内置模板；按 asset key 读仓库内真实文件
