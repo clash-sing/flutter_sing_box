@@ -469,7 +469,8 @@ class SingBoxConfigProvider {
     // 按原来的规则删组：没有成员或只剩一个成员的组都删。按这个规则删完后
     // 既没有 route.final 指向的出站、也没有 selector 时（例如只有一个节点的
     // 订阅），后面 [_fixOutboundInRoute] 找不到默认出站（Clash、Base64 订阅改为
-    // 补一个默认分组，补不出时报 Bad state: No element），这时改为只删
+    // 补一个默认分组；补不出时报错：节点全被跳过时写明跳过的节点，否则报
+    // Bad state: No element），这时改为只删
     // [_isRemovableGroup] 判定的组：sing-box 接受只有一个成员的 selector /
     // urltest，留下的组也是补出的默认分组的成员。只在这种情况下放宽，原来能
     // 导入的订阅删组结果不变
