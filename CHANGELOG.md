@@ -1,3 +1,20 @@
+## 4.2.2
+
+### Dependencies
+
+* 升级 sing-box 内核至 **1.14.10**（Android `libbox` `1.14.9` → `1.14.10`，Windows `amd64` / `arm64` 的 `sing-box.exe` 同步更新；内置 JSON Schema 更新为 `assets/schemas/singbox-schema_1.14.10.json`，生成模型版本常量 `kSingBoxVersion` 与 `README.md` / `README_CN.md` 同步更新）
+* 升级 Android 依赖：`kotlinx-serialization-json` `1.11.0` → `1.13.0`，测试依赖 `mockito-core` `5.23.0` → `5.25.0`
+
+### Tooling
+
+* 统一项目 Dart 代码格式规范（`analysis_options.yaml` 配置 `formatter: page_width: 100`）并完成全仓代码格式化；`tool/gen_models.dart`（`dart_emitter.dart`）接入 `DartFormatter`，按 `pubspec.yaml` 的 SDK 语言版本与 `analysis_options.yaml` 配置自动格式化生成模型代码（显式声明 `dart_style` 与 `pub_semver` 开发依赖）
+* `build.yaml` 将 `tool/subcheck/.cache/**` 加入排除列表，避免缓存的历史提交副本（含 `example/.plugin_symlinks`）干扰 `build_runner`
+* 补齐 `example/ios/Podfile` 及 iOS Flutter 构建配置
+
+### CI
+
+* `.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 新增 `dart format --output=none --set-exit-if-changed .` 代码格式检查步骤
+
 ## 4.2.1
 
 ### Fixes
