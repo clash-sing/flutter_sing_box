@@ -86,11 +86,11 @@ tasks.register("printMmkvVersion") {
 }
 
 dependencies {
-    implementation("com.github.singbox-android:libbox:1.14.9")
+    implementation("com.github.singbox-android:libbox:1.14.10")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("com.tencent:mmkv:${mmkvVersion()}")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     testImplementation("org.jetbrains.kotlin:kotlin-test")
-    testImplementation("org.mockito:mockito-core:5.23.0")
+    testImplementation("org.mockito:mockito-core:5.25.0")
 }
