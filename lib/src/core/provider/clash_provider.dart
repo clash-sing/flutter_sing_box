@@ -142,9 +142,12 @@ class ClashProvider {
   /// 去掉域名末尾表示根域的点（`example.com.` → `example.com`）。点前面不是
   /// 域名标签（`..`、`+..` 这类写法）时不动，避免去掉前缀后变成空的域名。
   static String? _withoutRootDot(String? domain) =>
-      domain != null && domain.length > 1 && domain.endsWith('.') && !'.+*'.contains(domain[domain.length - 2])
-          ? domain.substring(0, domain.length - 1)
-          : domain;
+      domain != null &&
+          domain.length > 1 &&
+          domain.endsWith('.') &&
+          !'.+*'.contains(domain[domain.length - 2])
+      ? domain.substring(0, domain.length - 1)
+      : domain;
 
   /// nameserver-policy 的键拆成域名：以 `^` 开头的正则键整条保留；带前缀的
   /// 键（`geosite:`、`rule-set:` 等）要靠分类数据匹配，这里没有可转换的数据，

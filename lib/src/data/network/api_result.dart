@@ -2,6 +2,7 @@
 class ApiResult<T> {
   /// The decoded response body.
   final T data;
+
   /// The response headers keyed by header name.
   final Map<String, dynamic> headers;
 

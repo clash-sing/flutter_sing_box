@@ -28,22 +28,21 @@ RouteOptions _$RouteOptionsFromJson(Map<String, dynamic> json) => RouteOptions()
   ..defaultFallbackDelay = json['default_fallback_delay'] as String?
   ..defaultHttpClient = json['default_http_client'] as String?;
 
-Map<String, dynamic> _$RouteOptionsToJson(RouteOptions instance) =>
-    <String, dynamic>{
-      'rules': ?instance.rules?.map((e) => e.toJson()).toList(),
-      'rule_set': ?instance.ruleSet?.map((e) => e.toJson()).toList(),
-      'final': ?instance.final_,
-      'find_process': ?instance.findProcess,
-      'find_neighbor': ?instance.findNeighbor,
-      'dhcp_lease_files': ?instance.dhcpLeaseFiles,
-      'auto_detect_interface': ?instance.autoDetectInterface,
-      'override_android_vpn': ?instance.overrideAndroidVpn,
-      'default_interface': ?instance.defaultInterface,
-      'default_mark': ?instance.defaultMark,
-      'default_domain_resolver': ?instance.defaultDomainResolver,
-      'default_network_strategy': ?instance.defaultNetworkStrategy,
-      'default_network_type': ?instance.defaultNetworkType,
-      'default_fallback_network_type': ?instance.defaultFallbackNetworkType,
-      'default_fallback_delay': ?instance.defaultFallbackDelay,
-      'default_http_client': ?instance.defaultHttpClient,
-    };
+Map<String, dynamic> _$RouteOptionsToJson(RouteOptions instance) => <String, dynamic>{
+  'rules': ?instance.rules?.map((e) => e.toJson()).toList(),
+  'rule_set': ?instance.ruleSet?.map((e) => e.toJson()).toList(),
+  'final': ?instance.final_,
+  'find_process': ?instance.findProcess,
+  'find_neighbor': ?instance.findNeighbor,
+  'dhcp_lease_files': ?instance.dhcpLeaseFiles,
+  'auto_detect_interface': ?instance.autoDetectInterface,
+  'override_android_vpn': ?instance.overrideAndroidVpn,
+  'default_interface': ?instance.defaultInterface,
+  'default_mark': ?instance.defaultMark,
+  'default_domain_resolver': ?instance.defaultDomainResolver,
+  'default_network_strategy': ?instance.defaultNetworkStrategy,
+  'default_network_type': ?instance.defaultNetworkType,
+  'default_fallback_network_type': ?instance.defaultFallbackNetworkType,
+  'default_fallback_delay': ?instance.defaultFallbackDelay,
+  'default_http_client': ?instance.defaultHttpClient,
+};

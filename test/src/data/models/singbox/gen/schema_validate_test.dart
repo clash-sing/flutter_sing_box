@@ -19,15 +19,15 @@ void main() {
   late final SingBoxSchemaValidator validator;
 
   setUpAll(() async {
-    userConfig = jsonDecode(
-      File('test/src/data/models/singbox/gen/fixtures/user_config.json')
-          .readAsStringSync(),
-    ) as Map<String, dynamic>;
+    userConfig =
+        jsonDecode(
+              File('test/src/data/models/singbox/gen/fixtures/user_config.json').readAsStringSync(),
+            )
+            as Map<String, dynamic>;
     // 纯 dart 测试无 asset bundle，注入文件读取；忽略传入的 asset 路径
     validator = await SingBoxSchemaValidator.instance(
-      assetLoader: (assetPath) => File(
-        kSingBoxSchemaAsset.replaceFirst('packages/flutter_sing_box/', ''),
-      ).readAsString(),
+      assetLoader: (assetPath) =>
+          File(kSingBoxSchemaAsset.replaceFirst('packages/flutter_sing_box/', '')).readAsString(),
     );
   });
 

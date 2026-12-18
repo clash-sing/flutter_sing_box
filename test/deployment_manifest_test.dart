@@ -15,20 +15,12 @@ void main() {
         'libcronet.dll': {'sha256': 'c', 'size': 3},
       },
     });
-    const all = {
-      'clash_sing_helper.exe': 'a',
-      'sing-box.exe': 'b',
-      'libcronet.dll': 'c',
-    };
+    const all = {'clash_sing_helper.exe': 'a', 'sing-box.exe': 'b', 'libcronet.dll': 'c'};
     expect(m.matches(all), isTrue);
     expect(m.matches({'sing-box.exe': 'X'}), isFalse);
     expect(m.matches({'sing-box.exe': 'b', 'libcronet.dll': 'c'}), isFalse); // 缺 helper
     expect(
-      m.matches({
-        'clash_sing_helper.exe': 'a',
-        'sing-box.exe': 'X',
-        'libcronet.dll': 'c',
-      }),
+      m.matches({'clash_sing_helper.exe': 'a', 'sing-box.exe': 'X', 'libcronet.dll': 'c'}),
       isFalse,
     );
   });

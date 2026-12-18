@@ -13,9 +13,58 @@
 //     {'type': typeName, ..._$XToJson(this)}，保证 round-trip 不丢判别键。
 //  3. @JsonSerializable 统一 explicitToJson: true, includeIfNull: false——
 //     缺省可空字段不输出 null 键，toJson 与原配置深度相等（Task 6 的前提）。
+import 'dart:io';
+
+import 'package:dart_style/dart_style.dart';
+import 'package:pub_semver/pub_semver.dart';
+import 'package:yaml/yaml.dart';
+
 import 'core_version.dart';
 import 'names.dart';
 import 'schema_ir.dart';
+
+final DartFormatter _projectFormatter = _createProjectFormatter();
+
+DartFormatter _createProjectFormatter() {
+  var languageVersion = Version(3, 12, 0);
+  final pubspecFile = File('pubspec.yaml');
+  if (pubspecFile.existsSync()) {
+    final doc = loadYaml(pubspecFile.readAsStringSync());
+    final env = doc is YamlMap ? doc['environment'] : null;
+    final sdkRaw = env is YamlMap ? env['sdk'] : null;
+    if (sdkRaw is String) {
+      final constraint = VersionConstraint.parse(sdkRaw);
+      if (constraint is VersionRange && constraint.min != null) {
+        languageVersion = Version(constraint.min!.major, constraint.min!.minor, 0);
+      }
+    }
+  }
+
+  int? pageWidth;
+  TrailingCommas? trailingCommas;
+  final optionsFile = File('analysis_options.yaml');
+  if (optionsFile.existsSync()) {
+    final doc = loadYaml(optionsFile.readAsStringSync());
+    final formatterMap = doc is YamlMap ? doc['formatter'] : null;
+    if (formatterMap is YamlMap) {
+      final width = formatterMap['page_width'];
+      if (width is int) pageWidth = width;
+      final commas = formatterMap['trailing_commas'];
+      if (commas == 'preserve') {
+        trailingCommas = TrailingCommas.preserve;
+      } else if (commas == 'automate') {
+        trailingCommas = TrailingCommas.automate;
+      }
+    }
+  }
+
+  return DartFormatter(
+    languageVersion: languageVersion,
+    pageWidth: pageWidth,
+    trailingCommas: trailingCommas,
+    lineEnding: '\n',
+  );
+}
 
 /// 全部生成文件的首行头注释
 const String _header = '// 本文件由 tool/gen_models.dart 生成，勿手改。';
@@ -141,18 +190,16 @@ Map<String, String> emitDart(Ir ir, {String? coreVersion}) {
     if (subs.isEmpty) continue;
     files[fam.baseFile] = _emitFamilyRoot(fam, subs, pathOf);
     for (final s in subs) {
-      files['${fam.dir}/${fileNameFor(s.className)}'] = _emitSubclassPart(
-        s,
-        fam,
-      );
+      files['${fam.dir}/${fileNameFor(s.className)}'] = _emitSubclassPart(s, fam);
     }
     files['${fam.dir}/${fileNameFor(fam.unknown)}'] = _emitUnknownPart(fam);
   }
 
   // ---- 普通类（根目录，独立库自带 part）；开放映射改产键透传类 ----
   for (final c in ir.classes.where((c) => familyOf(c) == null)) {
-    files[fileNameFor(c.className)] =
-        c.kind == 'openMap' ? _emitOpenMapClass(c) : _emitPlainClass(c, pathOf);
+    files[fileNameFor(c.className)] = c.kind == 'openMap'
+        ? _emitOpenMapClass(c)
+        : _emitPlainClass(c, pathOf);
   }
 
   // ---- 顶层 SingBox（未知段透传）----
@@ -164,9 +211,7 @@ Map<String, String> emitDart(Ir ir, {String? coreVersion}) {
   }
 
   // ---- index：只导出库根（part 文件不可被 export，随库根一并导出）----
-  final baseFileOfDir = <String, String>{
-    for (final fam in families) fam.dir: fam.baseFile,
-  };
+  final baseFileOfDir = <String, String>{for (final fam in families) fam.dir: fam.baseFile};
   final partFiles = <String>{};
   for (final key in files.keys) {
     final slash = key.indexOf('/');
@@ -174,21 +219,19 @@ Map<String, String> emitDart(Ir ir, {String? coreVersion}) {
     final base = baseFileOfDir[key.substring(0, slash)];
     if (base != null && key != base) partFiles.add(key);
   }
-  final roots =
-      files.keys
-          .where((k) => k != 'index.dart' && !partFiles.contains(k))
-          .toList()
-        ..sort();
+  final roots = files.keys.where((k) => k != 'index.dart' && !partFiles.contains(k)).toList()
+    ..sort();
   files['index.dart'] = _emitIndex(roots);
 
-  return files;
+  return {
+    for (final entry in files.entries)
+      entry.key: _projectFormatter.format(entry.value, uri: entry.key),
+  };
 }
 
 /// DNSServer 判别族识别：IR 中 kind='plain'、typeName 非 null 且类名以 DNSServer 结尾
 bool _isDnsServerFamily(ClassSpec c) =>
-    c.kind == 'plain' &&
-    c.typeName != null &&
-    c.className.endsWith('DNSServer');
+    c.kind == 'plain' && c.typeName != null && c.className.endsWith('DNSServer');
 
 // ---------------------------------------------------------------------------
 // dartdoc 注释模板（供各 emit 函数复用，保证公共 API 全量有注释）
@@ -229,11 +272,7 @@ String _emitMixin(
   String selfPath,
   Map<String, String> pathOf,
 ) {
-  final imports = _collectImports(
-    fields.map((f) => f.dartType),
-    selfPath,
-    pathOf,
-  );
+  final imports = _collectImports(fields.map((f) => f.dartType), selfPath, pathOf);
   final b = StringBuffer();
   b.writeln(_header);
   b.writeln("import 'package:json_annotation/json_annotation.dart';");
@@ -262,20 +301,14 @@ String _mixinDoc(String name) => switch (name) {
 // 判别族：库根 / 子类 part / Unknown part
 // ---------------------------------------------------------------------------
 
-String _emitFamilyRoot(
-  _FamilySpec fam,
-  List<ClassSpec> subs,
-  Map<String, String> pathOf,
-) {
+String _emitFamilyRoot(_FamilySpec fam, List<ClassSpec> subs, Map<String, String> pathOf) {
   // 库根汇总 import：json_annotation + 子类混入的 mixin + 子类字段引用的类型
   final imports = <String>{};
   for (final s in subs) {
     for (final m in s.mixins) {
       imports.add(_importFor(fam.baseFile, pathOf[m]!));
     }
-    imports.addAll(
-      _collectImports(s.ownFields.map((f) => f.dartType), fam.baseFile, pathOf),
-    );
+    imports.addAll(_collectImports(s.ownFields.map((f) => f.dartType), fam.baseFile, pathOf));
   }
 
   final b = StringBuffer();
@@ -316,9 +349,7 @@ String _emitFamilyRoot(
   b.writeln('}');
   b.writeln();
   b.writeln('/// ${fam.registryDoc}');
-  b.writeln(
-    'const Set<String> ${fam.registry} = ${_setLiteral(subs.map((s) => s.typeName!))};',
-  );
+  b.writeln('const Set<String> ${fam.registry} = ${_setLiteral(subs.map((s) => s.typeName!))};');
   return b.toString();
 }
 
@@ -352,9 +383,7 @@ String _emitSubclassPart(ClassSpec spec, _FamilySpec fam) {
   b.writeln('  String get type => typeName;');
   b.writeln();
   b.writeln('  /// 从 JSON 对象反序列化为本类型。');
-  b.writeln(
-    '  factory ${spec.className}.fromJson(Map<String, dynamic> json) =>',
-  );
+  b.writeln('  factory ${spec.className}.fromJson(Map<String, dynamic> json) =>');
   b.writeln('      _\$${spec.className}FromJson(json);');
   b.writeln();
   b.writeln('  /// 序列化为 JSON；输出携带 `type` 判别键。');
@@ -390,9 +419,7 @@ String _emitUnknownPart(_FamilySpec fam) {
   b.writeln();
   b.writeln('  /// 原样输出 `raw` 全部键值。');
   b.writeln('  @override');
-  b.writeln(
-    '  Map<String, dynamic> toJson() => Map<String, dynamic>.from(raw);',
-  );
+  b.writeln('  Map<String, dynamic> toJson() => Map<String, dynamic>.from(raw);');
   b.writeln('}');
   return b.toString();
 }
@@ -419,14 +446,11 @@ String _emitOpenMapClass(ClassSpec spec) {
   b.writeln('  ${spec.className}([this.entries = const {}]);');
   b.writeln();
   b.writeln('  /// 从 JSON 对象反序列化（任意键全收）。');
-  b.writeln(
-      '  factory ${spec.className}.fromJson(Map<String, dynamic> json) =>');
-  b.writeln(
-      '      ${spec.className}(Map<String, dynamic>.from(json));');
+  b.writeln('  factory ${spec.className}.fromJson(Map<String, dynamic> json) =>');
+  b.writeln('      ${spec.className}(Map<String, dynamic>.from(json));');
   b.writeln('  /// 序列化为 JSON（任意键全出）。');
   b.writeln();
-  b.writeln(
-      '  Map<String, dynamic> toJson() => Map<String, dynamic>.from(entries);');
+  b.writeln('  Map<String, dynamic> toJson() => Map<String, dynamic>.from(entries);');
   b.writeln('}');
   return b.toString();
 }
@@ -442,11 +466,7 @@ String _plainClassDoc(String className) => switch (className) {
 
 String _emitPlainClass(ClassSpec spec, Map<String, String> pathOf) {
   final selfPath = fileNameFor(spec.className);
-  final imports = _collectImports(
-    spec.ownFields.map((f) => f.dartType),
-    selfPath,
-    pathOf,
-  );
+  final imports = _collectImports(spec.ownFields.map((f) => f.dartType), selfPath, pathOf);
   final b = StringBuffer();
   b.writeln(_header);
   b.writeln("import 'package:json_annotation/json_annotation.dart';");
@@ -467,15 +487,11 @@ String _emitPlainClass(ClassSpec spec, Map<String, String> pathOf) {
   _writeConstructor(b, spec);
   b.writeln();
   b.writeln('  /// 从 JSON 对象反序列化为本类型。');
-  b.writeln(
-    '  factory ${spec.className}.fromJson(Map<String, dynamic> json) =>',
-  );
+  b.writeln('  factory ${spec.className}.fromJson(Map<String, dynamic> json) =>');
   b.writeln('      _\$${spec.className}FromJson(json);');
   b.writeln();
   b.writeln('  /// 序列化为 JSON 对象。');
-  b.writeln(
-    '  Map<String, dynamic> toJson() => _\$${spec.className}ToJson(this);',
-  );
+  b.writeln('  Map<String, dynamic> toJson() => _\$${spec.className}ToJson(this);');
   b.writeln('}');
   return b.toString();
 }
@@ -483,8 +499,7 @@ String _emitPlainClass(ClassSpec spec, Map<String, String> pathOf) {
 /// 构造函数：仅含 required 字段；可空字段与 mixin 字段不进构造（默认 null）
 void _writeConstructor(StringBuffer b, ClassSpec spec) {
   final requiredFields = spec.ownFields.where((f) => f.required).toList();
-  final hasOmitted =
-      spec.ownFields.any((f) => !f.required) || spec.mixins.isNotEmpty;
+  final hasOmitted = spec.ownFields.any((f) => !f.required) || spec.mixins.isNotEmpty;
   b.writeln();
   _writeConstructorDoc(b, spec);
   if (requiredFields.isEmpty) {
@@ -517,18 +532,10 @@ String _emitSingBox(Map<String, String> pathOf) {
     }
     if (matched == null) continue; // IR 缺该段则整体省略
     final isList = key == 'inbounds' || key == 'outbounds';
-    sections.add((
-      key: key,
-      type: isList ? 'List<$matched>' : matched,
-      nullable: nullable,
-    ));
+    sections.add((key: key, type: isList ? 'List<$matched>' : matched, nullable: nullable));
   }
 
-  final imports = _collectImports(
-    sections.map((s) => s.type),
-    'sing_box.dart',
-    pathOf,
-  );
+  final imports = _collectImports(sections.map((s) => s.type), 'sing_box.dart', pathOf);
   final b = StringBuffer();
   b.writeln(_header);
   b.writeln("import 'package:json_annotation/json_annotation.dart';");
@@ -539,14 +546,14 @@ String _emitSingBox(Map<String, String> pathOf) {
   b.writeln('/// sing-box 配置顶层模型，对应整份配置 JSON。');
   b.writeln('@JsonSerializable(explicitToJson: true, includeIfNull: false)');
   b.writeln('class SingBox {');
-  b.writeln(
-    "  static const _knownKeys = {${sections.map((s) => "'${s.key}'").join(', ')}};",
-  );
+  b.writeln("  static const _knownKeys = {${sections.map((s) => "'${s.key}'").join(', ')}};");
   b.writeln();
   for (final s in sections) {
     final isList = s.key == 'inbounds' || s.key == 'outbounds';
-    b.writeln('  /// 顶层 `${s.key}` '
-        '${isList ? '列表' : '配置段'}${s.nullable ? '（可空）' : '（必填）'}。');
+    b.writeln(
+      '  /// 顶层 `${s.key}` '
+      '${isList ? '列表' : '配置段'}${s.nullable ? '（可空）' : '（必填）'}。',
+    );
     b.writeln('  ${s.nullable ? '${s.type}?' : s.type} ${s.key};');
   }
   b.writeln();
@@ -557,9 +564,7 @@ String _emitSingBox(Map<String, String> pathOf) {
   b.writeln('  /// 构造顶层配置；可空段省略时为 `null`。');
   b.writeln('  SingBox({');
   for (final s in sections) {
-    b.writeln(
-      s.nullable ? '    this.${s.key},' : '    required this.${s.key},',
-    );
+    b.writeln(s.nullable ? '    this.${s.key},' : '    required this.${s.key},');
   }
   b.writeln('  });');
   b.writeln();
@@ -567,9 +572,7 @@ String _emitSingBox(Map<String, String> pathOf) {
   b.writeln('  factory SingBox.fromJson(Map<String, dynamic> json) {');
   b.writeln('    final result = _\$SingBoxFromJson(json);');
   b.writeln('    json.forEach((key, value) {');
-  b.writeln(
-    '      if (!_knownKeys.contains(key)) result.unknownSections[key] = value;',
-  );
+  b.writeln('      if (!_knownKeys.contains(key)) result.unknownSections[key] = value;');
   b.writeln('    });');
   b.writeln('    return result;');
   b.writeln('  }');
@@ -647,9 +650,7 @@ String _importFor(String fromFile, String toFile) {
   final toParts = toFile.split('/');
   final toName = toParts.removeLast();
   var common = 0;
-  while (common < fromDir.length &&
-      common < toParts.length &&
-      fromDir[common] == toParts[common]) {
+  while (common < fromDir.length && common < toParts.length && fromDir[common] == toParts[common]) {
     common++;
   }
   return [
@@ -678,5 +679,4 @@ String _setLiteral(Iterable<String> values) {
   return '{\n${sorted.map((v) => "  '$v',").join('\n')}\n}';
 }
 
-String _stripExt(String fileName) =>
-    fileName.replaceFirst(RegExp(r'\.dart$'), '');
+String _stripExt(String fileName) => fileName.replaceFirst(RegExp(r'\.dart$'), '');

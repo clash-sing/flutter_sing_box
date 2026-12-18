@@ -63,7 +63,7 @@ class ClashConfigs {
 
   /// 从 JSON 反序列化。
   factory ClashConfigs.fromJson(Map<String, dynamic> json) => _$ClashConfigsFromJson(json);
+
   /// 序列化为 JSON。
   Map<String, dynamic> toJson() => _$ClashConfigsToJson(this);
-
 }

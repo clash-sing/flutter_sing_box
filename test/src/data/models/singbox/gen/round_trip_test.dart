@@ -17,10 +17,11 @@ void main() {
   late final Map<String, dynamic> userConfig;
 
   setUpAll(() {
-    userConfig = jsonDecode(
-      File('test/src/data/models/singbox/gen/fixtures/user_config.json')
-          .readAsStringSync(),
-    ) as Map<String, dynamic>;
+    userConfig =
+        jsonDecode(
+              File('test/src/data/models/singbox/gen/fixtures/user_config.json').readAsStringSync(),
+            )
+            as Map<String, dynamic>;
   });
 
   group('round-trip 保真', () {
@@ -30,8 +31,8 @@ void main() {
       expect(ssh, isA<UnknownOutbound>());
 
       final out = sb.toJson();
-      final sshJson = (out['outbounds'] as List)
-          .singleWhere((o) => (o as Map)['tag'] == 'ssh-node') as Map;
+      final sshJson =
+          (out['outbounds'] as List).singleWhere((o) => (o as Map)['tag'] == 'ssh-node') as Map;
       expect(sshJson['server'], 'c.cn');
       expect(sshJson['user'], 'root');
       expect(sshJson['private_key'], 'AAA');
@@ -39,16 +40,13 @@ void main() {
 
     test('未知顶层段 ntp 原样透传', () {
       final out = SingBox.fromJson(deepCopy(userConfig)).toJson();
-      expect(
-        out['ntp'],
-        {'server': 'time.apple.com', 'server_port': 123},
-      );
+      expect(out['ntp'], {'server': 'time.apple.com', 'server_port': 123});
     });
 
     test('snell v4 合并类正确解析', () {
-      final sn = SingBox.fromJson(deepCopy(userConfig))
-          .outbounds
-          .singleWhere((o) => o.type == 'snell') as SnellOutbound;
+      final sn =
+          SingBox.fromJson(deepCopy(userConfig)).outbounds.singleWhere((o) => o.type == 'snell')
+              as SnellOutbound;
       expect(sn.version, 4);
       expect(sn.psk, 'k');
       expect(sn.obfsMode, 'http');
@@ -58,29 +56,23 @@ void main() {
 
     test('Duration 与 network 双形态字段 round-trip 不变形', () {
       final out = SingBox.fromJson(deepCopy(userConfig)).toJson();
-      final h2 = (out['outbounds'] as List)
-          .singleWhere((o) => (o as Map)['tag'] == 'h2-node') as Map;
+      final h2 =
+          (out['outbounds'] as List).singleWhere((o) => (o as Map)['tag'] == 'h2-node') as Map;
       // network 在本类（Hysteria2Outbound）上为 Object?：字符串形态原样保留
       expect(h2['network'], 'tcp');
-      final auto = (out['outbounds'] as List)
-          .singleWhere((o) => (o as Map)['tag'] == 'auto') as Map;
+      final auto =
+          (out['outbounds'] as List).singleWhere((o) => (o as Map)['tag'] == 'auto') as Map;
       // Duration 字段是带单位的字符串，不得被解析成数字后丢单位
       expect(auto['interval'], '3m');
       expect(auto['tolerance'], 50);
     });
 
     test('整体 round-trip 深度相等', () {
-      expect(
-        SingBox.fromJson(deepCopy(userConfig)).toJson(),
-        deepCopy(userConfig),
-      );
+      expect(SingBox.fromJson(deepCopy(userConfig)).toJson(), deepCopy(userConfig));
     });
 
     test('畸形输入：缺 tag 抛类型错误', () {
-      expect(
-        () => Outbound.fromJson({'type': 'hysteria2'}),
-        throwsA(isA<TypeError>()),
-      );
+      expect(() => Outbound.fromJson({'type': 'hysteria2'}), throwsA(isA<TypeError>()));
     });
   });
 }

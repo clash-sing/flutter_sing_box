@@ -573,8 +573,7 @@ void main() {
         runner: (exe, args) async => io.ProcessResult(0, 0, '', ''),
       );
       final ok = await cli.restart(
-        queryStatus: () async =>
-            i < seq.length ? seq[i++] : WindowsServiceStatus.stopped,
+        queryStatus: () async => i < seq.length ? seq[i++] : WindowsServiceStatus.stopped,
         oldFileExists: () async => true, // .old 恒在（服务未能重启）
         delay: (_) async {},
         now: makeAdvancingClock(),
@@ -610,18 +609,14 @@ void main() {
     test('error 瞬态后回到 running（服务从未被停）不得假阳性成功', () async {
       // 假阳性场景：error 一次后服务其实一直在 running（restart 未推进）——
       // 若把 error 当「已离开 running」，第二段首轮命中 running 即误报成功
-      final seq = <WindowsServiceStatus>[
-        WindowsServiceStatus.running,
-        WindowsServiceStatus.error,
-      ];
+      final seq = <WindowsServiceStatus>[WindowsServiceStatus.running, WindowsServiceStatus.error];
       var i = 0;
       final cli = HelperCli(
         helperExePath: 'x',
         runner: (exe, args) async => io.ProcessResult(0, 0, '', ''),
       );
       final ok = await cli.restart(
-        queryStatus: () async =>
-            i < seq.length ? seq[i++] : WindowsServiceStatus.running,
+        queryStatus: () async => i < seq.length ? seq[i++] : WindowsServiceStatus.running,
         oldFileExists: () async => true, // .old 恒在：restart 确实未推进
         delay: (_) async {},
         now: makeAdvancingClock(),

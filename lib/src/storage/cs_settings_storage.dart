@@ -8,8 +8,10 @@ import 'package:flutter_sing_box/flutter_sing_box.dart';
 class CsSettingsStorage {
   CsSettingsStorage._internal();
   static final CsSettingsStorage _instance = CsSettingsStorage._internal();
+
   /// 单例实例。
   static CsSettingsStorage get instance => _instance;
+
   /// 单例工厂构造器。
   factory CsSettingsStorage() => _instance;
 
@@ -17,6 +19,7 @@ class CsSettingsStorage {
   static void mockInit() => _storage = MemoryStorage();
 
   static KeyValueStorage? _storage;
+
   /// 底层键值存储；缺省惰性初始化为 MMKV。
   static KeyValueStorage get storage => _storage ??= MmkvStorage('cs_settings');
 
@@ -96,10 +99,7 @@ class CsSettingsStorage {
   /// Windows 桌面端代理模式（tun / systemProxy），默认 tun。
   ProxyMode get proxyMode {
     final name = storage.getString(_Keys.proxyMode);
-    return ProxyMode.values.firstWhere(
-      (m) => m.name == name,
-      orElse: () => ProxyMode.tun,
-    );
+    return ProxyMode.values.firstWhere((m) => m.name == name, orElse: () => ProxyMode.tun);
   }
 
   set proxyMode(ProxyMode mode) {

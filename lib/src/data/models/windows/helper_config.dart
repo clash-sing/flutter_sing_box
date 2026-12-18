@@ -8,18 +8,23 @@ class HelperConfig {
   /// 服务名（JSON 键 `helperName`）。
   @JsonKey(name: "helperName")
   final String helperServiceName;
+
   /// 服务显示名（JSON 键 `helperDisplayName`）。
   @JsonKey(name: "helperDisplayName")
   final String helperServiceDisplayName;
+
   /// 服务描述（JSON 键 `helperDescription`）。
   @JsonKey(name: "helperDescription")
   final String helperServiceDescription;
+
   /// sing-box 可执行文件路径（JSON 键 `execute`）。
   @JsonKey(name: "execute")
   final String singBoxExecute;
+
   /// sing-box 配置文件路径（JSON 键 `config`）。
   @JsonKey(name: "config")
   final String singBoxConfig;
+
   /// helper HTTP API 端口（JSON 键 `port`，0 表示默认）。
   @JsonKey(name: "port")
   final int helperPort;

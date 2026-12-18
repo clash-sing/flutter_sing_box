@@ -22,11 +22,9 @@ class DirectOutbound extends Outbound with DialerFields {
   String get type => typeName;
 
   /// 从 JSON 对象反序列化为本类型。
-  factory DirectOutbound.fromJson(Map<String, dynamic> json) =>
-      _$DirectOutboundFromJson(json);
+  factory DirectOutbound.fromJson(Map<String, dynamic> json) => _$DirectOutboundFromJson(json);
 
   /// 序列化为 JSON；输出携带 `type` 判别键。
   @override
-  Map<String, dynamic> toJson() =>
-      {'type': typeName, ..._$DirectOutboundToJson(this)};
+  Map<String, dynamic> toJson() => {'type': typeName, ..._$DirectOutboundToJson(this)};
 }

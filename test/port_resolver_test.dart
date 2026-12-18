@@ -12,39 +12,23 @@ void main() {
   group('PortResolver.resolve', () {
     test('preferred 可用时返回 preferred', () async {
       final resolver = PortResolver(probe: probeOnly({8890}));
-      expect(
-        await resolver.resolve(preferred: 8890, candidates: const [7890, 8891]),
-        8890,
-      );
+      expect(await resolver.resolve(preferred: 8890, candidates: const [7890, 8891]), 8890);
     });
 
     test('preferred 不可用时按候选顺序返回第一个可用端口', () async {
       final resolver = PortResolver(probe: probeOnly({7890}));
-      expect(
-        await resolver.resolve(preferred: 8890, candidates: const [7890, 8891]),
-        7890,
-      );
+      expect(await resolver.resolve(preferred: 8890, candidates: const [7890, 8891]), 7890);
     });
 
     test('preferred 与候选都不可用时回退随机端口', () async {
-      final resolver = PortResolver(
-        probe: probeOnly(const {}),
-        randomFreePort: () async => 54321,
-      );
-      expect(
-        await resolver.resolve(preferred: 8890, candidates: const [7890, 8891]),
-        54321,
-      );
+      final resolver = PortResolver(probe: probeOnly(const {}), randomFreePort: () async => 54321);
+      expect(await resolver.resolve(preferred: 8890, candidates: const [7890, 8891]), 54321);
     });
 
     test('lastEffective 可用时优先于候选', () async {
       final resolver = PortResolver(probe: probeOnly({8899, 7890}));
       expect(
-        await resolver.resolve(
-          preferred: 8890,
-          lastEffective: 8899,
-          candidates: const [7890],
-        ),
+        await resolver.resolve(preferred: 8890, lastEffective: 8899, candidates: const [7890]),
         8899,
       );
     });
@@ -102,10 +86,7 @@ void main() {
     });
 
     test('全部失败且随机端口抛异常时抛 PortResolveException', () async {
-      final resolver = PortResolver(
-        probe: probeOnly(const {}),
-        randomFreePort: randomFail,
-      );
+      final resolver = PortResolver(probe: probeOnly(const {}), randomFreePort: randomFail);
       await expectLater(
         resolver.resolve(preferred: 8890, candidates: const [7890]),
         throwsA(isA<PortResolveException>()),
@@ -116,10 +97,7 @@ void main() {
   group('PortResolver.resolvePair', () {
     test('Clash API 跳过 mixed 已选端口，两者不相等', () async {
       final resolver = PortResolver(probe: probeOnly({8890, 9090}));
-      final ports = await resolver.resolvePair(
-        preferredMixed: 8890,
-        preferredClashApi: 8890,
-      );
+      final ports = await resolver.resolvePair(preferredMixed: 8890, preferredClashApi: 8890);
       expect(ports.mixed, 8890);
       expect(ports.clashApi, 9090);
       expect(ports.mixed, isNot(ports.clashApi));

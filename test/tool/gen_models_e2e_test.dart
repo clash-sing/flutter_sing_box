@@ -12,9 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 String _resolveDartExecutable() {
   if (!Platform.isWindows) return 'dart';
   String withSep(String dir) => dir.endsWith('\\') || dir.endsWith('/') ? dir : '$dir\\';
-  final dirs = (Platform.environment['PATH'] ?? '')
-      .split(';')
-      .where((d) => d.isNotEmpty);
+  final dirs = (Platform.environment['PATH'] ?? '').split(';').where((d) => d.isNotEmpty);
   for (final dir in dirs) {
     final exe = '${withSep(dir)}dart.exe';
     if (File(exe).existsSync()) return exe;
@@ -82,11 +80,9 @@ void main() {
     expect(result.stderr as String, contains('不在 schema 中'));
     // 失败时不写任何文件：tmpOut 下除输入的 broken_schema.json 外无任何文件/目录。
     //（注意用 Directory 判断目录存在——File 对目录恒 false，旧断言是恒真断言）
-    expect(
-      tmpOut.listSync().map((e) => e.uri.pathSegments.last).toList(),
-      ['broken_schema.json'],
-      reason: '失败时不留半成品',
-    );
+    expect(tmpOut.listSync().map((e) => e.uri.pathSegments.last).toList(), [
+      'broken_schema.json',
+    ], reason: '失败时不留半成品');
     expect(Directory('${tmpOut.path}/outbound').existsSync(), isFalse);
   });
 }

@@ -2,7 +2,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dart_style/dart_style.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pub_semver/pub_semver.dart';
 
 import '../../tool/src/schema_ir.dart';
 import '../../tool/src/dart_emitter.dart';
@@ -41,20 +43,14 @@ void main() {
     // index 只导出库根：判别族子类是 part 文件（part 不可被 export），随库根一并导出
     final index = files['index.dart']!;
     expect(index, contains("export 'outbound/outbound.dart';"));
-    expect(
-      index,
-      isNot(contains("export 'outbound/hysteria2_outbound.dart';")),
-    );
+    expect(index, isNot(contains("export 'outbound/hysteria2_outbound.dart';")));
   });
 
   test('sealed 基类含判别工厂与类型注册表', () {
     final outbound = files['outbound/outbound.dart']!;
     expect(outbound, contains('sealed class Outbound'));
     expect(outbound, contains('factory Outbound.fromJson'));
-    expect(
-      outbound,
-      contains("'hysteria2' => Hysteria2Outbound.fromJson(json)"),
-    );
+    expect(outbound, contains("'hysteria2' => Hysteria2Outbound.fromJson(json)"));
     expect(outbound, contains('_ => UnknownOutbound.fromJson(json)'));
     expect(outbound, contains('kOutboundTypeNames'));
     // sealed 子类必须同库：库根声明全部 part，生成物 part 收口在库根的 .g.dart
@@ -74,10 +70,7 @@ void main() {
     expect(h2, contains("part of 'outbound.dart';"));
     // 无参 @JsonKey() 是冗余注解（公开字段默认序列化），一律不生成
     expect(h2, isNot(contains('@JsonKey()')));
-    expect(
-      h2,
-      contains("{'type': typeName, ..._\$Hysteria2OutboundToJson(this)}"),
-    );
+    expect(h2, contains("{'type': typeName, ..._\$Hysteria2OutboundToJson(this)}"));
   });
 
   test('mixin 无 JsonSerializable 注解且字段可空', () {
@@ -131,10 +124,7 @@ void main() {
     expect(h, isNot(contains('@JsonSerializable')));
     expect(h, isNot(contains("part '")));
     // 引用方（hysteria2 分支 headers 字段）由库根 import 该类
-    expect(
-      files['outbound/outbound.dart'],
-      contains("import '../http_header.dart';"),
-    );
+    expect(files['outbound/outbound.dart'], contains("import '../http_header.dart';"));
   });
 
   test('全部文件带勿手改头注释', () {
@@ -156,10 +146,24 @@ void main() {
     expect(versionFile, contains("const String kSingBoxVersion = '1.14.9';"));
     expect(
       versionFile,
-      contains(
-        r"'packages/flutter_sing_box/assets/schemas/singbox-schema_$kSingBoxVersion.json'",
-      ),
+      contains(r"'packages/flutter_sing_box/assets/schemas/singbox-schema_$kSingBoxVersion.json'"),
     );
     expect(versioned['index.dart'], contains("export 'singbox_version.dart';"));
+  });
+
+  test('生成源码全部符合项目 DartFormatter 格式规范（languageVersion 3.12, page_width 100）', () {
+    final formatter = DartFormatter(
+      languageVersion: Version(3, 12, 0),
+      pageWidth: 100,
+      lineEnding: '\n',
+    );
+    final versioned = emitDart(fixtureIr(), coreVersion: '1.14.10');
+    for (final entry in versioned.entries) {
+      expect(
+        entry.value,
+        formatter.format(entry.value, uri: entry.key),
+        reason: '${entry.key} 未按项目 DartFormatter 规范格式化',
+      );
+    }
   });
 }

@@ -8,17 +8,22 @@ part 'cache_file_options.g.dart';
 class CacheFileOptions {
   /// 对应 JSON 键 `enabled`，可空（null 不参与序列化）。
   bool? enabled;
+
   /// 对应 JSON 键 `path`，可空（null 不参与序列化）。
   String? path;
+
   /// 对应 JSON 键 `cache_id`，可空（null 不参与序列化）。
   @JsonKey(name: 'cache_id')
   String? cacheId;
+
   /// 对应 JSON 键 `store_fakeip`，可空（null 不参与序列化）。
   @JsonKey(name: 'store_fakeip')
   bool? storeFakeip;
+
   /// 对应 JSON 键 `rdrc_timeout`，可空（null 不参与序列化）。
   @JsonKey(name: 'rdrc_timeout')
   String? rdrcTimeout;
+
   /// 对应 JSON 键 `store_dns`，可空（null 不参与序列化）。
   @JsonKey(name: 'store_dns')
   bool? storeDns;
@@ -27,8 +32,7 @@ class CacheFileOptions {
   CacheFileOptions();
 
   /// 从 JSON 对象反序列化为本类型。
-  factory CacheFileOptions.fromJson(Map<String, dynamic> json) =>
-      _$CacheFileOptionsFromJson(json);
+  factory CacheFileOptions.fromJson(Map<String, dynamic> json) => _$CacheFileOptionsFromJson(json);
 
   /// 序列化为 JSON 对象。
   Map<String, dynamic> toJson() => _$CacheFileOptionsToJson(this);

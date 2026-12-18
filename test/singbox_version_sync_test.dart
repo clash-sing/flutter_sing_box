@@ -51,13 +51,14 @@ void main() {
       final schemaDir = Directory(kSchemaDir);
       expect(schemaDir.existsSync(), isTrue, reason: '缺少 $kSchemaDir 目录');
 
-      final entries = schemaDir
-          .listSync()
-          .map((e) => p.basename(e.path))
-          // 忽略 macOS/Linux 系统隐藏文件（如 .DS_Store）
-          .where((name) => !name.startsWith('.'))
-          .toList()
-        ..sort();
+      final entries =
+          schemaDir
+              .listSync()
+              .map((e) => p.basename(e.path))
+              // 忽略 macOS/Linux 系统隐藏文件（如 .DS_Store）
+              .where((name) => !name.startsWith('.'))
+              .toList()
+            ..sort();
 
       final expectedName = '$kSchemaFilePrefix$libboxVer$kSchemaFileSuffix';
       expect(
@@ -74,11 +75,7 @@ void main() {
       for (final arch in const ['amd64', 'arm64']) {
         final exePath = 'assets/windows/$arch/sing-box.exe';
         final exeFile = File(exePath);
-        expect(
-          exeFile.existsSync(),
-          isTrue,
-          reason: '缺少 Windows 打包内核：$exePath',
-        );
+        expect(exeFile.existsSync(), isTrue, reason: '缺少 Windows 打包内核：$exePath');
 
         final exeVer = parseSingBoxVersionFromGoBinary(exeFile.readAsBytesSync());
         expect(
@@ -92,11 +89,9 @@ void main() {
     });
 
     test('gen/ 已提交模型代码与当前版本 schema 生成结果完全一致', () {
-      const fixHint =
-          '请运行 dart run tool/gen_models.dart && dart run build_runner build';
+      const fixHint = '请运行 dart run tool/gen_models.dart && dart run build_runner build';
       final schemaPath = schemaRelativePathForVersion(libboxVer);
-      final schema =
-          jsonDecode(File(schemaPath).readAsStringSync()) as Map<String, dynamic>;
+      final schema = jsonDecode(File(schemaPath).readAsStringSync()) as Map<String, dynamic>;
       final ir = buildIr(
         schema,
         outboundWhitelist: outboundWhitelist,
@@ -117,9 +112,7 @@ void main() {
         if (entity is! File) continue;
         final path = entity.path;
         if (!path.endsWith('.dart') || path.endsWith('.g.dart')) continue;
-        final rel = entity.absolute.path
-            .substring(prefix.length)
-            .replaceAll('\\', '/');
+        final rel = entity.absolute.path.substring(prefix.length).replaceAll('\\', '/');
         actual[rel] = entity.readAsStringSync().replaceAll('\r\n', '\n');
       }
 

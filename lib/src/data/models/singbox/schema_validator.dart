@@ -58,8 +58,7 @@ class SingBoxSchemaValidator {
   ///
   /// 返回错误列表，空列表即合法；每项可用 [ValidationError.toErrorString]
   /// 直接输出带路径的可读信息。
-  List<ValidationError> validateSync(Map<String, dynamic> config) =>
-      _schema.validateSync(config);
+  List<ValidationError> validateSync(Map<String, dynamic> config) => _schema.validateSync(config);
 
   /// 对 oneOf/anyOf 汇总类错误做二次诊断，返回供日志附加的可读行。
   ///
@@ -76,10 +75,7 @@ class SingBoxSchemaValidator {
   ///   anyOf）逐分支复核，列出各自的首条失败原因，不再直接放弃。
   ///
   /// 非组合器错误、路径失效等无法诊断的情况返回空列表。
-  List<String> diagnoseCombinatorError(
-    Map<String, dynamic> config,
-    ValidationError error,
-  ) {
+  List<String> diagnoseCombinatorError(Map<String, dynamic> config, ValidationError error) {
     if (error.error != ValidationErrorType.oneOfNotMet &&
         error.error != ValidationErrorType.anyOfNotMet) {
       return const [];
@@ -101,10 +97,7 @@ class SingBoxSchemaValidator {
   /// 逐分支兜底时最多列出的分支数，防刷屏
   static const _maxBranchesShown = 6;
 
-  List<String> _diagnoseCombinator(
-    Map<String, dynamic> config,
-    List<String> path,
-  ) =>
+  List<String> _diagnoseCombinator(Map<String, dynamic> config, List<String> path) =>
       _diagnoseNode(_schemaNodeAt(path), _valueAt(config, path), path, 0);
 
   /// 诊断一个 oneOf/anyOf 节点：能按 type 判别就选中分支复核，
@@ -132,10 +125,7 @@ class SingBoxSchemaValidator {
       if (matched != null) {
         return _expandBranch(typeValue, matched, instance, fullPath, depth);
       }
-      final supported = branches
-          .map((b) => _branchTypeConst(b))
-          .whereType<String>()
-          .toList();
+      final supported = branches.map((b) => _branchTypeConst(b)).whereType<String>().toList();
       if (supported.isNotEmpty) {
         return [
           'type="$typeValue" 不在本版 schema 支持的类型中（本版共 '
@@ -164,8 +154,7 @@ class SingBoxSchemaValidator {
       'type="$typeValue"，按该分支复核出 ${subErrors.length} 处:',
       for (final sub in subErrors.take(_maxSubShown))
         ..._describeOrExpand(sub, matched, instance, fullPath, depth),
-      if (subErrors.length > _maxSubShown)
-        '  ...其余 ${subErrors.length - _maxSubShown} 处略',
+      if (subErrors.length > _maxSubShown) '  ...其余 ${subErrors.length - _maxSubShown} 处略',
     ];
   }
 
@@ -178,7 +167,8 @@ class SingBoxSchemaValidator {
     List<String> fullPath,
     int depth,
   ) {
-    final isCombinator = sub.error == ValidationErrorType.oneOfNotMet ||
+    final isCombinator =
+        sub.error == ValidationErrorType.oneOfNotMet ||
         sub.error == ValidationErrorType.anyOfNotMet;
     final nestedPath = [...fullPath, ...sub.path];
     if (isCombinator && depth < _maxDiagnoseDepth) {
@@ -197,12 +187,7 @@ class SingBoxSchemaValidator {
   }
 
   /// 无法按 type 判别时的兜底：逐分支复核，列出各自的首条失败原因
-  List<String> _perBranch(
-    List branches,
-    Object instance,
-    List<String> fullPath,
-    int depth,
-  ) {
+  List<String> _perBranch(List branches, Object instance, List<String> fullPath, int depth) {
     final lines = <String>['无法按 type 判别选择分支，逐分支复核:'];
     for (final (i, branch) in branches.take(_maxBranchesShown).indexed) {
       final branchMap = Map<String, dynamic>.from(branch as Map);
@@ -212,7 +197,8 @@ class SingBoxSchemaValidator {
         continue;
       }
       final first = errors.first;
-      final isCombinator = first.error == ValidationErrorType.oneOfNotMet ||
+      final isCombinator =
+          first.error == ValidationErrorType.oneOfNotMet ||
           first.error == ValidationErrorType.anyOfNotMet;
       final nestedPath = [...fullPath, ...first.path];
       if (isCombinator && depth < _maxDiagnoseDepth) {
@@ -243,11 +229,7 @@ class SingBoxSchemaValidator {
   /// 分支内的 $ref（如 #/$defs/IPAddress）靠根 $id 基准解析
   Schema _withRootContext(Map<String, dynamic> branch) {
     final rootMap = _schema.value;
-    return Schema.fromMap({
-      r'$id': rootMap[r'$id'],
-      r'$defs': rootMap[r'$defs'],
-      ...branch,
-    });
+    return Schema.fromMap({r'$id': rootMap[r'$id'], r'$defs': rootMap[r'$defs'], ...branch});
   }
 
   /// 子错误描述：路径拼回原位置（分支内校验的 path 是相对分支根的）
@@ -257,8 +239,7 @@ class SingBoxSchemaValidator {
   }
 
   /// 把路径格式化为 ["seg"]["seg"] 形式
-  static String _location(List<String> path) =>
-      path.map((p) => '["$p"]').join();
+  static String _location(List<String> path) => path.map((p) => '["$p"]').join();
 
   /// 沿路径在配置（或其子树）上取值，索引段走列表、其余走 map
   static Object? _valueAt(Object? current, List<String> path) {

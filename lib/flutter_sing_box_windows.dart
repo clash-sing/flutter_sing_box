@@ -125,8 +125,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   /// 目录 [dir] 下 [baseName] 的 `.old` 副本（App 更新时重命名降级的产物）。
   /// init 清理与待生效更新检测共用同一拼装，避免多处漂移。
   static io.File _oldFileIn(io.Directory dir, String baseName) {
-    return io.File(
-        p.join(dir.path, baseName + WindowsConstants.helperOldSuffix));
+    return io.File(p.join(dir.path, baseName + WindowsConstants.helperOldSuffix));
   }
 
   /// 查询 Windows 端 `clash_sing_service` 的安装/运行状态。
@@ -173,8 +172,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   Future<io.Directory> _storageDir() async =>
       storageDirectoryOverride ?? await CoreStorage().getStorageDirectory();
 
-  String get _programDataBinDir =>
-      programDataBinDirOverride ?? WindowsConstants.programDataBinDir;
+  String get _programDataBinDir => programDataBinDirOverride ?? WindowsConstants.programDataBinDir;
 
   String get _deploymentManifestPath =>
       p.join(_programDataBinDir, WindowsConstants.deploymentManifestFileName);
@@ -183,8 +181,8 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     if (_programDataSupportedCache != null) return _programDataSupportedCache!;
     final Future<int?> Function()? probe = helperVersionProbe;
     final int? version = probe != null ? await probe() : await _buildCli(dir).version();
-    final bool supported = version != null &&
-        version >= WindowsConstants.minHelperVersionForProgramData;
+    final bool supported =
+        version != null && version >= WindowsConstants.minHelperVersionForProgramData;
     _programDataSupportedCache = supported;
     return supported;
   }
@@ -212,9 +210,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     required bool oldFileExists,
     required WindowsServiceStatus status,
   }) {
-    if (manifest != null &&
-        !oldFileExists &&
-        manifest.matches(bundledDigests)) {
+    if (manifest != null && !oldFileExists && manifest.matches(bundledDigests)) {
       return false;
     }
     return status != WindowsServiceStatus.notInstalled;
@@ -238,13 +234,10 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
           queryStatus: () => queryServiceStatus(),
         );
       }
-      final DeploymentManifest? manifest =
-          await DeploymentManifest.read(_deploymentManifestPath);
+      final DeploymentManifest? manifest = await DeploymentManifest.read(_deploymentManifestPath);
       final bool oldExists = await _programDataHasOldFiles();
       // 快路径：清单一致且无 .old，不启动 status CLI 子进程
-      if (manifest != null &&
-          !oldExists &&
-          manifest.matches(_bundledDigests)) {
+      if (manifest != null && !oldExists && manifest.matches(_bundledDigests)) {
         return false;
       }
       final WindowsServiceStatus status =
@@ -290,8 +283,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   }
 
   Future<bool> _isDeploymentCurrent() async {
-    final DeploymentManifest? manifest =
-        await DeploymentManifest.read(_deploymentManifestPath);
+    final DeploymentManifest? manifest = await DeploymentManifest.read(_deploymentManifestPath);
     return manifest != null && manifest.matches(_bundledDigests);
   }
 
@@ -300,8 +292,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   static bool shouldDeployBeforeRestart({
     required bool supportsProgramData,
     required bool deploymentCurrent,
-  }) =>
-      supportsProgramData && !deploymentCurrent;
+  }) => supportsProgramData && !deploymentCurrent;
 
   /// 重启 Windows 系统服务（UAC 提权 + 两段式状态迁移轮询确认完成）。
   ///
@@ -320,14 +311,8 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       final bool supported = await _supportsProgramDataDeployment(dir);
       if (supported) {
         final bool current = await _isDeploymentCurrent();
-        if (shouldDeployBeforeRestart(
-          supportsProgramData: supported,
-          deploymentCurrent: current,
-        )) {
-          return await cli.deploy(
-            isCurrent: _isDeploymentCurrent,
-            queryStatus: queryServiceStatus,
-          );
+        if (shouldDeployBeforeRestart(supportsProgramData: supported, deploymentCurrent: current)) {
+          return await cli.deploy(isCurrent: _isDeploymentCurrent, queryStatus: queryServiceStatus);
         }
       }
       return await cli.restart();

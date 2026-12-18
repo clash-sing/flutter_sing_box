@@ -11,7 +11,6 @@ import 'sing_box_legacy_upgrader.dart';
 
 /// Builds a normalized [SingBox] config from raw subscription content.
 class SingBoxConfigProvider {
-
   /// Parses [data] into a [SingBox] config.
   ///
   /// [data] may be a [Map], a JSON string, a YAML string, or a Base64 string.
@@ -72,11 +71,10 @@ class SingBoxConfigProvider {
             throw Exception("Invalid base64 string");
           }
           // 下面生成的两个分组和回退时补的 direct 要用这几个 tag
-          NodeTags.uniquify(outbounds, reserved: {
-            FlutterSingBoxConstants.defaultGroup,
-            'Auto',
-            OutboundType.direct,
-          });
+          NodeTags.uniquify(
+            outbounds,
+            reserved: {FlutterSingBoxConstants.defaultGroup, 'Auto', OutboundType.direct},
+          );
           outbounds.insert(
             0,
             UrltestOutbound(tag: 'Auto')
@@ -186,14 +184,17 @@ class SingBoxConfigProvider {
   ) {
     final outbounds = config['outbounds'];
     if (outbounds is! List) return config;
-    bool hasTag(Object? item) => item is Map && item['tag'] is String && (item['tag'] as String).isNotEmpty;
+    bool hasTag(Object? item) =>
+        item is Map && item['tag'] is String && (item['tag'] as String).isNotEmpty;
     final Map<String, String> reasons = {};
     for (final outbound in outbounds) {
       if (!hasTag(outbound)) continue;
       final reason = OutboundValidator.rejectReason(outbound as Map<String, dynamic>);
       if (reason != null) {
         reasons[outbound['tag']] = reason;
-        skipped.add(SkippedOutbound(tag: outbound['tag'], type: '${outbound['type']}', reason: reason));
+        skipped.add(
+          SkippedOutbound(tag: outbound['tag'], type: '${outbound['type']}', reason: reason),
+        );
       }
     }
     if (reasons.isEmpty) return config;
@@ -212,21 +213,26 @@ class SingBoxConfigProvider {
     String describe(String tag) => '$tag: ${dropped[tag]}';
     bool isDropped(Object? item) => hasTag(item) && dropped.containsKey((item as Map)['tag']);
     // 报错里指明出站：有标签写标签，没有标签写所在列表和下标
-    String label(Object? item, String list, int index) => hasTag(item) ? (item as Map)['tag'] : '$list[$index]';
+    String label(Object? item, String list, int index) =>
+        hasTag(item) ? (item as Map)['tag'] : '$list[$index]';
     // 非分组项能走代理：type 是非空字符串，且不是直连、拦截、DNS
     bool isProxyType(Object? type) =>
-        type is String && type.isNotEmpty && !groupTypes.contains(type) && !nonProxyTypes.contains(type);
+        type is String &&
+        type.isNotEmpty &&
+        !groupTypes.contains(type) &&
+        !nonProxyTypes.contains(type);
 
     // 能走代理：分组看清理后的成员（visiting 按分组本身防环），找不到的标签按能走代理算
     bool itemIsProxy(Map item, Set<Object?> visiting) {
       if (!groupTypes.contains(item['type'])) return isProxyType(item['type']);
       if (!visiting.add(item)) return false;
       final members = item['outbounds'];
-      return members is List && members.any((member) {
-        if (dropped.containsKey(member)) return false;
-        final memberItem = byTag[member];
-        return memberItem is! Map || itemIsProxy(memberItem, visiting);
-      });
+      return members is List &&
+          members.any((member) {
+            if (dropped.containsKey(member)) return false;
+            final memberItem = byTag[member];
+            return memberItem is! Map || itemIsProxy(memberItem, visiting);
+          });
     }
 
     bool isProxy(Object? tag) {
@@ -242,9 +248,12 @@ class SingBoxConfigProvider {
       if (!visiting.add(item)) return false;
       final members = item['outbounds'];
       final defaultTag = item['default'];
-      final selected = defaultTag is String && defaultTag.isNotEmpty && !dropped.containsKey(defaultTag)
+      final selected =
+          defaultTag is String && defaultTag.isNotEmpty && !dropped.containsKey(defaultTag)
           ? defaultTag
-          : (members is List ? members.where((member) => !dropped.containsKey(member)).firstOrNull : null);
+          : (members is List
+                ? members.where((member) => !dropped.containsKey(member)).firstOrNull
+                : null);
       if (selected == null || dropped.containsKey(selected)) return false;
       final selectedItem = byTag[selected];
       return selectedItem is! Map || itemDefaultIsProxy(selectedItem, visiting);
@@ -266,7 +275,11 @@ class SingBoxConfigProvider {
 
     // 导致分组不再能走代理的成员：被去掉的，以及原本能走代理、现在不能的成员分组（与排列顺序无关）
     String lostMembers(Map item) => (item['outbounds'] as List)
-        .where((member) => dropped.containsKey(member) || (originallyProxy[byTag[member]] == true && !isProxy(member)))
+        .where(
+          (member) =>
+              dropped.containsKey(member) ||
+              (originallyProxy[byTag[member]] == true && !isProxy(member)),
+        )
         .join(', ');
 
     // 不动点：经被去掉的出站转发的节点、去掉成员后不再能走代理或成员全被去掉的分组一并去掉
@@ -278,7 +291,13 @@ class SingBoxConfigProvider {
         final detour = item['detour'];
         if (detour is String && dropped.containsKey(detour)) {
           dropped[tag] = 'detour outbound skipped: ${describe(detour)}';
-          skipped.add(SkippedOutbound(tag: tag, type: '${item['type']}', reason: 'detour outbound skipped: $detour'));
+          skipped.add(
+            SkippedOutbound(
+              tag: tag,
+              type: '${item['type']}',
+              reason: 'detour outbound skipped: $detour',
+            ),
+          );
           changed = true;
         } else if (groupTypes.contains(item['type']) && groupLost(item)) {
           dropped[tag] = 'no usable member left after skipping ${lostMembers(item)}';
@@ -307,7 +326,10 @@ class SingBoxConfigProvider {
     // 的 detour / external_ui_download_detour。入站自己的 detour 指向入站，不算；services 里值同时
     // 是某个入站标签的 detour 也不算（部分服务的 detour 指向入站）
     final route = copy['route'];
-    final inboundTags = {for (final item in copy['inbounds'] is List ? copy['inbounds'] as List : const []) if (hasTag(item)) (item as Map)['tag']};
+    final inboundTags = {
+      for (final item in copy['inbounds'] is List ? copy['inbounds'] as List : const [])
+        if (hasTag(item)) (item as Map)['tag'],
+    };
     void checkReference(String where, Object? tag) {
       if (dropped.containsKey(tag)) fail('$where references ${describe(tag as String)}');
     }
@@ -321,8 +343,11 @@ class SingBoxConfigProvider {
       } else if (node is Map) {
         for (final MapEntry(:key, :value) in node.entries) {
           final where = path.isEmpty ? '$key' : '$path.$key';
-          if ((key == 'detour' && !RegExp(r'^inbounds\[\d+\]$').hasMatch(path)) || key == 'external_ui_download_detour') {
-            if (!(key == 'detour' && path.startsWith('services[') && inboundTags.contains(value))) checkReference(where, value);
+          if ((key == 'detour' && !RegExp(r'^inbounds\[\d+\]$').hasMatch(path)) ||
+              key == 'external_ui_download_detour') {
+            if (!(key == 'detour' && path.startsWith('services[') && inboundTags.contains(value))) {
+              checkReference(where, value);
+            }
           } else {
             walk(value, where);
           }
@@ -344,12 +369,16 @@ class SingBoxConfigProvider {
       final members = item['outbounds'];
       if (members is! List) continue;
       final defaultTag = item['default'];
-      final selected = defaultTag is String && defaultTag.isNotEmpty ? defaultTag : members.firstOrNull;
+      final selected = defaultTag is String && defaultTag.isNotEmpty
+          ? defaultTag
+          : members.firstOrNull;
       if (!dropped.containsKey(selected)) continue;
       if (!itemDefaultIsProxy(item, {})) {
         final next = members.where((member) => !dropped.containsKey(member)).firstOrNull;
-        fail('default of selector ${label(item, 'outbounds', index)} is ${describe(selected)}'
-            '${next == null ? '' : ', and the next member $next does not use a proxy by default'}');
+        fail(
+          'default of selector ${label(item, 'outbounds', index)} is ${describe(selected)}'
+          '${next == null ? '' : ', and the next member $next does not use a proxy by default'}',
+        );
       }
       item.remove('default');
     }
@@ -362,13 +391,17 @@ class SingBoxConfigProvider {
       final index = copyOutbounds.indexWhere((item) => !isDropped(item));
       final first = index < 0 ? null : copyOutbounds[index];
       if (first is! Map || !itemDefaultIsProxy(first, {})) {
-        fail('route.final (default: first outbound) is ${describe(copyOutbounds.first['tag'])}'
-            '${first == null ? '' : ', and the next outbound ${label(first, 'outbounds', index)} does not use a proxy by default'}');
+        fail(
+          'route.final (default: first outbound) is ${describe(copyOutbounds.first['tag'])}'
+          '${first == null ? '' : ', and the next outbound ${label(first, 'outbounds', index)} does not use a proxy by default'}',
+        );
       }
     }
 
-    final anyProxyLeft = [...copyOutbounds, ...copyEndpoints].any((item) =>
-        item is Map && isProxyType(item['type']) && !isDropped(item));
+    final anyProxyLeft = [
+      ...copyOutbounds,
+      ...copyEndpoints,
+    ].any((item) => item is Map && isProxyType(item['type']) && !isDropped(item));
     if (!anyProxyLeft) fail('no usable proxy outbound left');
 
     copyOutbounds.removeWhere(isDropped);
@@ -434,9 +467,7 @@ class SingBoxConfigProvider {
         // 锁定同步）为放行依据：已建模类型全量放行，未建模类型仍静默丢弃
         // （不透传 UnknownOutbound 进配置）；block 已被 sing-box 废弃，显式排除
         final type = outbound['type'];
-        if (type is String &&
-            type != OutboundType.block &&
-            kOutboundTypeNames.contains(type)) {
+        if (type is String && type != OutboundType.block && kOutboundTypeNames.contains(type)) {
           // 内核会拒收的节点跳过：留着会让整份配置起不来
           final reason = skipInvalid ? OutboundValidator.rejectReason(outbound) : null;
           if (reason == null) {
@@ -514,11 +545,7 @@ class SingBoxConfigProvider {
     // 删组按标签删，同名的出站会一起被删掉（例如与空分组同名的节点），之后
     // 再查重复就看不到了；删组之前标签已有重复时不补默认分组，照旧报错
     final hasDuplicateTags = allTags.toSet().length != allTags.length;
-    _fixOutboundInRoute(
-      defaultSingBox,
-      skipped,
-      insertSelector: skipInvalid && !hasDuplicateTags,
-    );
+    _fixOutboundInRoute(defaultSingBox, skipped, insertSelector: skipInvalid && !hasDuplicateTags);
     _fixDnsServerDetour(defaultSingBox);
     return defaultSingBox;
   }

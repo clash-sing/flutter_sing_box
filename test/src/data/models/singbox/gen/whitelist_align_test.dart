@@ -33,7 +33,8 @@ void main() {
       expect(
         kOutboundTypeNames,
         expected,
-        reason: 'OutboundType 与生成物不一致：请修改 tool/src/names.dart 白名单后'
+        reason:
+            'OutboundType 与生成物不一致：请修改 tool/src/names.dart 白名单后'
             '运行 dart run tool/gen_models.dart 并重新 build_runner',
       );
     });
@@ -43,7 +44,8 @@ void main() {
       expect(
         kInboundTypeNames,
         expected,
-        reason: 'InboundType 与生成物不一致：请修改 tool/src/names.dart 白名单后'
+        reason:
+            'InboundType 与生成物不一致：请修改 tool/src/names.dart 白名单后'
             '运行 dart run tool/gen_models.dart 并重新 build_runner',
       );
     });

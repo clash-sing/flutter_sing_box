@@ -157,40 +157,46 @@ Ir buildIr(
   }
 
   // ---- 判别类（规则 3/4/5/10）：出站只吸收 DialerFields，入站再吸收 ListenFields ----
-  classes.addAll(_discriminatedClasses(
-    outboundGroups,
-    outboundWhitelist,
-    'outbound',
-    classNameForOutbound,
-    defs,
-    ['DialerFields'],
-    {'DialerFields': dialerKeys},
-    refQueue,
-    forceTagRequired: true,
-  ));
-  classes.addAll(_discriminatedClasses(
-    inboundGroups,
-    inboundWhitelist,
-    'inbound',
-    classNameForInbound,
-    defs,
-    ['ListenFields', 'DialerFields'],
-    {'ListenFields': listenKeys, 'DialerFields': dialerKeys},
-    refQueue,
-    forceTagRequired: true,
-  ));
+  classes.addAll(
+    _discriminatedClasses(
+      outboundGroups,
+      outboundWhitelist,
+      'outbound',
+      classNameForOutbound,
+      defs,
+      ['DialerFields'],
+      {'DialerFields': dialerKeys},
+      refQueue,
+      forceTagRequired: true,
+    ),
+  );
+  classes.addAll(
+    _discriminatedClasses(
+      inboundGroups,
+      inboundWhitelist,
+      'inbound',
+      classNameForInbound,
+      defs,
+      ['ListenFields', 'DialerFields'],
+      {'ListenFields': listenKeys, 'DialerFields': dialerKeys},
+      refQueue,
+      forceTagRequired: true,
+    ),
+  );
   // DNSServer 无白名单（全量）；类名如 HttpsDNSServer，kind 为 'plain' 但保留 typeName
-  classes.addAll(_discriminatedClasses(
-    _groupedByType(defs, 'DNSServer'),
-    null,
-    'plain',
-    (type) => '${pascalCase(type)}DNSServer',
-    defs,
-    const [],
-    const {},
-    refQueue,
-    forceTagRequired: true, // 与出站/入站同景同判：tag 语义必填，schema 宽松由 IR 收紧
-  ));
+  classes.addAll(
+    _discriminatedClasses(
+      _groupedByType(defs, 'DNSServer'),
+      null,
+      'plain',
+      (type) => '${pascalCase(type)}DNSServer',
+      defs,
+      const [],
+      const {},
+      refQueue,
+      forceTagRequired: true, // 与出站/入站同景同判：tag 语义必填，schema 宽松由 IR 收紧
+    ),
+  );
 
   // ---- 无判别 oneOf 拍平（规则 6）：Rule / DNSRule ----
   for (final name in const ['Rule', 'DNSRule']) {
@@ -240,7 +246,10 @@ class _Merged {
 /// 递归展开 oneOf/anyOf 分支列表（snell 形状：分支无 properties/allOf 但含
 /// oneOf/anyOf 时递归展开子分支）；无字段可贡献的分支被丢弃
 List<_BranchFields> _expandBranches(
-    List<Object?> branches, Map<String, dynamic> defs, Set<String> resolving) {
+  List<Object?> branches,
+  Map<String, dynamic> defs,
+  Set<String> resolving,
+) {
   final out = <_BranchFields>[];
   for (final raw in branches) {
     final node = _asMap(raw);
@@ -259,7 +268,10 @@ List<_BranchFields> _expandBranches(
 /// 拼合单个分支的字段：自身 properties/required + allOf 子块
 ///（内联子块直接并入；$ref 子块解析目标 def 后并入）
 _BranchFields? _absorbBranch(
-    Map<String, dynamic> node, Map<String, dynamic> defs, Set<String> resolving) {
+  Map<String, dynamic> node,
+  Map<String, dynamic> defs,
+  Set<String> resolving,
+) {
   final props = <String, Map<String, dynamic>>{};
   final required = <String>{};
   _absorbObject(node, props, required, defs, resolving);
@@ -267,8 +279,13 @@ _BranchFields? _absorbBranch(
   return _BranchFields(props, required);
 }
 
-void _absorbObject(Map<String, dynamic> node, Map<String, Map<String, dynamic>> props,
-    Set<String> required, Map<String, dynamic> defs, Set<String> resolving) {
+void _absorbObject(
+  Map<String, dynamic> node,
+  Map<String, Map<String, dynamic>> props,
+  Set<String> required,
+  Map<String, dynamic> defs,
+  Set<String> resolving,
+) {
   _asMap(node['properties']).forEach((k, v) => props[k] = _asMap(v));
   required.addAll(_asList(node['required']).whereType<String>());
   for (final rawSub in _asList(node['allOf'])) {
@@ -285,8 +302,13 @@ void _absorbObject(Map<String, dynamic> node, Map<String, Map<String, dynamic>> 
 /// allOf 的 $ref 子块：目标为 object def 时直接并入字段；
 /// 目标为 oneOf/anyOf 根 def（如 RuleAction）时展开后取并集，
 /// required 取交集（OR 语义下仅全分支必填的字段保持必填）
-void _absorbDefRef(String name, Map<String, Map<String, dynamic>> props,
-    Set<String> required, Map<String, dynamic> defs, Set<String> resolving) {
+void _absorbDefRef(
+  String name,
+  Map<String, Map<String, dynamic>> props,
+  Set<String> required,
+  Map<String, dynamic> defs,
+  Set<String> resolving,
+) {
   if (!defs.containsKey(name) || !resolving.add(name)) return;
   final def = _asMap(defs[name]);
   final nested = [..._asList(def['oneOf']), ..._asList(def['anyOf'])];
@@ -311,12 +333,14 @@ void _absorbDefRef(String name, Map<String, Map<String, dynamic>> props,
 /// 同组分支合并（规则 5）：字段并集、required 交集。
 /// strict = true（同判别值合并）：同 jsonName 字段基类型不同抛错；
 /// strict = false（无判别拍平）：类型冲突泛化为 Object（宽松形态）
-_Merged _mergeBranches(List<_BranchFields> branches, Map<String, dynamic> defs,
-    {required bool strict}) {
+_Merged _mergeBranches(
+  List<_BranchFields> branches,
+  Map<String, dynamic> defs, {
+  required bool strict,
+}) {
   final props = <String, Map<String, dynamic>>{};
   final baseTypes = <String, String>{};
-  var required =
-      branches.isNotEmpty ? branches.first.required.toSet() : <String>{};
+  var required = branches.isNotEmpty ? branches.first.required.toSet() : <String>{};
   for (var i = 0; i < branches.length; i++) {
     final b = branches[i];
     if (i > 0) required = required.intersection(b.required);
@@ -344,16 +368,14 @@ _Merged _flattenDef(String name, Map<String, dynamic> defs) {
   final nested = [..._asList(def['oneOf']), ..._asList(def['anyOf'])];
   final resolving = <String>{name};
   final branches = nested.isEmpty
-      ? ([_absorbBranch(def, defs, resolving)]..removeWhere((b) => b == null))
-          .cast<_BranchFields>()
+      ? ([_absorbBranch(def, defs, resolving)]..removeWhere((b) => b == null)).cast<_BranchFields>()
       : _expandBranches(nested, defs, resolving);
   return _mergeBranches(branches, defs, strict: false);
 }
 
 /// 拍平产物 -> kind: plain 的 ClassSpec，并把字段 $ref 目标入队；
 /// 纯开放映射 def（规则 11）改产出 kind: 'openMap' 的无字段 ClassSpec
-ClassSpec _flattenClass(
-    String name, Map<String, dynamic> defs, List<String> refQueue) {
+ClassSpec _flattenClass(String name, Map<String, dynamic> defs, List<String> refQueue) {
   final def = _asMap(defs[name]);
   if (_isOpenMapDef(def)) {
     return ClassSpec(
@@ -395,11 +417,13 @@ bool _isOpenMapDef(Map<String, dynamic> def) {
 
 /// oneOf 根 def 的分支按 type const 分组；def 缺失返回空表。
 /// 无 type const 的分支不属于判别收集（Rule 形状走拍平路径），跳过
-Map<String, List<_BranchFields>> _groupedByType(
-    Map<String, dynamic> defs, String defName) {
+Map<String, List<_BranchFields>> _groupedByType(Map<String, dynamic> defs, String defName) {
   final def = _asMap(defs[defName]);
   final branches = _expandBranches(
-      [..._asList(def['oneOf']), ..._asList(def['anyOf'])], defs, <String>{defName});
+    [..._asList(def['oneOf']), ..._asList(def['anyOf'])],
+    defs,
+    <String>{defName},
+  );
   final groups = <String, List<_BranchFields>>{};
   for (final b in branches) {
     final disc = _asMap(b.props['type'])['const'] as String?;
@@ -409,8 +433,11 @@ Map<String, List<_BranchFields>> _groupedByType(
   return groups;
 }
 
-void _validateWhitelist(Set<String> whitelist,
-    Map<String, List<_BranchFields>> groups, String label) {
+void _validateWhitelist(
+  Set<String> whitelist,
+  Map<String, List<_BranchFields>> groups,
+  String label,
+) {
   for (final type in whitelist) {
     if (!groups.containsKey(type)) {
       throw SchemaConflictException('$label白名单类型「$type」不在 schema 中');
@@ -423,15 +450,16 @@ void _validateWhitelist(Set<String> whitelist,
 /// forceTagRequired：tag 强制必填非空（规则 9；出站/入站/DNSServer 判别类统一适用，
 /// schema 分支 required 普遍仅 [type]，IR 层收紧是既定模式）
 List<ClassSpec> _discriminatedClasses(
-    Map<String, List<_BranchFields>> groups,
-    Set<String>? whitelist,
-    String kind,
-    String Function(String type) classNameOf,
-    Map<String, dynamic> defs,
-    List<String> mixinOrder,
-    Map<String, Set<String>> mixinKeys,
-    List<String> refQueue,
-    {required bool forceTagRequired}) {
+  Map<String, List<_BranchFields>> groups,
+  Set<String>? whitelist,
+  String kind,
+  String Function(String type) classNameOf,
+  Map<String, dynamic> defs,
+  List<String> mixinOrder,
+  Map<String, Set<String>> mixinKeys,
+  List<String> refQueue, {
+  required bool forceTagRequired,
+}) {
   final out = <ClassSpec>[];
   groups.forEach((type, branches) {
     if (whitelist != null && !whitelist.contains(type)) return;
@@ -449,16 +477,17 @@ List<ClassSpec> _discriminatedClasses(
     merged.props.forEach((name, _) {
       if (removed.contains(name)) return; // type 不进字段；mixin 字段已吸收
       final forceRequired = forceTagRequired && name == 'tag';
-      fields.add(_fieldSpec(merged, name,
-          forceNullable: false, forceRequired: forceRequired));
+      fields.add(_fieldSpec(merged, name, forceNullable: false, forceRequired: forceRequired));
     });
-    out.add(ClassSpec(
-      className: classNameOf(type),
-      typeName: type,
-      ownFields: fields,
-      mixins: absorbed,
-      kind: kind,
-    ));
+    out.add(
+      ClassSpec(
+        className: classNameOf(type),
+        typeName: type,
+        ownFields: fields,
+        mixins: absorbed,
+        kind: kind,
+      ),
+    );
   });
   return out;
 }
@@ -469,13 +498,16 @@ List<ClassSpec> _discriminatedClasses(
 
 List<FieldSpec> _toFieldSpecs(_Merged merged, {required bool forceNullable}) {
   return [
-    for (final name in merged.props.keys)
-      _fieldSpec(merged, name, forceNullable: forceNullable),
+    for (final name in merged.props.keys) _fieldSpec(merged, name, forceNullable: forceNullable),
   ];
 }
 
-FieldSpec _fieldSpec(_Merged merged, String name,
-    {required bool forceNullable, bool forceRequired = false}) {
+FieldSpec _fieldSpec(
+  _Merged merged,
+  String name, {
+  required bool forceNullable,
+  bool forceRequired = false,
+}) {
   final base = merged.baseTypes[name]!;
   final req = forceRequired || (!forceNullable && merged.required.contains(name));
   return FieldSpec(
@@ -489,8 +521,7 @@ FieldSpec _fieldSpec(_Merged merged, String name,
 String _nullable(String t) => t.endsWith('?') ? t : '$t?';
 
 /// 字段级类型映射（规则 8 映射表），返回基类型（不含可空性）
-String _mapType(Map<String, dynamic> node, Map<String, dynamic> defs,
-    {required bool isListItem}) {
+String _mapType(Map<String, dynamic> node, Map<String, dynamic> defs, {required bool isListItem}) {
   final ref = node[r'$ref'] as String?;
   if (ref != null) return _mapRef(ref, defs);
   if (node.containsKey('const')) {
@@ -521,8 +552,7 @@ String _mapType(Map<String, dynamic> node, Map<String, dynamic> defs,
   if (node.containsKey('anyOf') || node.containsKey('oneOf')) {
     return 'Object'; // 字段级二义（network / routing_mark / udp_over_tcp 等）
   }
-  throw SchemaConflictException(
-      '未知 schema 形状（${_pos(isListItem)}）：${node.keys.toList()}');
+  throw SchemaConflictException('未知 schema 形状（${_pos(isListItem)}）：${node.keys.toList()}');
 }
 
 /// $ref 目标 def 的类型映射：
@@ -553,8 +583,11 @@ bool _allBranchesObject(Map<String, dynamic> def) {
 /// 从字段节点收集应作为 plain 类收集的 $ref 目标：
 /// 仅 object 形状 / 全 object 分支的 def；数组看 items；
 /// 字段级 union（anyOf/oneOf）不深入（其字段整体映射为 Object）
-void _collectRefTargets(Map<String, Map<String, dynamic>> props,
-    Map<String, dynamic> defs, List<String> out) {
+void _collectRefTargets(
+  Map<String, Map<String, dynamic>> props,
+  Map<String, dynamic> defs,
+  List<String> out,
+) {
   void walk(Map<String, dynamic> node) {
     final ref = node[r'$ref'] as String?;
     if (ref != null) {

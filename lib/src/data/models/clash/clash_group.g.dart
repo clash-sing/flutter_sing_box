@@ -15,12 +15,11 @@ ClashGroup _$ClashGroupFromJson(Map<String, dynamic> json) => ClashGroup(
   tolerance: ClashGroup._toleranceFromJson(json['tolerance']),
 );
 
-Map<String, dynamic> _$ClashGroupToJson(ClashGroup instance) =>
-    <String, dynamic>{
-      'name': instance.name,
-      'type': instance.type,
-      'proxies': instance.proxies,
-      'url': ?instance.url,
-      'interval': ?instance.interval,
-      'tolerance': ?instance.tolerance,
-    };
+Map<String, dynamic> _$ClashGroupToJson(ClashGroup instance) => <String, dynamic>{
+  'name': instance.name,
+  'type': instance.type,
+  'proxies': instance.proxies,
+  'url': ?instance.url,
+  'interval': ?instance.interval,
+  'tolerance': ?instance.tolerance,
+};

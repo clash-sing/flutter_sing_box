@@ -14,12 +14,15 @@ class ExperimentalOptions {
   /// 对应 JSON 键 `cache_file`，可空（null 不参与序列化）。
   @JsonKey(name: 'cache_file')
   CacheFileOptions? cacheFile;
+
   /// 对应 JSON 键 `clash_api`，可空（null 不参与序列化）。
   @JsonKey(name: 'clash_api')
   ClashAPIOptions? clashApi;
+
   /// 对应 JSON 键 `v2ray_api`，可空（null 不参与序列化）。
   @JsonKey(name: 'v2ray_api')
   V2RayAPIOptions? v2rayApi;
+
   /// 对应 JSON 键 `debug`，可空（null 不参与序列化）。
   DebugOptions? debug;
 

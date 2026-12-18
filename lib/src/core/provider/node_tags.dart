@@ -40,9 +40,8 @@ class NodeTags {
 
   /// 把成员列表里发生过改名的原名替换成 [uniquify] 返回的最终节点名列表，
   /// 保持顺序、去掉重复，重名或被避让改名的节点都还能选到。
-  static List<String> expand(List<String> members, Map<String, List<String>> renamed) =>
-      <String>{
-        for (final tag in members)
-          if (renamed[tag] case final tags?) ...tags else tag,
-      }.toList();
+  static List<String> expand(List<String> members, Map<String, List<String>> renamed) => <String>{
+    for (final tag in members)
+      if (renamed[tag] case final tags?) ...tags else tag,
+  }.toList();
 }

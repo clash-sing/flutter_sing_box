@@ -92,11 +92,7 @@ class _FakeConfigPortPatcher extends ConfigPortPatcher {
   }
 
   @override
-  Future<bool> patch(
-    String configPath, {
-    required int? mixed,
-    required int? clashApi,
-  }) async {
+  Future<bool> patch(String configPath, {required int? mixed, required int? clashApi}) async {
     patches.add((mixed: mixed, clashApi: clashApi));
     return patchResult;
   }
@@ -115,13 +111,13 @@ PortResolver _fakeResolver({bool Function(int port)? available, List<int>? probe
 }
 
 HelperConfig _configOf(int port) => HelperConfig(
-      helperServiceName: 'test',
-      helperServiceDisplayName: 'test',
-      helperServiceDescription: 'test',
-      singBoxExecute: 'test.exe',
-      singBoxConfig: 'config.json',
-      helperPort: port,
-    );
+  helperServiceName: 'test',
+  helperServiceDisplayName: 'test',
+  helperServiceDescription: 'test',
+  singBoxExecute: 'test.exe',
+  singBoxConfig: 'config.json',
+  helperPort: port,
+);
 
 void main() {
   setUp(() {
@@ -844,10 +840,7 @@ void main() {
       final patcher = _FakeConfigPortPatcher(
         parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
       );
-      final client = HelperHttpClient.forTest(
-        () async => _configOf(fake.port),
-        patcher: patcher,
-      );
+      final client = HelperHttpClient.forTest(() async => _configOf(fake.port), patcher: patcher);
 
       await client.status();
       await Future<void>.delayed(Duration.zero);
@@ -865,10 +858,7 @@ void main() {
       final patcher = _FakeConfigPortPatcher(
         parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
       );
-      final client = HelperHttpClient.forTest(
-        () async => _configOf(fake.port),
-        patcher: patcher,
-      );
+      final client = HelperHttpClient.forTest(() async => _configOf(fake.port), patcher: patcher);
 
       await client.status();
       await Future<void>.delayed(Duration.zero);
@@ -886,10 +876,7 @@ void main() {
       final patcher = _FakeConfigPortPatcher(
         parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
       );
-      final client = HelperHttpClient.forTest(
-        () async => _configOf(fake.port),
-        patcher: patcher,
-      );
+      final client = HelperHttpClient.forTest(() async => _configOf(fake.port), patcher: patcher);
 
       await client.status();
       await Future<void>.delayed(Duration.zero);
@@ -908,10 +895,7 @@ void main() {
       final patcher = _FakeConfigPortPatcher(
         parsed: const ConfigPorts(mixed: 8890, clashApi: 9090),
       );
-      final client = HelperHttpClient.forTest(
-        () async => _configOf(fake.port),
-        patcher: patcher,
-      );
+      final client = HelperHttpClient.forTest(() async => _configOf(fake.port), patcher: patcher);
 
       await client.status();
       await Future<void>.delayed(Duration.zero);
@@ -927,10 +911,7 @@ void main() {
       final fake = await _FakeHelperServer.start('running');
       addTearDown(() => fake.server.close(force: true));
       final patcher = _FakeConfigPortPatcher(parsed: null);
-      final client = HelperHttpClient.forTest(
-        () async => _configOf(fake.port),
-        patcher: patcher,
-      );
+      final client = HelperHttpClient.forTest(() async => _configOf(fake.port), patcher: patcher);
 
       await client.status();
       await Future<void>.delayed(Duration.zero);

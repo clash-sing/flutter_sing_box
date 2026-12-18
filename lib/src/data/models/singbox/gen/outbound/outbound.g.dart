@@ -35,51 +35,50 @@ AnytlsOutbound _$AnytlsOutboundFromJson(Map<String, dynamic> json) =>
           ? null
           : OutboundTLSOptions.fromJson(json['tls'] as Map<String, dynamic>)
       ..password = json['password'] as String?
-      ..idleSessionCheckInterval =
-          json['idle_session_check_interval'] as String?
+      ..idleSessionCheckInterval = json['idle_session_check_interval'] as String?
       ..idleSessionTimeout = json['idle_session_timeout'] as String?
       ..minIdleSession = (json['min_idle_session'] as num?)?.toInt()
       ..clientMetadata = json['client_metadata'] as String?;
 
-Map<String, dynamic> _$AnytlsOutboundToJson(AnytlsOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'tls': ?instance.tls?.toJson(),
-      'password': ?instance.password,
-      'idle_session_check_interval': ?instance.idleSessionCheckInterval,
-      'idle_session_timeout': ?instance.idleSessionTimeout,
-      'min_idle_session': ?instance.minIdleSession,
-      'client_metadata': ?instance.clientMetadata,
-    };
+Map<String, dynamic> _$AnytlsOutboundToJson(AnytlsOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'tls': ?instance.tls?.toJson(),
+  'password': ?instance.password,
+  'idle_session_check_interval': ?instance.idleSessionCheckInterval,
+  'idle_session_timeout': ?instance.idleSessionTimeout,
+  'min_idle_session': ?instance.minIdleSession,
+  'client_metadata': ?instance.clientMetadata,
+};
 
 BlockOutbound _$BlockOutboundFromJson(Map<String, dynamic> json) =>
     BlockOutbound(tag: json['tag'] as String);
 
-Map<String, dynamic> _$BlockOutboundToJson(BlockOutbound instance) =>
-    <String, dynamic>{'tag': instance.tag};
+Map<String, dynamic> _$BlockOutboundToJson(BlockOutbound instance) => <String, dynamic>{
+  'tag': instance.tag,
+};
 
 DirectOutbound _$DirectOutboundFromJson(Map<String, dynamic> json) =>
     DirectOutbound(tag: json['tag'] as String)
@@ -105,31 +104,30 @@ DirectOutbound _$DirectOutboundFromJson(Map<String, dynamic> json) =>
       ..fallbackNetworkType = json['fallback_network_type']
       ..fallbackDelay = json['fallback_delay'] as String?;
 
-Map<String, dynamic> _$DirectOutboundToJson(DirectOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-    };
+Map<String, dynamic> _$DirectOutboundToJson(DirectOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+};
 
 HttpOutbound _$HttpOutboundFromJson(Map<String, dynamic> json) =>
     HttpOutbound(tag: json['tag'] as String)
@@ -166,38 +164,37 @@ HttpOutbound _$HttpOutboundFromJson(Map<String, dynamic> json) =>
           ? null
           : HTTPHeader.fromJson(json['headers'] as Map<String, dynamic>);
 
-Map<String, dynamic> _$HttpOutboundToJson(HttpOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'username': ?instance.username,
-      'password': ?instance.password,
-      'tls': ?instance.tls?.toJson(),
-      'path': ?instance.path,
-      'headers': ?instance.headers?.toJson(),
-    };
+Map<String, dynamic> _$HttpOutboundToJson(HttpOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'username': ?instance.username,
+  'password': ?instance.password,
+  'tls': ?instance.tls?.toJson(),
+  'path': ?instance.path,
+  'headers': ?instance.headers?.toJson(),
+};
 
 HysteriaOutbound _$HysteriaOutboundFromJson(Map<String, dynamic> json) =>
     HysteriaOutbound(tag: json['tag'] as String)
@@ -245,51 +242,50 @@ HysteriaOutbound _$HysteriaOutboundFromJson(Map<String, dynamic> json) =>
       ..initialPacketSize = (json['initial_packet_size'] as num?)?.toInt()
       ..disablePathMtuDiscovery = json['disable_path_mtu_discovery'] as bool?;
 
-Map<String, dynamic> _$HysteriaOutboundToJson(HysteriaOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'server_ports': ?instance.serverPorts,
-      'hop_interval': ?instance.hopInterval,
-      'up': ?instance.up,
-      'up_mbps': ?instance.upMbps,
-      'down': ?instance.down,
-      'down_mbps': ?instance.downMbps,
-      'obfs': ?instance.obfs,
-      'auth': ?instance.auth,
-      'auth_str': ?instance.authStr,
-      'network': ?instance.network,
-      'tls': ?instance.tls?.toJson(),
-      'idle_timeout': ?instance.idleTimeout,
-      'keep_alive_period': ?instance.keepAlivePeriod,
-      'stream_receive_window': ?instance.streamReceiveWindow,
-      'connection_receive_window': ?instance.connectionReceiveWindow,
-      'max_concurrent_streams': ?instance.maxConcurrentStreams,
-      'initial_packet_size': ?instance.initialPacketSize,
-      'disable_path_mtu_discovery': ?instance.disablePathMtuDiscovery,
-    };
+Map<String, dynamic> _$HysteriaOutboundToJson(HysteriaOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'server_ports': ?instance.serverPorts,
+  'hop_interval': ?instance.hopInterval,
+  'up': ?instance.up,
+  'up_mbps': ?instance.upMbps,
+  'down': ?instance.down,
+  'down_mbps': ?instance.downMbps,
+  'obfs': ?instance.obfs,
+  'auth': ?instance.auth,
+  'auth_str': ?instance.authStr,
+  'network': ?instance.network,
+  'tls': ?instance.tls?.toJson(),
+  'idle_timeout': ?instance.idleTimeout,
+  'keep_alive_period': ?instance.keepAlivePeriod,
+  'stream_receive_window': ?instance.streamReceiveWindow,
+  'connection_receive_window': ?instance.connectionReceiveWindow,
+  'max_concurrent_streams': ?instance.maxConcurrentStreams,
+  'initial_packet_size': ?instance.initialPacketSize,
+  'disable_path_mtu_discovery': ?instance.disablePathMtuDiscovery,
+};
 
 Hysteria2Outbound _$Hysteria2OutboundFromJson(Map<String, dynamic> json) =>
     Hysteria2Outbound(tag: json['tag'] as String)
@@ -341,53 +337,52 @@ Hysteria2Outbound _$Hysteria2OutboundFromJson(Map<String, dynamic> json) =>
           ? null
           : Hysteria2Realm.fromJson(json['realm'] as Map<String, dynamic>);
 
-Map<String, dynamic> _$Hysteria2OutboundToJson(Hysteria2Outbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'server_ports': ?instance.serverPorts,
-      'hop_interval': ?instance.hopInterval,
-      'hop_interval_max': ?instance.hopIntervalMax,
-      'up_mbps': ?instance.upMbps,
-      'down_mbps': ?instance.downMbps,
-      'obfs': ?instance.obfs,
-      'password': ?instance.password,
-      'network': ?instance.network,
-      'tls': ?instance.tls?.toJson(),
-      'idle_timeout': ?instance.idleTimeout,
-      'keep_alive_period': ?instance.keepAlivePeriod,
-      'stream_receive_window': ?instance.streamReceiveWindow,
-      'connection_receive_window': ?instance.connectionReceiveWindow,
-      'max_concurrent_streams': ?instance.maxConcurrentStreams,
-      'initial_packet_size': ?instance.initialPacketSize,
-      'disable_path_mtu_discovery': ?instance.disablePathMtuDiscovery,
-      'bbr_profile': ?instance.bbrProfile,
-      'brutal_debug': ?instance.brutalDebug,
-      'disable_chrome_parrot': ?instance.disableChromeParrot,
-      'realm': ?instance.realm?.toJson(),
-    };
+Map<String, dynamic> _$Hysteria2OutboundToJson(Hysteria2Outbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'server_ports': ?instance.serverPorts,
+  'hop_interval': ?instance.hopInterval,
+  'hop_interval_max': ?instance.hopIntervalMax,
+  'up_mbps': ?instance.upMbps,
+  'down_mbps': ?instance.downMbps,
+  'obfs': ?instance.obfs,
+  'password': ?instance.password,
+  'network': ?instance.network,
+  'tls': ?instance.tls?.toJson(),
+  'idle_timeout': ?instance.idleTimeout,
+  'keep_alive_period': ?instance.keepAlivePeriod,
+  'stream_receive_window': ?instance.streamReceiveWindow,
+  'connection_receive_window': ?instance.connectionReceiveWindow,
+  'max_concurrent_streams': ?instance.maxConcurrentStreams,
+  'initial_packet_size': ?instance.initialPacketSize,
+  'disable_path_mtu_discovery': ?instance.disablePathMtuDiscovery,
+  'bbr_profile': ?instance.bbrProfile,
+  'brutal_debug': ?instance.brutalDebug,
+  'disable_chrome_parrot': ?instance.disableChromeParrot,
+  'realm': ?instance.realm?.toJson(),
+};
 
 NaiveOutbound _$NaiveOutboundFromJson(Map<String, dynamic> json) =>
     NaiveOutbound(tag: json['tag'] as String)
@@ -429,60 +424,55 @@ NaiveOutbound _$NaiveOutboundFromJson(Map<String, dynamic> json) =>
           ? null
           : OutboundTLSOptions.fromJson(json['tls'] as Map<String, dynamic>);
 
-Map<String, dynamic> _$NaiveOutboundToJson(NaiveOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'username': ?instance.username,
-      'password': ?instance.password,
-      'insecure_concurrency': ?instance.insecureConcurrency,
-      'extra_headers': ?instance.extraHeaders?.toJson(),
-      'stream_receive_window': ?instance.streamReceiveWindow,
-      'udp_over_tcp': ?instance.udpOverTcp,
-      'quic': ?instance.quic,
-      'quic_congestion_control': ?instance.quicCongestionControl,
-      'quic_session_receive_window': ?instance.quicSessionReceiveWindow,
-      'tls': ?instance.tls?.toJson(),
-    };
+Map<String, dynamic> _$NaiveOutboundToJson(NaiveOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'username': ?instance.username,
+  'password': ?instance.password,
+  'insecure_concurrency': ?instance.insecureConcurrency,
+  'extra_headers': ?instance.extraHeaders?.toJson(),
+  'stream_receive_window': ?instance.streamReceiveWindow,
+  'udp_over_tcp': ?instance.udpOverTcp,
+  'quic': ?instance.quic,
+  'quic_congestion_control': ?instance.quicCongestionControl,
+  'quic_session_receive_window': ?instance.quicSessionReceiveWindow,
+  'tls': ?instance.tls?.toJson(),
+};
 
 SelectorOutbound _$SelectorOutboundFromJson(Map<String, dynamic> json) =>
     SelectorOutbound(tag: json['tag'] as String)
-      ..outbounds = (json['outbounds'] as List<dynamic>?)
-          ?.map((e) => e as String)
-          .toList()
+      ..outbounds = (json['outbounds'] as List<dynamic>?)?.map((e) => e as String).toList()
       ..default_ = json['default'] as String?
-      ..interruptExistConnections =
-          json['interrupt_exist_connections'] as bool?;
+      ..interruptExistConnections = json['interrupt_exist_connections'] as bool?;
 
-Map<String, dynamic> _$SelectorOutboundToJson(SelectorOutbound instance) =>
-    <String, dynamic>{
-      'tag': instance.tag,
-      'outbounds': ?instance.outbounds,
-      'default': ?instance.default_,
-      'interrupt_exist_connections': ?instance.interruptExistConnections,
-    };
+Map<String, dynamic> _$SelectorOutboundToJson(SelectorOutbound instance) => <String, dynamic>{
+  'tag': instance.tag,
+  'outbounds': ?instance.outbounds,
+  'default': ?instance.default_,
+  'interrupt_exist_connections': ?instance.interruptExistConnections,
+};
 
 ShadowsocksOutbound _$ShadowsocksOutboundFromJson(Map<String, dynamic> json) =>
     ShadowsocksOutbound(tag: json['tag'] as String)
@@ -517,13 +507,9 @@ ShadowsocksOutbound _$ShadowsocksOutboundFromJson(Map<String, dynamic> json) =>
       ..udpOverTcp = json['udp_over_tcp']
       ..multiplex = json['multiplex'] == null
           ? null
-          : OutboundMultiplexOptions.fromJson(
-              json['multiplex'] as Map<String, dynamic>,
-            );
+          : OutboundMultiplexOptions.fromJson(json['multiplex'] as Map<String, dynamic>);
 
-Map<String, dynamic> _$ShadowsocksOutboundToJson(
-  ShadowsocksOutbound instance,
-) => <String, dynamic>{
+Map<String, dynamic> _$ShadowsocksOutboundToJson(ShadowsocksOutbound instance) => <String, dynamic>{
   'detour': ?instance.detour,
   'bind_interface': ?instance.bindInterface,
   'inet4_bind_address': ?instance.inet4BindAddress,
@@ -588,42 +574,38 @@ ShadowtlsOutbound _$ShadowtlsOutboundFromJson(Map<String, dynamic> json) =>
           ? null
           : OutboundTLSOptions.fromJson(json['tls'] as Map<String, dynamic>);
 
-Map<String, dynamic> _$ShadowtlsOutboundToJson(ShadowtlsOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'version': ?instance.version,
-      'password': ?instance.password,
-      'tls': ?instance.tls?.toJson(),
-    };
+Map<String, dynamic> _$ShadowtlsOutboundToJson(ShadowtlsOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'version': ?instance.version,
+  'password': ?instance.password,
+  'tls': ?instance.tls?.toJson(),
+};
 
 SnellOutbound _$SnellOutboundFromJson(Map<String, dynamic> json) =>
-    SnellOutbound(
-        tag: json['tag'] as String,
-        version: (json['version'] as num).toInt(),
-      )
+    SnellOutbound(tag: json['tag'] as String, version: (json['version'] as num).toInt())
       ..detour = json['detour'] as String?
       ..bindInterface = json['bind_interface'] as String?
       ..inet4BindAddress = json['inet4_bind_address'] as String?
@@ -655,41 +637,40 @@ SnellOutbound _$SnellOutboundFromJson(Map<String, dynamic> json) =>
       ..obfsHost = json['obfs_host'] as String?
       ..mode = json['mode'] as String?;
 
-Map<String, dynamic> _$SnellOutboundToJson(SnellOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'version': instance.version,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'psk': ?instance.psk,
-      'userkey': ?instance.userkey,
-      'reuse': ?instance.reuse,
-      'network': ?instance.network,
-      'obfs_mode': ?instance.obfsMode,
-      'obfs_host': ?instance.obfsHost,
-      'mode': ?instance.mode,
-    };
+Map<String, dynamic> _$SnellOutboundToJson(SnellOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'version': instance.version,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'psk': ?instance.psk,
+  'userkey': ?instance.userkey,
+  'reuse': ?instance.reuse,
+  'network': ?instance.network,
+  'obfs_mode': ?instance.obfsMode,
+  'obfs_host': ?instance.obfsHost,
+  'mode': ?instance.mode,
+};
 
 SocksOutbound _$SocksOutboundFromJson(Map<String, dynamic> json) =>
     SocksOutbound(tag: json['tag'] as String)
@@ -722,38 +703,37 @@ SocksOutbound _$SocksOutboundFromJson(Map<String, dynamic> json) =>
       ..network = json['network']
       ..udpOverTcp = json['udp_over_tcp'];
 
-Map<String, dynamic> _$SocksOutboundToJson(SocksOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'version': ?instance.version,
-      'username': ?instance.username,
-      'password': ?instance.password,
-      'network': ?instance.network,
-      'udp_over_tcp': ?instance.udpOverTcp,
-    };
+Map<String, dynamic> _$SocksOutboundToJson(SocksOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'version': ?instance.version,
+  'username': ?instance.username,
+  'password': ?instance.password,
+  'network': ?instance.network,
+  'udp_over_tcp': ?instance.udpOverTcp,
+};
 
 TrojanOutbound _$TrojanOutboundFromJson(Map<String, dynamic> json) =>
     TrojanOutbound(tag: json['tag'] as String)
@@ -787,45 +767,42 @@ TrojanOutbound _$TrojanOutboundFromJson(Map<String, dynamic> json) =>
           : OutboundTLSOptions.fromJson(json['tls'] as Map<String, dynamic>)
       ..multiplex = json['multiplex'] == null
           ? null
-          : OutboundMultiplexOptions.fromJson(
-              json['multiplex'] as Map<String, dynamic>,
-            )
+          : OutboundMultiplexOptions.fromJson(json['multiplex'] as Map<String, dynamic>)
       ..transport = json['transport'] == null
           ? null
           : V2RayTransport.fromJson(json['transport'] as Map<String, dynamic>);
 
-Map<String, dynamic> _$TrojanOutboundToJson(TrojanOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'password': ?instance.password,
-      'network': ?instance.network,
-      'tls': ?instance.tls?.toJson(),
-      'multiplex': ?instance.multiplex?.toJson(),
-      'transport': ?instance.transport?.toJson(),
-    };
+Map<String, dynamic> _$TrojanOutboundToJson(TrojanOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'password': ?instance.password,
+  'network': ?instance.network,
+  'tls': ?instance.tls?.toJson(),
+  'multiplex': ?instance.multiplex?.toJson(),
+  'transport': ?instance.transport?.toJson(),
+};
 
 TuicOutbound _$TuicOutboundFromJson(Map<String, dynamic> json) =>
     TuicOutbound(tag: json['tag'] as String)
@@ -871,72 +848,67 @@ TuicOutbound _$TuicOutboundFromJson(Map<String, dynamic> json) =>
       ..initialPacketSize = (json['initial_packet_size'] as num?)?.toInt()
       ..disablePathMtuDiscovery = json['disable_path_mtu_discovery'] as bool?;
 
-Map<String, dynamic> _$TuicOutboundToJson(TuicOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'uuid': ?instance.uuid,
-      'password': ?instance.password,
-      'congestion_control': ?instance.congestionControl,
-      'udp_relay_mode': ?instance.udpRelayMode,
-      'udp_over_stream': ?instance.udpOverStream,
-      'zero_rtt_handshake': ?instance.zeroRttHandshake,
-      'heartbeat': ?instance.heartbeat,
-      'network': ?instance.network,
-      'tls': ?instance.tls?.toJson(),
-      'idle_timeout': ?instance.idleTimeout,
-      'keep_alive_period': ?instance.keepAlivePeriod,
-      'stream_receive_window': ?instance.streamReceiveWindow,
-      'connection_receive_window': ?instance.connectionReceiveWindow,
-      'max_concurrent_streams': ?instance.maxConcurrentStreams,
-      'initial_packet_size': ?instance.initialPacketSize,
-      'disable_path_mtu_discovery': ?instance.disablePathMtuDiscovery,
-    };
+Map<String, dynamic> _$TuicOutboundToJson(TuicOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'uuid': ?instance.uuid,
+  'password': ?instance.password,
+  'congestion_control': ?instance.congestionControl,
+  'udp_relay_mode': ?instance.udpRelayMode,
+  'udp_over_stream': ?instance.udpOverStream,
+  'zero_rtt_handshake': ?instance.zeroRttHandshake,
+  'heartbeat': ?instance.heartbeat,
+  'network': ?instance.network,
+  'tls': ?instance.tls?.toJson(),
+  'idle_timeout': ?instance.idleTimeout,
+  'keep_alive_period': ?instance.keepAlivePeriod,
+  'stream_receive_window': ?instance.streamReceiveWindow,
+  'connection_receive_window': ?instance.connectionReceiveWindow,
+  'max_concurrent_streams': ?instance.maxConcurrentStreams,
+  'initial_packet_size': ?instance.initialPacketSize,
+  'disable_path_mtu_discovery': ?instance.disablePathMtuDiscovery,
+};
 
 UrltestOutbound _$UrltestOutboundFromJson(Map<String, dynamic> json) =>
     UrltestOutbound(tag: json['tag'] as String)
-      ..outbounds = (json['outbounds'] as List<dynamic>?)
-          ?.map((e) => e as String)
-          .toList()
+      ..outbounds = (json['outbounds'] as List<dynamic>?)?.map((e) => e as String).toList()
       ..url = json['url'] as String?
       ..interval = json['interval'] as String?
       ..tolerance = (json['tolerance'] as num?)?.toInt()
       ..idleTimeout = json['idle_timeout'] as String?
-      ..interruptExistConnections =
-          json['interrupt_exist_connections'] as bool?;
+      ..interruptExistConnections = json['interrupt_exist_connections'] as bool?;
 
-Map<String, dynamic> _$UrltestOutboundToJson(UrltestOutbound instance) =>
-    <String, dynamic>{
-      'tag': instance.tag,
-      'outbounds': ?instance.outbounds,
-      'url': ?instance.url,
-      'interval': ?instance.interval,
-      'tolerance': ?instance.tolerance,
-      'idle_timeout': ?instance.idleTimeout,
-      'interrupt_exist_connections': ?instance.interruptExistConnections,
-    };
+Map<String, dynamic> _$UrltestOutboundToJson(UrltestOutbound instance) => <String, dynamic>{
+  'tag': instance.tag,
+  'outbounds': ?instance.outbounds,
+  'url': ?instance.url,
+  'interval': ?instance.interval,
+  'tolerance': ?instance.tolerance,
+  'idle_timeout': ?instance.idleTimeout,
+  'interrupt_exist_connections': ?instance.interruptExistConnections,
+};
 
 VlessOutbound _$VlessOutboundFromJson(Map<String, dynamic> json) =>
     VlessOutbound(tag: json['tag'] as String)
@@ -971,48 +943,45 @@ VlessOutbound _$VlessOutboundFromJson(Map<String, dynamic> json) =>
           : OutboundTLSOptions.fromJson(json['tls'] as Map<String, dynamic>)
       ..multiplex = json['multiplex'] == null
           ? null
-          : OutboundMultiplexOptions.fromJson(
-              json['multiplex'] as Map<String, dynamic>,
-            )
+          : OutboundMultiplexOptions.fromJson(json['multiplex'] as Map<String, dynamic>)
       ..transport = json['transport'] == null
           ? null
           : V2RayTransport.fromJson(json['transport'] as Map<String, dynamic>)
       ..packetEncoding = json['packet_encoding'] as String?;
 
-Map<String, dynamic> _$VlessOutboundToJson(VlessOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'uuid': ?instance.uuid,
-      'flow': ?instance.flow,
-      'network': ?instance.network,
-      'tls': ?instance.tls?.toJson(),
-      'multiplex': ?instance.multiplex?.toJson(),
-      'transport': ?instance.transport?.toJson(),
-      'packet_encoding': ?instance.packetEncoding,
-    };
+Map<String, dynamic> _$VlessOutboundToJson(VlessOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'uuid': ?instance.uuid,
+  'flow': ?instance.flow,
+  'network': ?instance.network,
+  'tls': ?instance.tls?.toJson(),
+  'multiplex': ?instance.multiplex?.toJson(),
+  'transport': ?instance.transport?.toJson(),
+  'packet_encoding': ?instance.packetEncoding,
+};
 
 VmessOutbound _$VmessOutboundFromJson(Map<String, dynamic> json) =>
     VmessOutbound(tag: json['tag'] as String)
@@ -1051,47 +1020,44 @@ VmessOutbound _$VmessOutboundFromJson(Map<String, dynamic> json) =>
       ..packetEncoding = json['packet_encoding'] as String?
       ..multiplex = json['multiplex'] == null
           ? null
-          : OutboundMultiplexOptions.fromJson(
-              json['multiplex'] as Map<String, dynamic>,
-            )
+          : OutboundMultiplexOptions.fromJson(json['multiplex'] as Map<String, dynamic>)
       ..transport = json['transport'] == null
           ? null
           : V2RayTransport.fromJson(json['transport'] as Map<String, dynamic>);
 
-Map<String, dynamic> _$VmessOutboundToJson(VmessOutbound instance) =>
-    <String, dynamic>{
-      'detour': ?instance.detour,
-      'bind_interface': ?instance.bindInterface,
-      'inet4_bind_address': ?instance.inet4BindAddress,
-      'inet6_bind_address': ?instance.inet6BindAddress,
-      'bind_address_no_port': ?instance.bindAddressNoPort,
-      'protect_path': ?instance.protectPath,
-      'routing_mark': ?instance.routingMark,
-      'reuse_addr': ?instance.reuseAddr,
-      'netns': ?instance.netns,
-      'connect_timeout': ?instance.connectTimeout,
-      'tcp_fast_open': ?instance.tcpFastOpen,
-      'tcp_multi_path': ?instance.tcpMultiPath,
-      'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
-      'tcp_keep_alive': ?instance.tcpKeepAlive,
-      'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
-      'udp_fragment': ?instance.udpFragment,
-      'domain_resolver': ?instance.domainResolver,
-      'network_strategy': ?instance.networkStrategy,
-      'network_type': ?instance.networkType,
-      'fallback_network_type': ?instance.fallbackNetworkType,
-      'fallback_delay': ?instance.fallbackDelay,
-      'tag': instance.tag,
-      'server': ?instance.server,
-      'server_port': ?instance.serverPort,
-      'uuid': ?instance.uuid,
-      'security': ?instance.security,
-      'alter_id': ?instance.alterId,
-      'global_padding': ?instance.globalPadding,
-      'authenticated_length': ?instance.authenticatedLength,
-      'network': ?instance.network,
-      'tls': ?instance.tls?.toJson(),
-      'packet_encoding': ?instance.packetEncoding,
-      'multiplex': ?instance.multiplex?.toJson(),
-      'transport': ?instance.transport?.toJson(),
-    };
+Map<String, dynamic> _$VmessOutboundToJson(VmessOutbound instance) => <String, dynamic>{
+  'detour': ?instance.detour,
+  'bind_interface': ?instance.bindInterface,
+  'inet4_bind_address': ?instance.inet4BindAddress,
+  'inet6_bind_address': ?instance.inet6BindAddress,
+  'bind_address_no_port': ?instance.bindAddressNoPort,
+  'protect_path': ?instance.protectPath,
+  'routing_mark': ?instance.routingMark,
+  'reuse_addr': ?instance.reuseAddr,
+  'netns': ?instance.netns,
+  'connect_timeout': ?instance.connectTimeout,
+  'tcp_fast_open': ?instance.tcpFastOpen,
+  'tcp_multi_path': ?instance.tcpMultiPath,
+  'disable_tcp_keep_alive': ?instance.disableTcpKeepAlive,
+  'tcp_keep_alive': ?instance.tcpKeepAlive,
+  'tcp_keep_alive_interval': ?instance.tcpKeepAliveInterval,
+  'udp_fragment': ?instance.udpFragment,
+  'domain_resolver': ?instance.domainResolver,
+  'network_strategy': ?instance.networkStrategy,
+  'network_type': ?instance.networkType,
+  'fallback_network_type': ?instance.fallbackNetworkType,
+  'fallback_delay': ?instance.fallbackDelay,
+  'tag': instance.tag,
+  'server': ?instance.server,
+  'server_port': ?instance.serverPort,
+  'uuid': ?instance.uuid,
+  'security': ?instance.security,
+  'alter_id': ?instance.alterId,
+  'global_padding': ?instance.globalPadding,
+  'authenticated_length': ?instance.authenticatedLength,
+  'network': ?instance.network,
+  'tls': ?instance.tls?.toJson(),
+  'packet_encoding': ?instance.packetEncoding,
+  'multiplex': ?instance.multiplex?.toJson(),
+  'transport': ?instance.transport?.toJson(),
+};

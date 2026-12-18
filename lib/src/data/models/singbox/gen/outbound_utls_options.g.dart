@@ -11,9 +11,7 @@ OutboundUTLSOptions _$OutboundUTLSOptionsFromJson(Map<String, dynamic> json) =>
       ..enabled = json['enabled'] as bool?
       ..fingerprint = json['fingerprint'] as String?;
 
-Map<String, dynamic> _$OutboundUTLSOptionsToJson(
-  OutboundUTLSOptions instance,
-) => <String, dynamic>{
+Map<String, dynamic> _$OutboundUTLSOptionsToJson(OutboundUTLSOptions instance) => <String, dynamic>{
   'enabled': ?instance.enabled,
   'fingerprint': ?instance.fingerprint,
 };

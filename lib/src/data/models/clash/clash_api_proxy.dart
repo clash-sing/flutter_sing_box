@@ -7,15 +7,20 @@ part 'clash_api_proxy.g.dart';
 class ClashApiProxy {
   /// 条目类型（`Shadowsocks` / `Selector` / `URLTest` 等）。
   final String type;
+
   /// 条目名。
   final String name;
+
   /// 是否支持 UDP。
   final bool udp;
+
   /// 历史测速记录（对应 JSON 键 `history`）。
   @JsonKey(name: 'history')
   final List<ClashApiProxyHistory> histories;
+
   /// 分组当前选中项（仅分组条目非空）。
   final String? now;
+
   /// 分组成员列表（仅分组条目非空）。
   final List<String>? all;
 
@@ -31,6 +36,7 @@ class ClashApiProxy {
 
   /// 从 JSON 反序列化。
   factory ClashApiProxy.fromJson(Map<String, dynamic> json) => _$ClashApiProxyFromJson(json);
+
   /// 序列化为 JSON。
   Map<String, dynamic> toJson() => _$ClashApiProxyToJson(this);
 }
@@ -41,6 +47,7 @@ class ClashApiProxyHistory {
   /// 示例：2026-07-25T11:17:57.4471785+08:00
   /// 测速时刻（ISO 8601 字符串）。
   final String time;
+
   /// 时延（毫秒）。
   final int delay;
 
@@ -53,6 +60,7 @@ class ClashApiProxyHistory {
   /// 从 JSON 反序列化。
   factory ClashApiProxyHistory.fromJson(Map<String, dynamic> json) =>
       _$ClashApiProxyHistoryFromJson(json);
+
   /// 序列化为 JSON。
   Map<String, dynamic> toJson() => _$ClashApiProxyHistoryToJson(this);
 }

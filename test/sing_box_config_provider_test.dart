@@ -4,8 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 // 旧拍平模型（SingBox 等重名导出）已不再使用，hide 后从 gen 导入
-import 'package:flutter_sing_box/flutter_sing_box.dart'
-    hide Inbound, Outbound, RuleSet, SingBox;
+import 'package:flutter_sing_box/flutter_sing_box.dart' hide Inbound, Outbound, RuleSet, SingBox;
 import 'package:flutter_sing_box/src/data/models/singbox/gen/index.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -18,24 +17,25 @@ void main() {
     // 'flutter/assets' 通道 mock，按 asset key 直接读插件仓库内真实文件
     // （key 形如 packages/flutter_sing_box/assets/...，映射回仓库相对路径）
     TestWidgetsFlutterBinding.ensureInitialized();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMessageHandler('flutter/assets', (ByteData? message) async {
-      final key = utf8.decode(message!.buffer.asUint8List());
-      final file = File(key.replaceFirst(RegExp(r'^packages/[^/]+/'), ''));
-      if (!file.existsSync()) return null;
-      final bytes = utf8.encode(file.readAsStringSync());
-      return ByteData.view(Uint8List.fromList(bytes).buffer);
-    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(
+      'flutter/assets',
+      (ByteData? message) async {
+        final key = utf8.decode(message!.buffer.asUint8List());
+        final file = File(key.replaceFirst(RegExp(r'^packages/[^/]+/'), ''));
+        if (!file.existsSync()) return null;
+        final bytes = utf8.encode(file.readAsStringSync());
+        return ByteData.view(Uint8List.fromList(bytes).buffer);
+      },
+    );
     SingBoxSchemaValidator.resetCache();
     // 预热实例缓存：注入文件读取，避免纯 dart 测试走 rootBundle
     await SingBoxSchemaValidator.instance(
-      assetLoader: (_) => File(
-        kSingBoxSchemaAsset.replaceFirst('packages/flutter_sing_box/', ''),
-      ).readAsString(),
+      assetLoader: (_) =>
+          File(kSingBoxSchemaAsset.replaceFirst('packages/flutter_sing_box/', '')).readAsString(),
     );
-    templateMap = jsonDecode(
-      File('assets/configs/singbox_config_template.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
+    templateMap =
+        jsonDecode(File('assets/configs/singbox_config_template.json').readAsStringSync())
+            as Map<String, dynamic>;
   });
 
   group('SingBoxConfigProvider.validateOrLog', () {
@@ -80,9 +80,7 @@ void main() {
           'routing_mark': -1,
         });
 
-        await SingBoxConfigProvider.validateOrLog(
-          SingBox.fromJson(broken),
-        );
+        await SingBoxConfigProvider.validateOrLog(SingBox.fromJson(broken));
 
         final log = captured.join('\n');
         // 汇总错误本体仍在
@@ -145,28 +143,14 @@ void main() {
       final broken = _deepCopy(templateMap);
       broken['route'] = 'not-a-map';
       broken['outbounds'] = [
-        {'tag': 'g', 'type': 'selector', 'outbounds': ['vm1', 'vm2']},
         {
-          'tag': 'vm1',
-          'type': 'vmess',
-          'server': 'a.com',
-          'server_port': 1,
-          'uuid': 'u1',
+          'tag': 'g',
+          'type': 'selector',
+          'outbounds': ['vm1', 'vm2'],
         },
-        {
-          'tag': 'vm2',
-          'type': 'vmess',
-          'server': 'b.com',
-          'server_port': 2,
-          'uuid': 'u2',
-        },
-        {
-          'tag': 'wg',
-          'type': 'wireguard',
-          'server': 'c.com',
-          'server_port': 3,
-          'private_key': 'k',
-        },
+        {'tag': 'vm1', 'type': 'vmess', 'server': 'a.com', 'server_port': 1, 'uuid': 'u1'},
+        {'tag': 'vm2', 'type': 'vmess', 'server': 'b.com', 'server_port': 2, 'uuid': 'u2'},
+        {'tag': 'wg', 'type': 'wireguard', 'server': 'c.com', 'server_port': 3, 'private_key': 'k'},
         {'tag': 'bk', 'type': 'block'},
       ];
 
@@ -230,7 +214,11 @@ proxy-groups:
     Map<String, dynamic> fallbackSubscription(List<Map<String, dynamic>> servers) => {
       'dns': {'servers': servers, 'rules': []},
       'outbounds': [
-        {'tag': 'g', 'type': 'selector', 'outbounds': ['vm1', 'vm2']},
+        {
+          'tag': 'g',
+          'type': 'selector',
+          'outbounds': ['vm1', 'vm2'],
+        },
         {'tag': 'vm1', 'type': 'vmess', 'server': 'a.com', 'server_port': 1, 'uuid': 'u1'},
         {'tag': 'vm2', 'type': 'vmess', 'server': 'b.com', 'server_port': 2, 'uuid': 'u2'},
       ],
@@ -261,7 +249,11 @@ proxy-groups:
         {'tag': 'local', 'type': 'udp', 'server': '203.0.113.8'},
       ]);
       (subscription['dns'] as Map<String, dynamic>)['rules'] = [
-        {'rule_set': ['category-ads-all'], 'action': 'predefined', 'rcode': 'NOERROR'},
+        {
+          'rule_set': ['category-ads-all'],
+          'action': 'predefined',
+          'rcode': 'NOERROR',
+        },
         {
           'type': 'logical',
           'mode': 'or',
@@ -270,12 +262,23 @@ proxy-groups:
           ],
           'server': 'local',
         },
-        {'rule_set': ['geosite-cn'], 'server': 'local'},
-        {'domain_suffix': ['example.org'], 'server': 'local'},
+        {
+          'rule_set': ['geosite-cn'],
+          'server': 'local',
+        },
+        {
+          'domain_suffix': ['example.org'],
+          'server': 'local',
+        },
       ];
       subscription['route'] = {
         'rule_set': [
-          {'tag': 'category-ads-all', 'type': 'remote', 'format': 'binary', 'url': 'https://example.com/ads.srs'},
+          {
+            'tag': 'category-ads-all',
+            'type': 'remote',
+            'format': 'binary',
+            'url': 'https://example.com/ads.srs',
+          },
         ],
       };
 
@@ -286,8 +289,14 @@ proxy-groups:
       final rules = singBox.dns.rules!.map((rule) => jsonEncode(rule.toJson())).toList();
       expect(rules.where((rule) => rule.contains('category-ads-all')), isEmpty);
       expect(rules.take(2), [
-        jsonEncode({'rule_set': ['geosite-cn'], 'server': 'local'}),
-        jsonEncode({'domain_suffix': ['example.org'], 'server': 'local'}),
+        jsonEncode({
+          'rule_set': ['geosite-cn'],
+          'server': 'local',
+        }),
+        jsonEncode({
+          'domain_suffix': ['example.org'],
+          'server': 'local',
+        }),
       ]);
     });
   });
@@ -302,12 +311,19 @@ proxy-groups:
         {'tag': 'block', 'address': 'rcode://success'},
       ],
       'rules': [
-        {'outbound': ['any'], 'server': 'local'},
+        {
+          'outbound': ['any'],
+          'server': 'local',
+        },
         {'clash_mode': 'global', 'server': 'remote'},
       ],
     };
     List<Map<String, dynamic>> outbounds() => [
-      {'tag': 'g', 'type': 'selector', 'outbounds': ['vm1', 'vm2']},
+      {
+        'tag': 'g',
+        'type': 'selector',
+        'outbounds': ['vm1', 'vm2'],
+      },
       {'tag': 'vm1', 'type': 'vmess', 'server': 'a.example.com', 'server_port': 1, 'uuid': 'u1'},
       {'tag': 'vm2', 'type': 'vmess', 'server': 'b.example.com', 'server_port': 2, 'uuid': 'u2'},
       {'tag': 'direct', 'type': 'direct'},
@@ -316,8 +332,11 @@ proxy-groups:
     void expectNoLegacyServers(SingBox singBox) {
       final servers = singBox.dns.servers!;
       // 旧写法没有 type，会落进 UnknownDnsServer 原样透传，内核 1.14 整份拒收
-      expect(servers.whereType<UnknownDnsServer>(), isEmpty,
-          reason: '仍有旧写法的服务器: ${servers.map((s) => s.toJson()).toList()}');
+      expect(
+        servers.whereType<UnknownDnsServer>(),
+        isEmpty,
+        reason: '仍有旧写法的服务器: ${servers.map((s) => s.toJson()).toList()}',
+      );
       expect(servers.map((s) => s.tag), isNot(contains('block')));
     }
 
@@ -325,7 +344,11 @@ proxy-groups:
       final singBox = await SingBoxConfigProvider.provide({
         'dns': legacyDns(),
         'inbounds': [
-          {'type': 'tun', 'address': ['172.19.0.1/30'], 'auto_route': true},
+          {
+            'type': 'tun',
+            'address': ['172.19.0.1/30'],
+            'auto_route': true,
+          },
         ],
         'outbounds': outbounds(),
         'route': {'rules': []},
@@ -333,7 +356,12 @@ proxy-groups:
 
       expectNoLegacyServers(singBox);
       final remote = singBox.dns.servers!.firstWhere((s) => s.tag == 'remote');
-      expect(remote.toJson(), {'type': 'https', 'tag': 'remote', 'server': '203.0.113.1', 'detour': 'g'});
+      expect(remote.toJson(), {
+        'type': 'https',
+        'tag': 'remote',
+        'server': '203.0.113.1',
+        'detour': 'g',
+      });
     });
 
     test('回退路径：outbound 条件的规则不会变成匹配一切的规则', () async {
@@ -363,9 +391,9 @@ proxy-groups:
 
     test('面板样本：local 服务器的 detour 不再指向空 direct 出站', () async {
       for (final name in ['sb-xboard-default', 'sb-wyx-old']) {
-        final sample = jsonDecode(
-          File('tool/subcheck/verify/subs/samples/$name.json').readAsStringSync(),
-        ) as Map<String, dynamic>;
+        final sample =
+            jsonDecode(File('tool/subcheck/verify/subs/samples/$name.json').readAsStringSync())
+                as Map<String, dynamic>;
         final singBox = await SingBoxConfigProvider.provide(sample);
 
         final local = singBox.dns.servers!.firstWhere((s) => s.tag == 'local').toJson();
@@ -399,18 +427,28 @@ proxy-groups:
         ..['dns'] = {
           'servers': legacyDns()['servers'],
           'rules': [
-            {'outbound': ['vm1'], 'server': 'remote', 'disable_cache': true},
-            {'outbound': ['any'], 'server': 'local', 'rewrite_ttl': 60, 'client_subnet': '192.0.2.0/24'},
+            {
+              'outbound': ['vm1'],
+              'server': 'remote',
+              'disable_cache': true,
+            },
+            {
+              'outbound': ['any'],
+              'server': 'local',
+              'rewrite_ttl': 60,
+              'client_subnet': '192.0.2.0/24',
+            },
           ],
         }
         ..['outbounds'] = outbounds();
       (config['route'] as Map<String, dynamic>).remove('default_domain_resolver');
       final singBox = await SingBoxConfigProvider.provide(config);
 
-      expect(
-        singBox.route.toJson()['default_domain_resolver'],
-        {'server': 'local', 'rewrite_ttl': 60, 'client_subnet': '192.0.2.0/24'},
-      );
+      expect(singBox.route.toJson()['default_domain_resolver'], {
+        'server': 'local',
+        'rewrite_ttl': 60,
+        'client_subnet': '192.0.2.0/24',
+      });
       final vm1 = singBox.outbounds.firstWhere((o) => o.tag == 'vm1').toJson();
       expect(vm1['domain_resolver'], {'server': 'remote', 'disable_cache': true});
     });
@@ -425,14 +463,25 @@ proxy-groups:
           {'tag': 'local', 'address': 'https://198.51.100.5/dns-query', 'detour': 'direct'},
         ],
         'rules': [
-          {'outbound': ['any'], 'server': resolverServer},
+          {
+            'outbound': ['any'],
+            'server': resolverServer,
+          },
         ],
       },
       'inbounds': [
-        {'type': 'tun', 'address': ['172.19.0.1/30'], 'auto_route': true},
+        {
+          'type': 'tun',
+          'address': ['172.19.0.1/30'],
+          'auto_route': true,
+        },
       ],
       'outbounds': [
-        {'tag': 'g', 'type': 'selector', 'outbounds': ['vm1', 'vm2']},
+        {
+          'tag': 'g',
+          'type': 'selector',
+          'outbounds': ['vm1', 'vm2'],
+        },
         {'tag': 'vm1', 'type': 'vmess', 'server': 'a.example.com', 'server_port': 1, 'uuid': 'u1'},
         {'tag': 'vm2', 'type': 'vmess', 'server': 'b.example.com', 'server_port': 2, 'uuid': 'u2'},
         {'tag': 'direct', 'type': 'direct'},
@@ -453,7 +502,9 @@ proxy-groups:
     });
 
     test('订阅没有 route：迁移项不写解析器，回退用模板的值', () async {
-      final singBox = await SingBoxConfigProvider.provide(fallbackConfig('local', withRoute: false));
+      final singBox = await SingBoxConfigProvider.provide(
+        fallbackConfig('local', withRoute: false),
+      );
       expect(singBox.route.defaultDomainResolver, templateResolver());
     });
   });
@@ -470,13 +521,17 @@ proxy-groups:
       for (final name in RuleSetAssets.fileNames) {
         await File(p.join(ruleSetDir.path, name)).writeAsBytes([1]);
       }
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(pathProviderChannel, (call) async => tmp.path);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        pathProviderChannel,
+        (call) async => tmp.path,
+      );
     });
 
     tearDown(() async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(pathProviderChannel, null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        pathProviderChannel,
+        null,
+      );
       if (await tmp.exists()) await tmp.delete(recursive: true);
     });
 
@@ -498,8 +553,7 @@ proxy-groups:
 }
 
 /// 将若干分享链接行编码为 base64 订阅体。
-String _encodeSub(List<String> lines) =>
-    base64.encode(utf8.encode(lines.join('\n')));
+String _encodeSub(List<String> lines) => base64.encode(utf8.encode(lines.join('\n')));
 
 /// 深拷贝：jsonEncode/Decode 走一遭，避免用例间共享 templateMap 的嵌套引用。
 Map<String, dynamic> _deepCopy(Map<String, dynamic> source) =>

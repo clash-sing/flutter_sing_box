@@ -10,11 +10,14 @@ class TailscaleDNSServer extends DNSServer {
   /// 对应 JSON 键 `tag`，必填。
   @override
   String tag;
+
   /// 对应 JSON 键 `endpoint`，可空（null 不参与序列化）。
   String? endpoint;
+
   /// 对应 JSON 键 `accept_default_resolvers`，可空（null 不参与序列化）。
   @JsonKey(name: 'accept_default_resolvers')
   bool? acceptDefaultResolvers;
+
   /// 对应 JSON 键 `accept_search_domain`，可空（null 不参与序列化）。
   @JsonKey(name: 'accept_search_domain')
   bool? acceptSearchDomain;
@@ -35,6 +38,5 @@ class TailscaleDNSServer extends DNSServer {
 
   /// 序列化为 JSON；输出携带 `type` 判别键。
   @override
-  Map<String, dynamic> toJson() =>
-      {'type': typeName, ..._$TailscaleDNSServerToJson(this)};
+  Map<String, dynamic> toJson() => {'type': typeName, ..._$TailscaleDNSServerToJson(this)};
 }

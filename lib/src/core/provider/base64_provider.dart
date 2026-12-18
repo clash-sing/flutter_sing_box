@@ -109,10 +109,7 @@ class Base64Provider {
         ..serverPorts = toSingBoxServerPorts(queryParams['mport'])
         ..password = uri.userInfo
         ..obfs = queryParams['obfs']?.isNotEmpty == true
-            ? {
-                'type': queryParams['obfs']!,
-                'password': ?queryParams['obfs-password'],
-              }
+            ? {'type': queryParams['obfs']!, 'password': ?queryParams['obfs-password']}
             : null
         ..tls = (OutboundTLSOptions()
           ..alpn = _splitAlpnQuery(queryParams['alpn']) ?? ['h3']
@@ -263,8 +260,8 @@ class Base64Provider {
       final fingerprint = q['fp'];
       final utls = fingerprint?.isNotEmpty == true
           ? (OutboundUTLSOptions()
-            ..enabled = true
-            ..fingerprint = fingerprint!)
+              ..enabled = true
+              ..fingerprint = fingerprint!)
           : null;
 
       OutboundTLSOptions? tls;
@@ -276,7 +273,8 @@ class Base64Provider {
             ..serverName = sni
             // sing-box 的 reality 必须开 uTLS；链接没带 fp= 时按 Xray 的做法用 chrome 指纹
             // （Xray 的 GetFingerprint("") 返回 HelloChrome_Auto），不写的话内核拒收整份配置
-            ..utls = utls ??
+            ..utls =
+                utls ??
                 (OutboundUTLSOptions()
                   ..enabled = true
                   ..fingerprint = 'chrome')
@@ -366,23 +364,28 @@ class Base64Provider {
         return null;
       }
       final V2RayTransport? transport = switch (net) {
-        'ws' => V2RayTransport(type: OutboundTransportType.ws)
-          ..path = map['path'] as String?
-          ..headers = (map['host'] as String?)?.isNotEmpty == true
-              ? HTTPHeader({'Host': map['host']})
-              : null,
-        'grpc' => V2RayTransport(type: OutboundTransportType.grpc)
-          ..serviceName = map['path'] as String?,
-        'h2' || 'http' => V2RayTransport(type: OutboundTransportType.http)
-          ..host = map['host']
-          ..path = map['path'],
-        'httpupgrade' => V2RayTransport(type: OutboundTransportType.httpupgrade)
-          ..path = map['path'] as String?
-          ..host = map['host'],
+        'ws' =>
+          V2RayTransport(type: OutboundTransportType.ws)
+            ..path = map['path'] as String?
+            ..headers = (map['host'] as String?)?.isNotEmpty == true
+                ? HTTPHeader({'Host': map['host']})
+                : null,
+        'grpc' => V2RayTransport(
+          type: OutboundTransportType.grpc,
+        )..serviceName = map['path'] as String?,
+        'h2' || 'http' =>
+          V2RayTransport(type: OutboundTransportType.http)
+            ..host = map['host']
+            ..path = map['path'],
+        'httpupgrade' =>
+          V2RayTransport(type: OutboundTransportType.httpupgrade)
+            ..path = map['path'] as String?
+            ..host = map['host'],
         // tcp 且 type=http 时为 http 伪装传输，否则无传输层
-        _ => map['type'] == 'http'
-            ? (V2RayTransport(type: OutboundTransportType.http)..host = map['host'])
-            : null,
+        _ =>
+          map['type'] == 'http'
+              ? (V2RayTransport(type: OutboundTransportType.http)..host = map['host'])
+              : null,
       };
 
       // vmess JSON 的 tls 字段为字符串："tls" 启用，""/none 未启用
@@ -408,8 +411,8 @@ class Base64Provider {
           ..serverName = sni
           ..utls = fp?.isNotEmpty == true
               ? (OutboundUTLSOptions()
-                ..enabled = true
-                ..fingerprint = fp!)
+                  ..enabled = true
+                  ..fingerprint = fp!)
               : null;
       } else {
         tls = null;
