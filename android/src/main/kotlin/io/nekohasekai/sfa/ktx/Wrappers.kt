@@ -53,3 +53,10 @@ fun ConnectionIterator.toList(): List<LibboxConnection> = mutableListOf<LibboxCo
         add(next())
     }
 }
+
+/** IPv4 地址 [address] 所在网段（前缀长度 [prefix]）的网络地址。 */
+fun ipv4Network(address: String, prefix: Int): String {
+    val value = address.split('.').fold(0L) { acc, part -> acc shl 8 or part.toLong() }
+    val network = value ushr (32 - prefix) shl (32 - prefix)
+    return listOf(24, 16, 8, 0).joinToString(".") { (network ushr it and 0xFF).toString() }
+}
