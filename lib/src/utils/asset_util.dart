@@ -11,7 +11,6 @@ typedef AssetBytesWriter = Future<void> Function(Uint8List bytes, File dest);
 /// 文件重命名函数签名：把 [source] 重命名为 [newPath]。便于单测注入模拟异常。
 typedef AssetFileRenamer = Future<File> Function(File source, String newPath);
 
-
 /// 资产复制结果：是否成功 + bundled 字节的 sha256（成功时非空）。
 class AssetCopyResult {
   /// 构造复制结果。
@@ -76,8 +75,10 @@ abstract final class AssetUtil {
 
     try {
       final ByteData byteData = await rootBundle.load(assetPath);
-      final Uint8List bytes =
-          byteData.buffer.asUint8List(byteData.offsetInBytes, byteData.lengthInBytes);
+      final Uint8List bytes = byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
       final String digest = sha256.convert(bytes).toString();
 
       // destPath 可能是目录（文件名取 basename）或完整文件路径

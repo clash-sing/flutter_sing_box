@@ -21,17 +21,16 @@ V2RayTransport _$V2RayTransportFromJson(Map<String, dynamic> json) =>
       ..serviceName = json['service_name'] as String?
       ..permitWithoutStream = json['permit_without_stream'] as bool?;
 
-Map<String, dynamic> _$V2RayTransportToJson(V2RayTransport instance) =>
-    <String, dynamic>{
-      'type': instance.type,
-      'host': ?instance.host,
-      'path': ?instance.path,
-      'method': ?instance.method,
-      'headers': ?instance.headers?.toJson(),
-      'idle_timeout': ?instance.idleTimeout,
-      'ping_timeout': ?instance.pingTimeout,
-      'max_early_data': ?instance.maxEarlyData,
-      'early_data_header_name': ?instance.earlyDataHeaderName,
-      'service_name': ?instance.serviceName,
-      'permit_without_stream': ?instance.permitWithoutStream,
-    };
+Map<String, dynamic> _$V2RayTransportToJson(V2RayTransport instance) => <String, dynamic>{
+  'type': instance.type,
+  'host': ?instance.host,
+  'path': ?instance.path,
+  'method': ?instance.method,
+  'headers': ?instance.headers?.toJson(),
+  'idle_timeout': ?instance.idleTimeout,
+  'ping_timeout': ?instance.pingTimeout,
+  'max_early_data': ?instance.maxEarlyData,
+  'early_data_header_name': ?instance.earlyDataHeaderName,
+  'service_name': ?instance.serviceName,
+  'permit_without_stream': ?instance.permitWithoutStream,
+};

@@ -44,10 +44,7 @@ class ConfigPortPatcher {
       if (decoded is! Map<String, dynamic>) {
         return null;
       }
-      return ConfigPorts(
-        mixed: _readMixedPort(decoded),
-        clashApi: _readClashApiPort(decoded),
-      );
+      return ConfigPorts(mixed: _readMixedPort(decoded), clashApi: _readClashApiPort(decoded));
     } catch (_) {
       // 文件缺失、权限不足、JSON 非法等一律视为不可读。
       return null;
@@ -60,11 +57,7 @@ class ConfigPortPatcher {
   /// `listen_port`；[clashApi] 非 null 且 `external_controller` 存在时保留
   /// host、只替换端口。不存在的 inbound / 字段不会被新增。文件不可读或
   /// 写失败时返回 false，不抛出。
-  Future<bool> patch(
-    String configPath, {
-    required int? mixed,
-    required int? clashApi,
-  }) async {
+  Future<bool> patch(String configPath, {required int? mixed, required int? clashApi}) async {
     try {
       final File file = File(configPath);
       final Object? decoded = jsonDecode(await file.readAsString());
@@ -148,7 +141,6 @@ class ConfigPortPatcher {
       return;
     }
     // 保留 host 部分（含 IPv6 的 `[::1]:9090` 写法），只替换最后一个 `:` 后的端口。
-    clashApi['external_controller'] =
-        '${controller.substring(0, separator + 1)}$port';
+    clashApi['external_controller'] = '${controller.substring(0, separator + 1)}$port';
   }
 }

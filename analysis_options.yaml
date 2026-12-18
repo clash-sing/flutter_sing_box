@@ -9,5 +9,8 @@ analyzer:
     - linux/**
 include: package:flutter_lints/flutter.yaml
 
+formatter:
+  page_width: 100
+
 # Additional information about this file can be found
 # at https://dart.dev/guides/language/analysis-options

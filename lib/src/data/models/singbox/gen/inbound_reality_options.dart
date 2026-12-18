@@ -10,14 +10,18 @@ part 'inbound_reality_options.g.dart';
 class InboundRealityOptions {
   /// 对应 JSON 键 `enabled`，可空（null 不参与序列化）。
   bool? enabled;
+
   /// 对应 JSON 键 `handshake`，可空（null 不参与序列化）。
   InboundRealityHandshakeOptions? handshake;
+
   /// 对应 JSON 键 `private_key`，可空（null 不参与序列化）。
   @JsonKey(name: 'private_key')
   String? privateKey;
+
   /// 对应 JSON 键 `short_id`，可空（null 不参与序列化）。
   @JsonKey(name: 'short_id')
   Object? shortId;
+
   /// 对应 JSON 键 `max_time_difference`，可空（null 不参与序列化）。
   @JsonKey(name: 'max_time_difference')
   String? maxTimeDifference;

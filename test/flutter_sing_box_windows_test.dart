@@ -14,10 +14,7 @@ void main() {
   group('FlutterSingBoxWindows.clashModeStream', () {
     test('emitClashMode 后 stream 推送该模式（缓存路径）', () async {
       final platform = FlutterSingBoxWindows();
-      final mode = ClientClashMode(
-        modes: ['rule', 'global', 'direct'],
-        currentMode: 'global',
-      );
+      final mode = ClientClashMode(modes: ['rule', 'global', 'direct'], currentMode: 'global');
 
       platform.emitClashMode(mode);
 
@@ -205,8 +202,7 @@ void main() {
       Duration interval = const Duration(milliseconds: 30),
     }) {
       platform.helperWatchInterval = interval;
-      platform.helperStatusProbe =
-          probe ?? (() async => 'running');
+      platform.helperStatusProbe = probe ?? (() async => 'running');
       final events = <ProxyState>[];
       final sub = platform.proxyStateStream.listen(events.add);
       addTearDown(() async {
@@ -220,11 +216,14 @@ void main() {
       await setUpClashStub();
       final platform = FlutterSingBoxWindows();
       var probeCount = 0;
-      final events = setUpPlatform(platform, probe: () async {
-        probeCount++;
-        if (probeCount <= 2) return 'running';
-        throw Exception('connection refused');
-      });
+      final events = setUpPlatform(
+        platform,
+        probe: () async {
+          probeCount++;
+          if (probeCount <= 2) return 'running';
+          throw Exception('connection refused');
+        },
+      );
 
       await Future<void>.delayed(Duration.zero); // 收初始 stopped 重放
       platform.emitProxyState(ProxyState.started);
@@ -253,10 +252,13 @@ void main() {
       await setUpClashStub();
       final platform = FlutterSingBoxWindows();
       var probeCount = 0;
-      final events = setUpPlatform(platform, probe: () async {
-        probeCount++;
-        return 'running';
-      });
+      final events = setUpPlatform(
+        platform,
+        probe: () async {
+          probeCount++;
+          return 'running';
+        },
+      );
 
       await Future<void>.delayed(Duration.zero);
       platform.emitProxyState(ProxyState.started);
@@ -369,11 +371,7 @@ void main() {
         'libcronet.dll': {'sha256': 'c', 'size': 3},
       },
     });
-    const digests = {
-      'clash_sing_helper.exe': 'a',
-      'sing-box.exe': 'b',
-      'libcronet.dll': 'c',
-    };
+    const digests = {'clash_sing_helper.exe': 'a', 'sing-box.exe': 'b', 'libcronet.dll': 'c'};
 
     test('一致且无 .old → false', () {
       expect(
@@ -427,16 +425,17 @@ void main() {
   test('hasPendingHelperUpdate 在清单一致且无 .old 时短路，不查服务状态', () async {
     final dir = await Directory.systemTemp.createTemp('fsb_pending_');
     addTearDown(() => dir.delete(recursive: true));
-    await File(p.join(dir.path, WindowsConstants.deploymentManifestFileName))
-        .writeAsString(jsonEncode({
-      'schema': 1,
-      'helperVersion': '0.3.0',
-      'files': {
-        'clash_sing_helper.exe': {'sha256': 'a', 'size': 1},
-        'sing-box.exe': {'sha256': 'b', 'size': 2},
-        'libcronet.dll': {'sha256': 'c', 'size': 3},
-      },
-    }));
+    await File(p.join(dir.path, WindowsConstants.deploymentManifestFileName)).writeAsString(
+      jsonEncode({
+        'schema': 1,
+        'helperVersion': '0.3.0',
+        'files': {
+          'clash_sing_helper.exe': {'sha256': 'a', 'size': 1},
+          'sing-box.exe': {'sha256': 'b', 'size': 2},
+          'libcronet.dll': {'sha256': 'c', 'size': 3},
+        },
+      }),
+    );
     final platform = FlutterSingBoxWindows()
       ..storageDirectoryOverride = dir
       ..programDataBinDirOverride = dir.path

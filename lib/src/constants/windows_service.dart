@@ -5,14 +5,19 @@
 enum WindowsServiceStatus {
   /// 服务未安装
   notInstalled,
+
   /// 服务已安装但未运行
   stopped,
+
   /// 服务运行中
   running,
+
   /// helper 返回 unknown，或 stdout 未识别
   unknown,
+
   /// 调用异常 / 超时 / helper.exe 缺失 / helper.json 生成失败
   error,
+
   /// 当前平台不是 Windows
   unsupported;
 

@@ -10,11 +10,14 @@ class SelectorOutbound extends Outbound {
   /// 对应 JSON 键 `tag`，必填。
   @override
   String tag;
+
   /// 对应 JSON 键 `outbounds`，可空（null 不参与序列化）。
   List<String>? outbounds;
+
   /// 对应 JSON 键 `default`，可空（null 不参与序列化）。
   @JsonKey(name: 'default')
   String? default_;
+
   /// 对应 JSON 键 `interrupt_exist_connections`，可空（null 不参与序列化）。
   @JsonKey(name: 'interrupt_exist_connections')
   bool? interruptExistConnections;
@@ -30,11 +33,9 @@ class SelectorOutbound extends Outbound {
   String get type => typeName;
 
   /// 从 JSON 对象反序列化为本类型。
-  factory SelectorOutbound.fromJson(Map<String, dynamic> json) =>
-      _$SelectorOutboundFromJson(json);
+  factory SelectorOutbound.fromJson(Map<String, dynamic> json) => _$SelectorOutboundFromJson(json);
 
   /// 序列化为 JSON；输出携带 `type` 判别键。
   @override
-  Map<String, dynamic> toJson() =>
-      {'type': typeName, ..._$SelectorOutboundToJson(this)};
+  Map<String, dynamic> toJson() => {'type': typeName, ..._$SelectorOutboundToJson(this)};
 }

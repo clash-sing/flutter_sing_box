@@ -7,6 +7,8 @@ targets:
       # 因注解（如 @GenerateMocks）无法在本包依赖中解析而导致构建失败，故整体排除
       exclude:
         - example/**
+        # tool/subcheck/.cache 下缓存的历史提交副本同样含 example/.plugin_symlinks，一并排除
+        - tool/subcheck/.cache/**
     builders:
       json_serializable:
         options:

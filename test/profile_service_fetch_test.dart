@@ -11,14 +11,16 @@ void main() {
     // 测试环境走 'flutter/assets' 通道 mock，按 asset key 直接读插件仓库
     // 内真实文件（与 sing_box_config_provider_test 同一套路）
     TestWidgetsFlutterBinding.ensureInitialized();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMessageHandler('flutter/assets', (ByteData? message) async {
-      final key = utf8.decode(message!.buffer.asUint8List());
-      final file = File(key.replaceFirst(RegExp(r'^packages/[^/]+/'), ''));
-      if (!file.existsSync()) return null;
-      final bytes = utf8.encode(file.readAsStringSync());
-      return ByteData.view(Uint8List.fromList(bytes).buffer);
-    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(
+      'flutter/assets',
+      (ByteData? message) async {
+        final key = utf8.decode(message!.buffer.asUint8List());
+        final file = File(key.replaceFirst(RegExp(r'^packages/[^/]+/'), ''));
+        if (!file.existsSync()) return null;
+        final bytes = utf8.encode(file.readAsStringSync());
+        return ByteData.view(Uint8List.fromList(bytes).buffer);
+      },
+    );
   });
 
   group('fetchAndParse', () {
@@ -33,7 +35,11 @@ void main() {
           'dns': <String, dynamic>{},
           'inbounds': <dynamic>[],
           'outbounds': <dynamic>[
-            {'type': 'selector', 'tag': 'proxy', 'outbounds': ['direct', 'reject']},
+            {
+              'type': 'selector',
+              'tag': 'proxy',
+              'outbounds': ['direct', 'reject'],
+            },
             {'type': 'direct', 'tag': 'direct'},
             {'type': 'block', 'tag': 'reject'},
           ],
@@ -62,11 +68,7 @@ void main() {
       await expectLater(
         ProfileService().fetchAndParse(link: link),
         throwsA(
-          isA<Exception>().having(
-            (e) => e.toString(),
-            'message',
-            contains('File not exists'),
-          ),
+          isA<Exception>().having((e) => e.toString(), 'message', contains('File not exists')),
         ),
       );
     });

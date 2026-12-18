@@ -60,9 +60,7 @@ String parseLibboxVersionFromGradle(String gradleContent) {
   }
   if (versions.length > 1) {
     final sorted = versions.toList()..sort();
-    throw FormatException(
-      'build.gradle.kts 中存在多个不同的 libbox 版本：${sorted.join(', ')}',
-    );
+    throw FormatException('build.gradle.kts 中存在多个不同的 libbox 版本：${sorted.join(', ')}');
   }
   return versions.single;
 }
@@ -96,8 +94,9 @@ String? parseSingBoxVersionFromGoBinary(Uint8List bytes) {
     if (!matched) continue;
 
     final start = i + markerLen;
-    final maxEnd =
-        (start + _maxVersionBytes) < bytes.length ? start + _maxVersionBytes : bytes.length;
+    final maxEnd = (start + _maxVersionBytes) < bytes.length
+        ? start + _maxVersionBytes
+        : bytes.length;
     var end = start;
     var foundTerminator = false;
     while (end < maxEnd) {

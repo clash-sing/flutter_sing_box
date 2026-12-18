@@ -109,6 +109,7 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
 
   final _eventChannelConnectedStatus = const EventChannel('connected_status_event');
   Stream<ClientStatus>? _connectedStatusStream;
+
   /// 客户端连接状态流（EventChannel `connected_status_event`）。
   @override
   Stream<ClientStatus> get connectedStatusStream {
@@ -120,6 +121,7 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
 
   final _eventChannelGroup = const EventChannel('group_event');
   Stream<List<ClientGroup>>? _groupStream;
+
   /// 分组列表流（EventChannel `group_event`）。
   @override
   Stream<List<ClientGroup>> get groupStream {
@@ -147,6 +149,7 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
 
   final _eventChannelLog = const EventChannel('log_event');
   Stream<List<ClientLog>>? _logStream;
+
   /// 内核日志流（EventChannel `log_event`，按批推送）。
   @override
   Stream<List<ClientLog>> get logStream {
@@ -160,6 +163,7 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
 
   final _eventChannelProxyState = const EventChannel('proxy_state_event');
   Stream<ProxyState>? _proxyStateStream;
+
   /// 代理状态流（EventChannel `proxy_state_event`）；原生 error 转为带 errMessage 的 [ProxyStopped]。
   @override
   Stream<ProxyState> get proxyStateStream {

@@ -48,11 +48,28 @@ void main() {
 
     test('白名单与常量表一致', () {
       // OutboundType 常量表全集（17 项，见 Global Constraints）
-      expect(outboundWhitelist, containsAll(<String>[
-        'direct', 'selector', 'urltest', 'block',
-        'hysteria2', 'hysteria', 'anytls', 'trojan', 'vmess', 'vless',
-        'shadowsocks', 'tuic', 'naive', 'socks', 'http', 'shadowtls', 'snell',
-      ]));
+      expect(
+        outboundWhitelist,
+        containsAll(<String>[
+          'direct',
+          'selector',
+          'urltest',
+          'block',
+          'hysteria2',
+          'hysteria',
+          'anytls',
+          'trojan',
+          'vmess',
+          'vless',
+          'shadowsocks',
+          'tuic',
+          'naive',
+          'socks',
+          'http',
+          'shadowtls',
+          'snell',
+        ]),
+      );
       expect(outboundWhitelist.length, 17);
       expect(inboundWhitelist, ['tun', 'mixed']);
     });

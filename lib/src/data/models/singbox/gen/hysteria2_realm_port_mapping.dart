@@ -8,8 +8,10 @@ part 'hysteria2_realm_port_mapping.g.dart';
 class Hysteria2RealmPortMapping {
   /// 对应 JSON 键 `enabled`，可空（null 不参与序列化）。
   bool? enabled;
+
   /// 对应 JSON 键 `timeout`，可空（null 不参与序列化）。
   String? timeout;
+
   /// 对应 JSON 键 `lifetime`，可空（null 不参与序列化）。
   String? lifetime;
 

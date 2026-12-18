@@ -135,7 +135,10 @@ class SingBoxLegacyUpgrader {
       if (result != null && (result['tag'] == null || result['tag'] == '')) untagged.add(result);
       // 写了 detour 而升级后没有：detour 指向空 direct，被去掉了（见 [_upgradeDetour]）
       final detour = server['detour'];
-      if (result != null && result['server'] is String && detour is String && detour.isNotEmpty &&
+      if (result != null &&
+          result['server'] is String &&
+          detour is String &&
+          detour.isNotEmpty &&
           !result.containsKey('detour')) {
         _droppedDetours[result] = (detour, routeResolver);
       }
@@ -234,7 +237,10 @@ class SingBoxLegacyUpgrader {
   }
 
   /// 旧写法里属于拨号的字段 → 新写法的拨号字段。
-  static Map<String, dynamic> _dialerFields(Map<String, dynamic> legacy, Map<String, dynamic> config) {
+  static Map<String, dynamic> _dialerFields(
+    Map<String, dynamic> legacy,
+    Map<String, dynamic> config,
+  ) {
     final resolver = legacy['address_resolver'];
     final strategy = legacy['address_strategy'];
     final detour = _upgradeDetour(legacy['detour'], config);
@@ -242,7 +248,8 @@ class SingBoxLegacyUpgrader {
       'detour': ?detour,
       if (resolver is String && resolver.isNotEmpty)
         'domain_resolver': strategy == null ? resolver : {'server': resolver, 'strategy': strategy},
-      if (legacy['address_fallback_delay'] != null) 'fallback_delay': legacy['address_fallback_delay'],
+      if (legacy['address_fallback_delay'] != null)
+        'fallback_delay': legacy['address_fallback_delay'],
     };
   }
 
@@ -341,7 +348,9 @@ class SingBoxLegacyUpgrader {
 
   /// 时长的一段：数字（可带小数点）加单位。小数点固定了整数与小数的分界，
   /// 从上一段的结尾接着匹配（matchAsPrefix），第一次匹配失败就返回，耗时与长度线性。
-  static final RegExp _durationSegment = RegExp(r'([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h)');
+  static final RegExp _durationSegment = RegExp(
+    r'([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h)',
+  );
 
   /// 时长字符串是否等于 0：只认 "0" 或每段都是「零 + 单位」的常见写法
   /// （"0s"、"0h0m0s"、"0.0s"）。带正负号、d 单位、小数截断成 0 等罕见写法
@@ -383,7 +392,9 @@ class SingBoxLegacyUpgrader {
       value == null ||
       (_dialerKeys.contains(key) && value is List && value.isEmpty) ||
       (key == 'routing_mark' && (value == 0 || value is String && _isZeroMark(value))) ||
-      (_scalarDialerKeys.contains(key) && key != 'routing_mark' && (value == '' || value == false || value == 0)) ||
+      (_scalarDialerKeys.contains(key) &&
+          key != 'routing_mark' &&
+          (value == '' || value == false || value == 0)) ||
       (_durationDialerKeys.contains(key) && value is String && _isZeroDuration(value)) ||
       (key == 'domain_strategy' && value == 'as_is');
 
@@ -391,7 +402,9 @@ class SingBoxLegacyUpgrader {
   /// 等于未设置。1.14 对指向空 direct 的 detour 报错并拒绝启动。
   static bool isEmptyDirect(Map<String, dynamic> outbound) =>
       outbound['type'] == 'direct' &&
-      outbound.entries.every((e) => e.key == 'type' || e.key == 'tag' || _isUnsetDialerValue(e.key, e.value));
+      outbound.entries.every(
+        (e) => e.key == 'type' || e.key == 'tag' || _isUnsetDialerValue(e.key, e.value),
+      );
 
   /// 拆出主机与端口：`1.1.1.1`、`1.1.1.1:53`、`2001:db8::1`、`[2001:db8::1]:53`。
   static (String, int?)? _splitHostPort(String value) {
@@ -428,10 +441,16 @@ class SingBoxLegacyUpgrader {
 
   /// 纯 outbound 规则里除 outbound 外允许出现的键：动作与 route 动作的选项。
   /// 选项在新写法里随 domain_resolver 的对象形式保留。
-  static const Set<String> _resolverOptionKeys = {'strategy', 'disable_cache', 'rewrite_ttl', 'client_subnet'};
+  static const Set<String> _resolverOptionKeys = {
+    'strategy',
+    'disable_cache',
+    'rewrite_ttl',
+    'client_subnet',
+  };
 
   /// outbound 是 null 或空列表时不构成条件（1.13 只在非空时匹配出站）。
-  static bool _isEmptyOutbound(Object? outbound) => outbound == null || (outbound is List && outbound.isEmpty);
+  static bool _isEmptyOutbound(Object? outbound) =>
+      outbound == null || (outbound is List && outbound.isEmpty);
 
   /// 逻辑规则的子规则（任意深度）里有没有非空的 outbound 条件；空的 outbound
   /// 键顺手去掉，它不构成条件。
@@ -548,12 +567,23 @@ class SingBoxLegacyUpgrader {
       if (server is! Map<String, dynamic>) continue;
       final dropped = _droppedDetours[server];
       final host = server['server'];
-      if (dropped == null || host is! String || _isIpLiteral(host) || server.containsKey('domain_resolver')) continue;
+      if (dropped == null ||
+          host is! String ||
+          _isIpLiteral(host) ||
+          server.containsKey('domain_resolver')) {
+        continue;
+      }
       final (directTag, routeResolver) = dropped;
       final direct = outbounds is List
-          ? outbounds.whereType<Map<String, dynamic>>().where((o) => o['tag'] == directTag).firstOrNull
+          ? outbounds
+                .whereType<Map<String, dynamic>>()
+                .where((o) => o['tag'] == directTag)
+                .firstOrNull
           : null;
-      final others = servers.whereType<Map<String, dynamic>>().where((s) => !identical(s, server)).toList();
+      final others = servers
+          .whereType<Map<String, dynamic>>()
+          .where((s) => !identical(s, server))
+          .toList();
       final candidates = [
         routeResolver,
         direct?['domain_resolver'],

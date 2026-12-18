@@ -16,77 +16,99 @@ Map<String, dynamic> upgradeOne(Map<String, dynamic> server) =>
 
 /// 升级整份配置（带 outbounds、route 等），返回升级后的服务器列表。
 List<dynamic> upgradeConfig(Map<String, dynamic> config) =>
-    (SingBoxLegacyUpgrader.upgrade(config)['dns'] as Map<String, dynamic>)['servers'] as List<dynamic>;
+    (SingBoxLegacyUpgrader.upgrade(config)['dns'] as Map<String, dynamic>)['servers']
+        as List<dynamic>;
 
 void main() {
   group('DNS 服务器旧写法（address）→ 新写法（type + server）', () {
     test('https：拆出 server，默认路径 /dns-query 与默认端口 443 不写，detour 保留', () {
       expect(
-        upgradeOne({'tag': 'remote', 'address': 'https://203.0.113.1/dns-query', 'detour': 'proxy'}),
+        upgradeOne({
+          'tag': 'remote',
+          'address': 'https://203.0.113.1/dns-query',
+          'detour': 'proxy',
+        }),
         {'tag': 'remote', 'type': 'https', 'server': '203.0.113.1', 'detour': 'proxy'},
       );
     });
 
     test('https：非默认端口与路径写进 server_port / path', () {
-      expect(
-        upgradeOne({'tag': 'd', 'address': 'https://dns.example.com:8443/custom'}),
-        {'tag': 'd', 'type': 'https', 'server': 'dns.example.com', 'server_port': 8443, 'path': '/custom'},
-      );
+      expect(upgradeOne({'tag': 'd', 'address': 'https://dns.example.com:8443/custom'}), {
+        'tag': 'd',
+        'type': 'https',
+        'server': 'dns.example.com',
+        'server_port': 8443,
+        'path': '/custom',
+      });
     });
 
     test('h3：同 https 的规则', () {
-      expect(
-        upgradeOne({'tag': 'd', 'address': 'h3://203.0.113.1/dns-query'}),
-        {'tag': 'd', 'type': 'h3', 'server': '203.0.113.1'},
-      );
+      expect(upgradeOne({'tag': 'd', 'address': 'h3://203.0.113.1/dns-query'}), {
+        'tag': 'd',
+        'type': 'h3',
+        'server': '203.0.113.1',
+      });
     });
 
     test('tls / quic：默认端口 853 不写，其它端口写进 server_port', () {
-      expect(
-        upgradeOne({'tag': 'd', 'address': 'tls://203.0.113.1'}),
-        {'tag': 'd', 'type': 'tls', 'server': '203.0.113.1'},
-      );
-      expect(
-        upgradeOne({'tag': 'd', 'address': 'quic://dns.example.com:8853'}),
-        {'tag': 'd', 'type': 'quic', 'server': 'dns.example.com', 'server_port': 8853},
-      );
+      expect(upgradeOne({'tag': 'd', 'address': 'tls://203.0.113.1'}), {
+        'tag': 'd',
+        'type': 'tls',
+        'server': '203.0.113.1',
+      });
+      expect(upgradeOne({'tag': 'd', 'address': 'quic://dns.example.com:8853'}), {
+        'tag': 'd',
+        'type': 'quic',
+        'server': 'dns.example.com',
+        'server_port': 8853,
+      });
     });
 
     test('tcp / udp：默认端口 53 不写', () {
-      expect(
-        upgradeOne({'tag': 'd', 'address': 'tcp://203.0.113.1'}),
-        {'tag': 'd', 'type': 'tcp', 'server': '203.0.113.1'},
-      );
-      expect(
-        upgradeOne({'tag': 'd', 'address': 'udp://203.0.113.8:5353'}),
-        {'tag': 'd', 'type': 'udp', 'server': '203.0.113.8', 'server_port': 5353},
-      );
+      expect(upgradeOne({'tag': 'd', 'address': 'tcp://203.0.113.1'}), {
+        'tag': 'd',
+        'type': 'tcp',
+        'server': '203.0.113.1',
+      });
+      expect(upgradeOne({'tag': 'd', 'address': 'udp://203.0.113.8:5353'}), {
+        'tag': 'd',
+        'type': 'udp',
+        'server': '203.0.113.8',
+        'server_port': 5353,
+      });
     });
 
     test('不带协议头的地址按 udp 处理（IPv4、带端口、IPv6）', () {
-      expect(
-        upgradeOne({'tag': 'd', 'address': '203.0.113.8'}),
-        {'tag': 'd', 'type': 'udp', 'server': '203.0.113.8'},
-      );
-      expect(
-        upgradeOne({'tag': 'd', 'address': '203.0.113.8:5353'}),
-        {'tag': 'd', 'type': 'udp', 'server': '203.0.113.8', 'server_port': 5353},
-      );
-      expect(
-        upgradeOne({'tag': 'd', 'address': '2001:db8::1'}),
-        {'tag': 'd', 'type': 'udp', 'server': '2001:db8::1'},
-      );
-      expect(
-        upgradeOne({'tag': 'd', 'address': '[2001:db8::1]:5353'}),
-        {'tag': 'd', 'type': 'udp', 'server': '2001:db8::1', 'server_port': 5353},
-      );
+      expect(upgradeOne({'tag': 'd', 'address': '203.0.113.8'}), {
+        'tag': 'd',
+        'type': 'udp',
+        'server': '203.0.113.8',
+      });
+      expect(upgradeOne({'tag': 'd', 'address': '203.0.113.8:5353'}), {
+        'tag': 'd',
+        'type': 'udp',
+        'server': '203.0.113.8',
+        'server_port': 5353,
+      });
+      expect(upgradeOne({'tag': 'd', 'address': '2001:db8::1'}), {
+        'tag': 'd',
+        'type': 'udp',
+        'server': '2001:db8::1',
+      });
+      expect(upgradeOne({'tag': 'd', 'address': '[2001:db8::1]:5353'}), {
+        'tag': 'd',
+        'type': 'udp',
+        'server': '2001:db8::1',
+        'server_port': 5353,
+      });
     });
 
     test('https 的 IPv6 地址去掉方括号', () {
-      expect(
-        upgradeOne({'tag': 'd', 'address': 'https://[2001:db8::1]/dns-query'}),
-        {'tag': 'd', 'type': 'https', 'server': '2001:db8::1'},
-      );
+      expect(upgradeOne({'tag': 'd', 'address': 'https://[2001:db8::1]/dns-query'}), {
+        'tag': 'd',
+        'type': 'https',
+        'server': '2001:db8::1',
+      });
     });
 
     test('local', () {
@@ -95,10 +117,11 @@ void main() {
 
     test('dhcp：auto 不写 interface，指定网卡写进 interface', () {
       expect(upgradeOne({'tag': 'd', 'address': 'dhcp://auto'}), {'tag': 'd', 'type': 'dhcp'});
-      expect(
-        upgradeOne({'tag': 'd', 'address': 'dhcp://en0'}),
-        {'tag': 'd', 'type': 'dhcp', 'interface': 'en0'},
-      );
+      expect(upgradeOne({'tag': 'd', 'address': 'dhcp://en0'}), {
+        'tag': 'd',
+        'type': 'dhcp',
+        'interface': 'en0',
+      });
     });
 
     test('fakeip：地址段取自旧的 dns.fakeip，dns.fakeip 本身去掉', () {
@@ -113,7 +136,12 @@ void main() {
       final dns = upgraded['dns'] as Map<String, dynamic>;
       expect(dns.containsKey('fakeip'), isFalse);
       expect(dns['servers'], [
-        {'tag': 'fake', 'type': 'fakeip', 'inet4_range': '198.18.0.0/15', 'inet6_range': 'fc00::/18'},
+        {
+          'tag': 'fake',
+          'type': 'fakeip',
+          'inet4_range': '198.18.0.0/15',
+          'inet6_range': 'fc00::/18',
+        },
       ]);
     });
 
@@ -171,35 +199,60 @@ void main() {
             {'tag': 'deny', 'address': 'rcode://refused'},
           ],
           'rules': [
-            {'domain_suffix': ['ads.example.com'], 'server': 'block'},
-            {'domain_suffix': ['bad.example.com'], 'action': 'route', 'server': 'deny'},
+            {
+              'domain_suffix': ['ads.example.com'],
+              'server': 'block',
+            },
+            {
+              'domain_suffix': ['bad.example.com'],
+              'action': 'route',
+              'server': 'deny',
+            },
             {
               'type': 'logical',
               'mode': 'or',
               'rules': [
-                {'domain': ['a.example.com']},
+                {
+                  'domain': ['a.example.com'],
+                },
               ],
               'server': 'block',
             },
-            {'domain_suffix': ['example.org'], 'server': 'remote'},
+            {
+              'domain_suffix': ['example.org'],
+              'server': 'remote',
+            },
           ],
         },
       });
       final dns = upgraded['dns'] as Map<String, dynamic>;
       expect((dns['servers'] as List).map((s) => s['tag']), ['remote']);
       expect(dns['rules'], [
-        {'domain_suffix': ['ads.example.com'], 'action': 'predefined', 'rcode': 'NOERROR'},
-        {'domain_suffix': ['bad.example.com'], 'action': 'predefined', 'rcode': 'REFUSED'},
+        {
+          'domain_suffix': ['ads.example.com'],
+          'action': 'predefined',
+          'rcode': 'NOERROR',
+        },
+        {
+          'domain_suffix': ['bad.example.com'],
+          'action': 'predefined',
+          'rcode': 'REFUSED',
+        },
         {
           'type': 'logical',
           'mode': 'or',
           'rules': [
-            {'domain': ['a.example.com']},
+            {
+              'domain': ['a.example.com'],
+            },
           ],
           'action': 'predefined',
           'rcode': 'NOERROR',
         },
-        {'domain_suffix': ['example.org'], 'server': 'remote'},
+        {
+          'domain_suffix': ['example.org'],
+          'server': 'remote',
+        },
       ]);
     });
 
@@ -237,7 +290,10 @@ void main() {
             {'tag': 'local', 'type': 'udp', 'server': '198.51.100.5'},
           ],
           'rules': [
-            {'outbound': ['any'], 'server': 'local'},
+            {
+              'outbound': ['any'],
+              'server': 'local',
+            },
             {'clash_mode': 'global', 'server': 'remote'},
           ],
         },
@@ -266,12 +322,21 @@ void main() {
       final upgraded = SingBoxLegacyUpgrader.upgrade({
         'dns': {
           'rules': [
-            {'outbound': ['node-a'], 'server': 'local'},
+            {
+              'outbound': ['node-a'],
+              'server': 'local',
+            },
           ],
         },
         'outbounds': [
           {'tag': 'node-a', 'type': 'trojan', 'server': 'a.example.com', 'server_port': 443},
-          {'tag': 'node-b', 'type': 'trojan', 'server': 'b.example.com', 'server_port': 443, 'domain_resolver': 'other'},
+          {
+            'tag': 'node-b',
+            'type': 'trojan',
+            'server': 'b.example.com',
+            'server_port': 443,
+            'domain_resolver': 'other',
+          },
         ],
       });
       expect((upgraded['dns'] as Map)['rules'], isEmpty);
@@ -282,8 +347,15 @@ void main() {
 
     test('没有 outbound 条件的规则不动', () {
       final rules = [
-        {'domain_suffix': ['example.org'], 'server': 'remote'},
-        {'query_type': ['HTTPS'], 'action': 'predefined', 'rcode': 'NOERROR'},
+        {
+          'domain_suffix': ['example.org'],
+          'server': 'remote',
+        },
+        {
+          'query_type': ['HTTPS'],
+          'action': 'predefined',
+          'rcode': 'NOERROR',
+        },
       ];
       final upgraded = SingBoxLegacyUpgrader.upgrade({
         'dns': {'rules': rules},
@@ -300,7 +372,10 @@ void main() {
             {'tag': 'remote', 'address': 'https://203.0.113.1/dns-query'},
           ],
           'rules': [
-            {'outbound': ['any'], 'server': 'remote'},
+            {
+              'outbound': ['any'],
+              'server': 'remote',
+            },
           ],
         },
         'route': <String, dynamic>{},
@@ -334,7 +409,11 @@ void main() {
           ],
         },
         'outbounds': [
-          {'tag': 'proxy', 'type': 'selector', 'outbounds': ['node-a']},
+          {
+            'tag': 'proxy',
+            'type': 'selector',
+            'outbounds': ['node-a'],
+          },
           {'tag': 'direct', 'type': 'direct'},
         ],
       });
@@ -377,7 +456,11 @@ void main() {
             {'tag': 'direct', 'type': 'direct', field.key: field.value},
           ],
         });
-        expect(servers.single.containsKey('detour'), isFalse, reason: '${field.key}: ${field.value}');
+        expect(
+          servers.single.containsKey('detour'),
+          isFalse,
+          reason: '${field.key}: ${field.value}',
+        );
       }
     });
 
@@ -414,7 +497,11 @@ void main() {
           ],
         },
         'outbounds': [
-          {'tag': 'proxy', 'type': 'selector', 'outbounds': ['node-a']},
+          {
+            'tag': 'proxy',
+            'type': 'selector',
+            'outbounds': ['node-a'],
+          },
           {'tag': 'direct', 'type': 'direct'},
         ],
       });
@@ -448,7 +535,11 @@ void main() {
       'route': ?route,
     };
     final proxyFirst = [
-      {'tag': 'proxy', 'type': 'selector', 'outbounds': ['node-a', 'node-b']},
+      {
+        'tag': 'proxy',
+        'type': 'selector',
+        'outbounds': ['node-a', 'node-b'],
+      },
       {'tag': 'node-a', 'type': 'trojan', 'server': 'a.example.com', 'server_port': 443},
       {'tag': 'direct', 'type': 'direct'},
     ];
@@ -459,10 +550,11 @@ void main() {
     });
 
     test('没有 route.final 或它指向不存在的出站：detour 为第一个出站', () {
-      expect(
-        upgradeConfig(config(proxyFirst)).map((s) => s['detour']),
-        ['proxy', 'proxy', 'proxy'],
-      );
+      expect(upgradeConfig(config(proxyFirst)).map((s) => s['detour']), [
+        'proxy',
+        'proxy',
+        'proxy',
+      ]);
       expect(
         upgradeConfig(config(proxyFirst, route: {'final': 'missing'})).map((s) => s['detour']),
         ['proxy', 'proxy', 'proxy'],
@@ -472,20 +564,24 @@ void main() {
     test('默认出站是空 direct：不写 detour；带拨号字段的 direct：写 detour', () {
       final emptyDirect = upgradeConfig(config(proxyFirst, route: {'final': 'direct'}));
       expect(emptyDirect.where((s) => (s as Map).containsKey('detour')), isEmpty);
-      final boundDirect = upgradeConfig(config([
-        {'tag': 'direct', 'type': 'direct', 'bind_interface': 'en0'},
-        ...proxyFirst,
-      ]));
+      final boundDirect = upgradeConfig(
+        config([
+          {'tag': 'direct', 'type': 'direct', 'bind_interface': 'en0'},
+          ...proxyFirst,
+        ]),
+      );
       expect(boundDirect.map((s) => s['detour']), ['direct', 'direct', 'direct']);
     });
 
     test('确定不了默认出站（没有 outbounds、第一个出站没有 tag）：不写 detour', () {
       final noOutbounds = upgradeConfig(config([]));
       expect(noOutbounds.where((s) => (s as Map).containsKey('detour')), isEmpty);
-      final untagged = upgradeConfig(config([
-        {'type': 'trojan', 'server': 'a.example.com', 'server_port': 443},
-        ...proxyFirst,
-      ]));
+      final untagged = upgradeConfig(
+        config([
+          {'type': 'trojan', 'server': 'a.example.com', 'server_port': 443},
+          ...proxyFirst,
+        ]),
+      );
       expect(untagged.where((s) => (s as Map).containsKey('detour')), isEmpty);
     });
 
@@ -548,14 +644,20 @@ void main() {
         'dns': {
           'rules': [
             {'outbound': 'any', 'server': 'first'},
-            {'outbound': ['node-a'], 'server': 'second'},
+            {
+              'outbound': ['node-a'],
+              'server': 'second',
+            },
           ],
         },
         'outbounds': outbounds(),
         'route': <String, dynamic>{},
       });
       expect((upgraded['route'] as Map)['default_domain_resolver'], 'first');
-      expect((upgraded['outbounds'] as List).where((o) => (o as Map).containsKey('domain_resolver')), isEmpty);
+      expect(
+        (upgraded['outbounds'] as List).where((o) => (o as Map).containsKey('domain_resolver')),
+        isEmpty,
+      );
       expect((upgraded['dns'] as Map)['rules'], isEmpty);
     });
 
@@ -563,9 +665,15 @@ void main() {
       final upgraded = SingBoxLegacyUpgrader.upgrade({
         'dns': {
           'rules': [
-            {'outbound': ['node-a'], 'server': 'second'},
+            {
+              'outbound': ['node-a'],
+              'server': 'second',
+            },
             {'outbound': 'any', 'server': 'first'},
-            {'outbound': ['node-b'], 'server': 'third'},
+            {
+              'outbound': ['node-b'],
+              'server': 'third',
+            },
           ],
         },
         'outbounds': outbounds(),
@@ -583,9 +691,20 @@ void main() {
       final upgraded = SingBoxLegacyUpgrader.upgrade({
         'dns': {
           'rules': [
-            {'outbound': 'any', 'domain_suffix': ['example.com'], 'server': 'local'},
-            {'outbound': ['node-a'], 'domain_suffix': ['example.com'], 'server': 'local'},
-            {'domain_suffix': ['example.org'], 'server': 'remote'},
+            {
+              'outbound': 'any',
+              'domain_suffix': ['example.com'],
+              'server': 'local',
+            },
+            {
+              'outbound': ['node-a'],
+              'domain_suffix': ['example.com'],
+              'server': 'local',
+            },
+            {
+              'domain_suffix': ['example.org'],
+              'server': 'remote',
+            },
           ],
         },
         'outbounds': [
@@ -594,25 +713,45 @@ void main() {
         'route': <String, dynamic>{},
       });
       expect((upgraded['dns'] as Map)['rules'], [
-        {'domain_suffix': ['example.org'], 'server': 'remote'},
+        {
+          'domain_suffix': ['example.org'],
+          'server': 'remote',
+        },
       ]);
       expect((upgraded['route'] as Map).containsKey('default_domain_resolver'), isFalse);
-      expect(((upgraded['outbounds'] as List).single as Map).containsKey('domain_resolver'), isFalse);
+      expect(
+        ((upgraded['outbounds'] as List).single as Map).containsKey('domain_resolver'),
+        isFalse,
+      );
     });
 
     test('outbound 是空列表或 null：只去掉 outbound 键，规则保留', () {
       final upgraded = SingBoxLegacyUpgrader.upgrade({
         'dns': {
           'rules': [
-            {'outbound': [], 'domain_suffix': ['example.com'], 'server': 'local'},
-            {'outbound': null, 'domain_suffix': ['example.net'], 'server': 'local'},
+            {
+              'outbound': [],
+              'domain_suffix': ['example.com'],
+              'server': 'local',
+            },
+            {
+              'outbound': null,
+              'domain_suffix': ['example.net'],
+              'server': 'local',
+            },
           ],
         },
         'route': <String, dynamic>{},
       });
       expect((upgraded['dns'] as Map)['rules'], [
-        {'domain_suffix': ['example.com'], 'server': 'local'},
-        {'domain_suffix': ['example.net'], 'server': 'local'},
+        {
+          'domain_suffix': ['example.com'],
+          'server': 'local',
+        },
+        {
+          'domain_suffix': ['example.net'],
+          'server': 'local',
+        },
       ]);
       expect((upgraded['route'] as Map).containsKey('default_domain_resolver'), isFalse);
     });
@@ -626,7 +765,9 @@ void main() {
               'mode': 'and',
               'rules': [
                 {'outbound': 'any'},
-                {'domain_suffix': ['example.com']},
+                {
+                  'domain_suffix': ['example.com'],
+                },
               ],
               'server': 'local',
             },
@@ -638,10 +779,14 @@ void main() {
                   'type': 'logical',
                   'mode': 'and',
                   'rules': [
-                    {'outbound': ['node-a']},
+                    {
+                      'outbound': ['node-a'],
+                    },
                   ],
                 },
-                {'domain_suffix': ['example.net']},
+                {
+                  'domain_suffix': ['example.net'],
+                },
               ],
               'server': 'local',
             },
@@ -649,7 +794,10 @@ void main() {
               'type': 'logical',
               'mode': 'or',
               'rules': [
-                {'outbound': [], 'domain_suffix': ['example.org']},
+                {
+                  'outbound': [],
+                  'domain_suffix': ['example.org'],
+                },
               ],
               'server': 'remote',
             },
@@ -662,7 +810,9 @@ void main() {
           'type': 'logical',
           'mode': 'or',
           'rules': [
-            {'domain_suffix': ['example.org']},
+            {
+              'domain_suffix': ['example.org'],
+            },
           ],
           'server': 'remote',
         },
@@ -674,7 +824,11 @@ void main() {
       final upgraded = SingBoxLegacyUpgrader.upgrade({
         'dns': {
           'rules': [
-            {'outbound': ['any'], 'action': 'route', 'server': 'local'},
+            {
+              'outbound': ['any'],
+              'action': 'route',
+              'server': 'local',
+            },
           ],
         },
         'route': <String, dynamic>{},
@@ -689,9 +843,21 @@ void main() {
       final upgraded = SingBoxLegacyUpgrader.upgrade({
         'dns': {
           'rules': [
-            {'outbound': ['node-a'], 'server': 'local', 'disable_cache': true},
-            {'outbound': ['node-b'], 'server': 'local'},
-            {'outbound': 'any', 'server': 'local', 'rewrite_ttl': 60, 'client_subnet': '192.0.2.0/24'},
+            {
+              'outbound': ['node-a'],
+              'server': 'local',
+              'disable_cache': true,
+            },
+            {
+              'outbound': ['node-b'],
+              'server': 'local',
+            },
+            {
+              'outbound': 'any',
+              'server': 'local',
+              'rewrite_ttl': 60,
+              'client_subnet': '192.0.2.0/24',
+            },
           ],
         },
         'outbounds': [
@@ -703,32 +869,47 @@ void main() {
       final outbounds = upgraded['outbounds'] as List;
       expect(outbounds[0]['domain_resolver'], {'server': 'local', 'disable_cache': true});
       expect(outbounds[1]['domain_resolver'], 'local');
-      expect(
-        (upgraded['route'] as Map)['default_domain_resolver'],
-        {'server': 'local', 'rewrite_ttl': 60, 'client_subnet': '192.0.2.0/24'},
-      );
+      expect((upgraded['route'] as Map)['default_domain_resolver'], {
+        'server': 'local',
+        'rewrite_ttl': 60,
+        'client_subnet': '192.0.2.0/24',
+      });
     });
   });
 
   group('rcode 服务器的识别', () {
-    Map<String, dynamic> upgradeRcode(String address, {Object? tag = 'r'}) => SingBoxLegacyUpgrader.upgrade({
-      'dns': {
-        'servers': [
-          {'tag': 'remote', 'address': '192.0.2.53'},
-          {'tag': ?tag, 'address': address},
-        ],
-        'rules': [
-          {'domain_suffix': ['example.com'], 'server': 'r'},
-        ],
-      },
-    })['dns'] as Map<String, dynamic>;
+    Map<String, dynamic> upgradeRcode(String address, {Object? tag = 'r'}) =>
+        SingBoxLegacyUpgrader.upgrade({
+              'dns': {
+                'servers': [
+                  {'tag': 'remote', 'address': '192.0.2.53'},
+                  {'tag': ?tag, 'address': address},
+                ],
+                'rules': [
+                  {
+                    'domain_suffix': ['example.com'],
+                    'server': 'r',
+                  },
+                ],
+              },
+            })['dns']
+            as Map<String, dynamic>;
 
     test('协议头大写、主机名后带 / 或查询串：同样识别', () {
-      for (final address in ['RCODE://refused', 'rcode://refused/', 'rcode://refused?x=1', 'Rcode://refused#x']) {
+      for (final address in [
+        'RCODE://refused',
+        'rcode://refused/',
+        'rcode://refused?x=1',
+        'Rcode://refused#x',
+      ]) {
         final dns = upgradeRcode(address);
         expect((dns['servers'] as List).map((s) => s['tag']), ['remote'], reason: address);
         expect(dns['rules'], [
-          {'domain_suffix': ['example.com'], 'action': 'predefined', 'rcode': 'REFUSED'},
+          {
+            'domain_suffix': ['example.com'],
+            'action': 'predefined',
+            'rcode': 'REFUSED',
+          },
         ], reason: address);
       }
     });
@@ -763,7 +944,9 @@ void main() {
               'type': 'logical',
               'mode': 'or',
               'rules': [
-                {'domain': ['a.example.com']},
+                {
+                  'domain': ['a.example.com'],
+                },
               ],
               'action': 'route',
               'server': 'block',
@@ -773,12 +956,18 @@ void main() {
         },
       });
       expect((upgraded['dns'] as Map)['rules'], [
-        {'domain_suffix': ['ads.example.com'], 'action': 'predefined', 'rcode': 'NOERROR'},
+        {
+          'domain_suffix': ['ads.example.com'],
+          'action': 'predefined',
+          'rcode': 'NOERROR',
+        },
         {
           'type': 'logical',
           'mode': 'or',
           'rules': [
-            {'domain': ['a.example.com']},
+            {
+              'domain': ['a.example.com'],
+            },
           ],
           'action': 'predefined',
           'rcode': 'NOERROR',
@@ -797,7 +986,10 @@ void main() {
             {'type': '', 'tag': 'block', 'address': 'rcode://success'},
           ],
           'rules': [
-            {'domain_suffix': ['ads.example.com'], 'server': 'block'},
+            {
+              'domain_suffix': ['ads.example.com'],
+              'server': 'block',
+            },
           ],
         },
       });
@@ -807,7 +999,11 @@ void main() {
         {'tag': 'doh', 'type': 'https', 'server': '192.0.2.54'},
       ]);
       expect(dns['rules'], [
-        {'domain_suffix': ['ads.example.com'], 'action': 'predefined', 'rcode': 'NOERROR'},
+        {
+          'domain_suffix': ['ads.example.com'],
+          'action': 'predefined',
+          'rcode': 'NOERROR',
+        },
       ]);
     });
 

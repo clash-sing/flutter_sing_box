@@ -52,6 +52,8 @@ jobs:
           channel: 'stable'
       - name: Install dependencies
         run: flutter pub get
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed .
       - name: Analyze project
         run: flutter analyze --fatal-infos
       - name: Run tests

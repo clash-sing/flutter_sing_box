@@ -5,9 +5,7 @@ String lowerCamel(String snake) => snake
     .split('_')
     .asMap()
     .entries
-    .map((e) => e.key == 0
-        ? e.value
-        : '${e.value[0].toUpperCase()}${e.value.substring(1)}')
+    .map((e) => e.key == 0 ? e.value : '${e.value[0].toUpperCase()}${e.value.substring(1)}')
     .join();
 
 /// 类型串转 Pascal：hysteria2 -> Hysteria2（数字段保持原样）
@@ -64,9 +62,23 @@ String fileNameFor(String className) {
 
 /// 白名单：见 spec「白名单」节，与 OutboundType/InboundType 常量表对齐
 const outboundWhitelist = <String>{
-  'direct', 'selector', 'urltest', 'block',
-  'hysteria2', 'hysteria', 'anytls', 'trojan', 'vmess', 'vless',
-  'shadowsocks', 'tuic', 'naive', 'socks', 'http', 'shadowtls', 'snell',
+  'direct',
+  'selector',
+  'urltest',
+  'block',
+  'hysteria2',
+  'hysteria',
+  'anytls',
+  'trojan',
+  'vmess',
+  'vless',
+  'shadowsocks',
+  'tuic',
+  'naive',
+  'socks',
+  'http',
+  'shadowtls',
+  'snell',
 };
 
 const inboundWhitelist = <String>{'tun', 'mixed'};

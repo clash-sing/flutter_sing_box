@@ -21,8 +21,10 @@ class _FakeEventChannelHost {
   }
 
   void unregister() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMessageHandler(_channelName, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(
+      _channelName,
+      null,
+    );
   }
 
   /// 模拟原生侧 success 事件。
@@ -36,8 +38,11 @@ class _FakeEventChannelHost {
   }
 
   Future<void> _deliver(ByteData? envelope) async {
-    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .handlePlatformMessage(_channelName, envelope, (ByteData? data) {});
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+      _channelName,
+      envelope,
+      (ByteData? data) {},
+    );
   }
 }
 

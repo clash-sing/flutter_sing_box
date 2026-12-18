@@ -44,15 +44,7 @@ class PortResolver {
       _randomFreePort = randomFreePort ?? _defaultRandomFreePort;
 
   /// mixed 入站的固定候选端口。
-  static const List<int> mixedCandidates = [
-    7890,
-    7897,
-    8890,
-    8891,
-    8892,
-    8899,
-    10800,
-  ];
+  static const List<int> mixedCandidates = [7890, 7897, 8890, 8891, 8892, 8899, 10800];
 
   /// Clash API 的固定候选端口。
   static const List<int> clashApiCandidates = [9090, 9091, 9092, 9097, 9099];
@@ -142,10 +134,7 @@ class PortResolver {
       return false;
     }
     try {
-      final ServerSocket server = await ServerSocket.bind(
-        InternetAddress.loopbackIPv4,
-        port,
-      );
+      final ServerSocket server = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
       await server.close();
       return true;
     } on SocketException {
@@ -156,10 +145,7 @@ class PortResolver {
   }
 
   static Future<int> _defaultRandomFreePort() async {
-    final ServerSocket server = await ServerSocket.bind(
-      InternetAddress.loopbackIPv4,
-      0,
-    );
+    final ServerSocket server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     try {
       return server.port;
     } finally {

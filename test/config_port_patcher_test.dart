@@ -77,11 +77,7 @@ void main() {
     test('改写 mixed 与 Clash API 端口，回读为新值', () async {
       await writeConfig(sampleConfig());
 
-      final bool patched = await patcher.patch(
-        configPath,
-        mixed: 8899,
-        clashApi: 9091,
-      );
+      final bool patched = await patcher.patch(configPath, mixed: 8899, clashApi: 9091);
       expect(patched, isTrue);
 
       final ConfigPorts? ports = await patcher.read(configPath);
@@ -114,11 +110,7 @@ void main() {
       });
       expect((await patcher.read(configPath))?.mixed, isNull);
 
-      final bool patched = await patcher.patch(
-        configPath,
-        mixed: 8899,
-        clashApi: null,
-      );
+      final bool patched = await patcher.patch(configPath, mixed: 8899, clashApi: null);
 
       expect(patched, isTrue);
       final Map<String, dynamic> json = await readConfigJson();
@@ -138,11 +130,7 @@ void main() {
       });
       expect((await patcher.read(configPath))?.clashApi, isNull);
 
-      final bool patched = await patcher.patch(
-        configPath,
-        mixed: null,
-        clashApi: 9091,
-      );
+      final bool patched = await patcher.patch(configPath, mixed: null, clashApi: 9091);
 
       expect(patched, isTrue);
       final Map<String, dynamic> json = await readConfigJson();
@@ -185,8 +173,7 @@ void main() {
 
       final Map<String, dynamic> json = await readConfigJson();
       final Map<String, dynamic> clashApi =
-          (json['experimental'] as Map<String, dynamic>)['clash_api']
-              as Map<String, dynamic>;
+          (json['experimental'] as Map<String, dynamic>)['clash_api'] as Map<String, dynamic>;
       expect(clashApi['external_controller'], '0.0.0.0:9091');
     });
 
@@ -201,8 +188,7 @@ void main() {
 
       final Map<String, dynamic> json = await readConfigJson();
       final Map<String, dynamic> clashApi =
-          (json['experimental'] as Map<String, dynamic>)['clash_api']
-              as Map<String, dynamic>;
+          (json['experimental'] as Map<String, dynamic>)['clash_api'] as Map<String, dynamic>;
       // 最后一段不是整数端口：不改写，避免把 `[::1]` 拼成 `[::9091`
       expect(clashApi['external_controller'], '[::1]');
     });
@@ -210,11 +196,7 @@ void main() {
     test('mixed 与 clashApi 都为 null 时端口保持不变', () async {
       await writeConfig(sampleConfig());
 
-      final bool patched = await patcher.patch(
-        configPath,
-        mixed: null,
-        clashApi: null,
-      );
+      final bool patched = await patcher.patch(configPath, mixed: null, clashApi: null);
 
       expect(patched, isTrue);
       final ConfigPorts? ports = await patcher.read(configPath);
@@ -226,30 +208,21 @@ void main() {
   group('ConfigPortPatcher 错误处理', () {
     test('文件不存在：read 返回 null，patch 返回 false', () async {
       expect(await patcher.read(configPath), isNull);
-      expect(
-        await patcher.patch(configPath, mixed: 8899, clashApi: 9091),
-        isFalse,
-      );
+      expect(await patcher.patch(configPath, mixed: 8899, clashApi: 9091), isFalse);
     });
 
     test('非法 JSON：read 返回 null，patch 返回 false', () async {
       await writeConfig('{ "inbounds": [');
 
       expect(await patcher.read(configPath), isNull);
-      expect(
-        await patcher.patch(configPath, mixed: 8899, clashApi: 9091),
-        isFalse,
-      );
+      expect(await patcher.patch(configPath, mixed: 8899, clashApi: 9091), isFalse);
     });
 
     test('JSON 合法但顶层不是对象：read 返回 null，patch 返回 false', () async {
       await writeConfig('[1, 2, 3]');
 
       expect(await patcher.read(configPath), isNull);
-      expect(
-        await patcher.patch(configPath, mixed: 8899, clashApi: 9091),
-        isFalse,
-      );
+      expect(await patcher.patch(configPath, mixed: 8899, clashApi: 9091), isFalse);
     });
   });
 }

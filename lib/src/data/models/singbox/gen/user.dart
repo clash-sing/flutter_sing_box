@@ -8,6 +8,7 @@ part 'user.g.dart';
 class User {
   /// 对应 JSON 键 `username`，可空（null 不参与序列化）。
   String? username;
+
   /// 对应 JSON 键 `password`，可空（null 不参与序列化）。
   String? password;
 
@@ -15,8 +16,7 @@ class User {
   User();
 
   /// 从 JSON 对象反序列化为本类型。
-  factory User.fromJson(Map<String, dynamic> json) =>
-      _$UserFromJson(json);
+  factory User.fromJson(Map<String, dynamic> json) => _$UserFromJson(json);
 
   /// 序列化为 JSON 对象。
   Map<String, dynamic> toJson() => _$UserToJson(this);

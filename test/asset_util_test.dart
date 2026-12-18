@@ -53,7 +53,11 @@ void main() {
       Future<void> fakeWriter(Uint8List b, File f) async {
         call += 1;
         if (call == 1) {
-          throw const FileSystemException('sharing violation', 'locked', OSError('sharing violation', 32));
+          throw const FileSystemException(
+            'sharing violation',
+            'locked',
+            OSError('sharing violation', 32),
+          );
         }
         await f.writeAsBytes(b);
       }
@@ -74,7 +78,11 @@ void main() {
         throw const FileSystemException('denied');
       }
 
-      final ok = await AssetUtil.writeBytesWithRenameFallback(newBytes, dest, writer: failingWriter);
+      final ok = await AssetUtil.writeBytesWithRenameFallback(
+        newBytes,
+        dest,
+        writer: failingWriter,
+      );
 
       expect(ok, isFalse);
       expect(await dest.exists(), isFalse);
@@ -84,7 +92,11 @@ void main() {
       await dest.writeAsBytes([9, 9, 9]);
 
       Future<void> failingWriter(Uint8List b, File f) async {
-        throw const FileSystemException('sharing violation', 'locked', OSError('sharing violation', 32));
+        throw const FileSystemException(
+          'sharing violation',
+          'locked',
+          OSError('sharing violation', 32),
+        );
       }
 
       Future<File> failingRenamer(File s, String newPath) async {
@@ -111,7 +123,11 @@ void main() {
       Future<void> fakeWriter(Uint8List b, File f) async {
         call += 1;
         if (call == 1) {
-          throw const FileSystemException('sharing violation', 'locked', OSError('sharing violation', 32));
+          throw const FileSystemException(
+            'sharing violation',
+            'locked',
+            OSError('sharing violation', 32),
+          );
         }
         await f.writeAsBytes(b);
       }

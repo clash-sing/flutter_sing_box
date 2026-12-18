@@ -8,16 +8,12 @@ import 'package:json_schema_builder/json_schema_builder.dart';
 import 'src/core_version.dart';
 
 void main(List<String> args) {
-  final configPath = args.isNotEmpty
-      ? args.first
-      : 'assets/configs/demo_config.json';
+  final configPath = args.isNotEmpty ? args.first : 'assets/configs/demo_config.json';
   final schemaPath = schemaRelativePathForVersion(readLibboxVersion());
-  final schemaMap =
-      jsonDecode(File(schemaPath).readAsStringSync()) as Map<String, dynamic>;
+  final schemaMap = jsonDecode(File(schemaPath).readAsStringSync()) as Map<String, dynamic>;
   // 与 SingBoxSchemaValidator.fromMap 一致：剥掉 $schema 保证离线
   schemaMap.remove(r'$schema');
-  final config =
-      jsonDecode(File(configPath).readAsStringSync()) as Map<String, dynamic>;
+  final config = jsonDecode(File(configPath).readAsStringSync()) as Map<String, dynamic>;
 
   final validator = Schema.fromMap(schemaMap);
   final errors = validator.validateSync(config);
@@ -73,8 +69,10 @@ void _diagnose(Map<String, dynamic> rootSchema, dynamic config, List<String> pat
 
   // 3. 实例判别字段 type 与分支 const 匹配
   if (instance is! Map || !instance.containsKey('type')) {
-    stdout.writeln('  ↳ 实例缺少 type 判别字段，无法选择分支；实例: '
-        '${_brief(instance)}');
+    stdout.writeln(
+      '  ↳ 实例缺少 type 判别字段，无法选择分支；实例: '
+      '${_brief(instance)}',
+    );
     return;
   }
   final typeValue = instance['type'];
@@ -91,8 +89,10 @@ void _diagnose(Map<String, dynamic> rootSchema, dynamic config, List<String> pat
         .map((b) => (((b as Map)['properties'] as Map?)?['type'] as Map?)?['const'])
         .whereType<String>()
         .toList();
-    stdout.writeln('  ↳ type="$typeValue" 不在本版 schema 支持的类型中'
-        '（本版共 ${supported.length} 种）');
+    stdout.writeln(
+      '  ↳ type="$typeValue" 不在本版 schema 支持的类型中'
+      '（本版共 ${supported.length} 种）',
+    );
     stdout.writeln('     支持的类型: ${supported.join(", ")}');
     return;
   }

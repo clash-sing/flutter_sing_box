@@ -10,19 +10,20 @@ void main() {
   setUpAll(() async {
     // _fixSingBoxConfig 经 rootBundle 加载内置模板：按 asset key 读仓库内的真实文件
     TestWidgetsFlutterBinding.ensureInitialized();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMessageHandler('flutter/assets', (ByteData? message) async {
-      final key = utf8.decode(message!.buffer.asUint8List());
-      final file = File(key.replaceFirst(RegExp(r'^packages/[^/]+/'), ''));
-      if (!file.existsSync()) return null;
-      final bytes = utf8.encode(file.readAsStringSync());
-      return ByteData.view(Uint8List.fromList(bytes).buffer);
-    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(
+      'flutter/assets',
+      (ByteData? message) async {
+        final key = utf8.decode(message!.buffer.asUint8List());
+        final file = File(key.replaceFirst(RegExp(r'^packages/[^/]+/'), ''));
+        if (!file.existsSync()) return null;
+        final bytes = utf8.encode(file.readAsStringSync());
+        return ByteData.view(Uint8List.fromList(bytes).buffer);
+      },
+    );
     SingBoxSchemaValidator.resetCache();
     await SingBoxSchemaValidator.instance(
-      assetLoader: (_) => File(
-        kSingBoxSchemaAsset.replaceFirst('packages/flutter_sing_box/', ''),
-      ).readAsString(),
+      assetLoader: (_) =>
+          File(kSingBoxSchemaAsset.replaceFirst('packages/flutter_sing_box/', '')).readAsString(),
     );
   });
 
@@ -37,13 +38,35 @@ void main() {
     }) => {
       'dns': {'servers': servers, 'rules': []},
       'inbounds': [
-        {'type': 'tun', 'address': ['172.19.0.1/30'], 'auto_route': true},
+        {
+          'type': 'tun',
+          'address': ['172.19.0.1/30'],
+          'auto_route': true,
+        },
       ],
       'outbounds': [
-        {'tag': '节点选择', 'type': 'selector', 'outbounds': ['自动选择', 'node-a']},
-        {'tag': '自动选择', 'type': 'urltest', 'outbounds': ['node-a']},
-        {'tag': '其他', 'type': 'selector', 'outbounds': ['节点选择', 'direct', 'node-a']},
-        {'tag': 'node-a', 'type': 'vmess', 'server': 'a.example.com', 'server_port': 1, 'uuid': 'u1'},
+        {
+          'tag': '节点选择',
+          'type': 'selector',
+          'outbounds': ['自动选择', 'node-a'],
+        },
+        {
+          'tag': '自动选择',
+          'type': 'urltest',
+          'outbounds': ['node-a'],
+        },
+        {
+          'tag': '其他',
+          'type': 'selector',
+          'outbounds': ['节点选择', 'direct', 'node-a'],
+        },
+        {
+          'tag': 'node-a',
+          'type': 'vmess',
+          'server': 'a.example.com',
+          'server_port': 1,
+          'uuid': 'u1',
+        },
         {'tag': 'direct', 'type': 'direct'},
         ...extraOutbounds,
       ],
@@ -64,16 +87,18 @@ void main() {
     }
 
     test('detour 指向被删的组或不存在的出站：改为修正后的 route.final', () async {
-      final singBox = await SingBoxConfigProvider.provide(subscription(
-        servers: [
-          // 订阅原文写的 detour
-          {'tag': 'remote', 'address': 'tls://192.0.2.53', 'detour': '节点选择'},
-          {'tag': 'lost', 'address': 'tls://192.0.2.54', 'detour': 'missing'},
-          // 升级器按 route.final 补写的 detour
-          {'tag': 'implicit', 'address': 'tls://192.0.2.55'},
-        ],
-        route: {'final': '节点选择', 'rules': []},
-      ));
+      final singBox = await SingBoxConfigProvider.provide(
+        subscription(
+          servers: [
+            // 订阅原文写的 detour
+            {'tag': 'remote', 'address': 'tls://192.0.2.53', 'detour': '节点选择'},
+            {'tag': 'lost', 'address': 'tls://192.0.2.54', 'detour': 'missing'},
+            // 升级器按 route.final 补写的 detour
+            {'tag': 'implicit', 'address': 'tls://192.0.2.55'},
+          ],
+          route: {'final': '节点选择', 'rules': []},
+        ),
+      );
 
       final outboundTags = singBox.outbounds.map((o) => o.tag).toList();
       expect(outboundTags, isNot(contains('节点选择')));
@@ -85,13 +110,15 @@ void main() {
     });
 
     test('detour 指向保留下来的组或节点：不变；没有 detour 的服务器不加', () async {
-      final singBox = await SingBoxConfigProvider.provide(subscription(
-        servers: [
-          {'tag': 'remote', 'address': 'tls://192.0.2.53', 'detour': '其他'},
-          {'tag': 'node', 'address': 'tls://192.0.2.54', 'detour': 'node-a'},
-          {'tag': 'plain', 'type': 'udp', 'server': '192.0.2.55'},
-        ],
-      ));
+      final singBox = await SingBoxConfigProvider.provide(
+        subscription(
+          servers: [
+            {'tag': 'remote', 'address': 'tls://192.0.2.53', 'detour': '其他'},
+            {'tag': 'node', 'address': 'tls://192.0.2.54', 'detour': 'node-a'},
+            {'tag': 'plain', 'type': 'udp', 'server': '192.0.2.55'},
+          ],
+        ),
+      );
 
       expectDetoursResolve(singBox);
       expect(serverJson(singBox, 'remote')['detour'], '其他');
@@ -111,12 +138,32 @@ void main() {
           'rules': [],
         },
         'inbounds': [
-          {'type': 'tun', 'address': ['172.19.0.1/30'], 'auto_route': true},
+          {
+            'type': 'tun',
+            'address': ['172.19.0.1/30'],
+            'auto_route': true,
+          },
         ],
         'outbounds': [
-          {'tag': 'g', 'type': 'selector', 'outbounds': ['node-a', 'node-b']},
-          {'tag': 'node-a', 'type': 'vmess', 'server': 'a.example.com', 'server_port': 1, 'uuid': 'u1'},
-          {'tag': 'node-b', 'type': 'vmess', 'server': 'b.example.com', 'server_port': 2, 'uuid': 'u2'},
+          {
+            'tag': 'g',
+            'type': 'selector',
+            'outbounds': ['node-a', 'node-b'],
+          },
+          {
+            'tag': 'node-a',
+            'type': 'vmess',
+            'server': 'a.example.com',
+            'server_port': 1,
+            'uuid': 'u1',
+          },
+          {
+            'tag': 'node-b',
+            'type': 'vmess',
+            'server': 'b.example.com',
+            'server_port': 2,
+            'uuid': 'u2',
+          },
         ],
         'route': {'rules': []},
       });
@@ -130,14 +177,16 @@ void main() {
     test('修正后的 route.final 是空 direct：失效的 detour 去掉', () async {
       // 模板的 route.final 是 proxy；订阅里正好有一个 tag 为 proxy 的空 direct，
       // 回退保留它作为 route.final
-      final singBox = await SingBoxConfigProvider.provide(subscription(
-        servers: [
-          {'tag': 'remote', 'address': 'tls://192.0.2.53', 'detour': '节点选择'},
-        ],
-        extraOutbounds: [
-          {'tag': 'proxy', 'type': 'direct'},
-        ],
-      ));
+      final singBox = await SingBoxConfigProvider.provide(
+        subscription(
+          servers: [
+            {'tag': 'remote', 'address': 'tls://192.0.2.53', 'detour': '节点选择'},
+          ],
+          extraOutbounds: [
+            {'tag': 'proxy', 'type': 'direct'},
+          ],
+        ),
+      );
 
       expect(singBox.route.final_, 'proxy');
       expectDetoursResolve(singBox);

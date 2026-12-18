@@ -18,10 +18,7 @@ const List<String> _bindErrorMarkers = <String>[
 ];
 
 /// 从 `:8890: bind:` 形式中提取失败端口的正则。
-final RegExp _bindPortPattern = RegExp(
-  r':(\d{1,5}):\s*bind:',
-  caseSensitive: false,
-);
+final RegExp _bindPortPattern = RegExp(r':(\d{1,5}):\s*bind:', caseSensitive: false);
 
 /// 判断 [message] 是否为端口绑定失败。
 ///

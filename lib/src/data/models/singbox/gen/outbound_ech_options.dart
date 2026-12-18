@@ -8,11 +8,14 @@ part 'outbound_ech_options.g.dart';
 class OutboundECHOptions {
   /// 对应 JSON 键 `enabled`，可空（null 不参与序列化）。
   bool? enabled;
+
   /// 对应 JSON 键 `config`，可空（null 不参与序列化）。
   Object? config;
+
   /// 对应 JSON 键 `config_path`，可空（null 不参与序列化）。
   @JsonKey(name: 'config_path')
   String? configPath;
+
   /// 对应 JSON 键 `query_server_name`，可空（null 不参与序列化）。
   @JsonKey(name: 'query_server_name')
   String? queryServerName;

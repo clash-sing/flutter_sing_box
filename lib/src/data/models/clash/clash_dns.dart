@@ -10,6 +10,7 @@ class ClashDns {
   /// mihomo 的值可以是单个字符串，也可以是列表，读入时统一成列表。
   @JsonKey(name: 'nameserver-policy', fromJson: _policyFromJson)
   final Map<String, List<String>>? nameserverPolicy;
+
   /// 构造 DNS 配置段。
   ClashDns({this.nameserverPolicy});
 
@@ -19,10 +20,11 @@ class ClashDns {
   /// 序列化为 JSON。
   Map<String, dynamic> toJson() => _$ClashDnsToJson(this);
 
-  static Map<String, List<String>>? _policyFromJson(Map<String, dynamic>? json) =>
-      json?.map((key, value) => MapEntry(key, switch (value) {
-            final String server => [server],
-            final List servers => servers.map((server) => '$server').toList(),
-            _ => <String>[],
-          }));
+  static Map<String, List<String>>? _policyFromJson(Map<String, dynamic>? json) => json?.map(
+    (key, value) => MapEntry(key, switch (value) {
+      final String server => [server],
+      final List servers => servers.map((server) => '$server').toList(),
+      _ => <String>[],
+    }),
+  );
 }

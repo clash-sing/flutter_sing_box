@@ -5,12 +5,14 @@ part of 'dns_server.dart';
 class UnknownDnsServer extends DNSServer {
   /// 原始 JSON 键值表（保真读写）。
   final Map<String, dynamic> raw;
+
   /// 以原始 JSON 构造。
   UnknownDnsServer(this.raw);
 
   /// 标签，取 `raw` 的 `tag` 键，缺失时空串兜底。
   @override
   String get tag => raw['tag'] as String? ?? '';
+
   /// 原始 `type` 值，缺失时空串兜底。
   @override
   String get type => raw['type'] as String? ?? '';

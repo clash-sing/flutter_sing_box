@@ -27,7 +27,8 @@ void main() {
   });
 
   test('subcheck samples', () async {
-    final input = jsonDecode(io.File(io.Platform.environment['SUBCHECK_INPUT']!).readAsStringSync()) as List;
+    final input =
+        jsonDecode(io.File(io.Platform.environment['SUBCHECK_INPUT']!).readAsStringSync()) as List;
     final outDir = io.Platform.environment['SUBCHECK_OUT']!;
     for (final item in input) {
       final id = item['id'] as String;

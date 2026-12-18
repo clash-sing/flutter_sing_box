@@ -27,10 +27,7 @@ void main() {
 
     test('ProxyStopped 按 errMessage 值相等（含 hashCode 一致）', () {
       expect(const ProxyStopped(errMessage: 'x'), ProxyStopped(errMessage: 'x'));
-      expect(
-        const ProxyStopped(errMessage: 'x').hashCode,
-        ProxyStopped(errMessage: 'x').hashCode,
-      );
+      expect(const ProxyStopped(errMessage: 'x').hashCode, ProxyStopped(errMessage: 'x').hashCode);
       expect(const ProxyStopped(), const ProxyStopped(errMessage: null));
     });
 

@@ -10,16 +10,21 @@ class MixedInbound extends Inbound with ListenFields, DialerFields {
   /// 对应 JSON 键 `tag`，必填。
   @override
   String tag;
+
   /// 对应 JSON 键 `listen`，可空（null 不参与序列化）。
   String? listen;
+
   /// 对应 JSON 键 `listen_port`，可空（null 不参与序列化）。
   @JsonKey(name: 'listen_port')
   int? listenPort;
+
   /// 对应 JSON 键 `users`，可空（null 不参与序列化）。
   List<User>? users;
+
   /// 对应 JSON 键 `set_system_proxy`，可空（null 不参与序列化）。
   @JsonKey(name: 'set_system_proxy')
   bool? setSystemProxy;
+
   /// 对应 JSON 键 `tls`，可空（null 不参与序列化）。
   InboundTLSOptions? tls;
 
@@ -34,11 +39,9 @@ class MixedInbound extends Inbound with ListenFields, DialerFields {
   String get type => typeName;
 
   /// 从 JSON 对象反序列化为本类型。
-  factory MixedInbound.fromJson(Map<String, dynamic> json) =>
-      _$MixedInboundFromJson(json);
+  factory MixedInbound.fromJson(Map<String, dynamic> json) => _$MixedInboundFromJson(json);
 
   /// 序列化为 JSON；输出携带 `type` 判别键。
   @override
-  Map<String, dynamic> toJson() =>
-      {'type': typeName, ..._$MixedInboundToJson(this)};
+  Map<String, dynamic> toJson() => {'type': typeName, ..._$MixedInboundToJson(this)};
 }

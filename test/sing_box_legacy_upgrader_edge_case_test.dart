@@ -7,7 +7,13 @@ Map<String, dynamic> upgradedServer(Map<String, dynamic> config, String tag) {
   return (dns['servers'] as List).cast<Map<String, dynamic>>().firstWhere((s) => s['tag'] == tag);
 }
 
-const proxy = {'tag': 'node-a', 'type': 'vmess', 'server': 'a.example.com', 'server_port': 1, 'uuid': 'u1'};
+const proxy = {
+  'tag': 'node-a',
+  'type': 'vmess',
+  'server': 'a.example.com',
+  'server_port': 1,
+  'uuid': 'u1',
+};
 
 void main() {
   group('空 direct 的判定：值为 null 或内核按零值处理的拨号字段视为不存在', () {
@@ -65,7 +71,12 @@ void main() {
 
     test('带有效拨号字段的 direct：detour 保留', () {
       expectDetourKept({'type': 'direct', 'tag': 'direct', 'bind_interface': 'eth0'});
-      expectDetourKept({'type': 'direct', 'tag': 'direct', 'bind_interface': null, 'routing_mark': 1});
+      expectDetourKept({
+        'type': 'direct',
+        'tag': 'direct',
+        'bind_interface': null,
+        'routing_mark': 1,
+      });
     });
 
     test('udp_fragment 为 false 不是零值（内核按已设置处理）：detour 保留', () {
@@ -74,17 +85,18 @@ void main() {
   });
 
   group('显式 type default 的规则与不写 type 的规则相同', () {
-    Map<String, dynamic> upgradeRules(List<Map<String, dynamic>> rules) => SingBoxLegacyUpgrader.upgrade({
-      'dns': {
-        'servers': [
-          {'tag': 'local', 'type': 'local'},
-          {'tag': 'remote', 'type': 'udp', 'server': '192.0.2.53'},
-        ],
-        'rules': rules,
-      },
-      'outbounds': [proxy],
-      'route': <String, dynamic>{},
-    });
+    Map<String, dynamic> upgradeRules(List<Map<String, dynamic>> rules) =>
+        SingBoxLegacyUpgrader.upgrade({
+          'dns': {
+            'servers': [
+              {'tag': 'local', 'type': 'local'},
+              {'tag': 'remote', 'type': 'udp', 'server': '192.0.2.53'},
+            ],
+            'rules': rules,
+          },
+          'outbounds': [proxy],
+          'route': <String, dynamic>{},
+        });
 
     test('type default 的 any 规则写入默认解析器，并压住后面的具体出站规则', () {
       final config = upgradeRules([
@@ -99,7 +111,11 @@ void main() {
 
     test('type default 的具体出站规则写入该出站的 domain_resolver', () {
       final config = upgradeRules([
-        {'type': 'default', 'outbound': ['node-a'], 'server': 'remote'},
+        {
+          'type': 'default',
+          'outbound': ['node-a'],
+          'server': 'remote',
+        },
       ]);
       final nodeA = (config['outbounds'] as List).single as Map<String, dynamic>;
       expect(nodeA['domain_resolver'], 'remote');
@@ -107,7 +123,12 @@ void main() {
 
     test('type default 且带别的条件：整条删除，不写解析器', () {
       final config = upgradeRules([
-        {'type': 'default', 'outbound': 'any', 'domain_suffix': ['example.com'], 'server': 'local'},
+        {
+          'type': 'default',
+          'outbound': 'any',
+          'domain_suffix': ['example.com'],
+          'server': 'local',
+        },
       ]);
       expect((config['route'] as Map).containsKey('default_domain_resolver'), isFalse);
       expect((config['dns'] as Map)['rules'], isEmpty);
@@ -119,8 +140,13 @@ void main() {
           'type': 'logical',
           'mode': 'and',
           'rules': [
-            {'type': 'default', 'outbound': ['node-a']},
-            {'domain_suffix': ['example.com']},
+            {
+              'type': 'default',
+              'outbound': ['node-a'],
+            },
+            {
+              'domain_suffix': ['example.com'],
+            },
           ],
           'server': 'remote',
         },
@@ -139,12 +165,21 @@ void main() {
         ],
       },
       'outbounds': [
-        {'tag': 'g', 'type': 'selector', 'outbounds': ['node-a', 'direct']},
+        {
+          'tag': 'g',
+          'type': 'selector',
+          'outbounds': ['node-a', 'direct'],
+        },
         proxy,
         {'tag': 'direct', 'type': 'direct'},
       ],
       'endpoints': [
-        {'tag': 'wg', 'type': 'wireguard', 'address': ['198.51.100.2/32'], 'private_key': 'k'},
+        {
+          'tag': 'wg',
+          'type': 'wireguard',
+          'address': ['198.51.100.2/32'],
+          'private_key': 'k',
+        },
       ],
       'route': {'final': ?finalTag},
     };

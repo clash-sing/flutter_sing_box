@@ -8,9 +8,11 @@ part 'outbound_reality_options.g.dart';
 class OutboundRealityOptions {
   /// 对应 JSON 键 `enabled`，可空（null 不参与序列化）。
   bool? enabled;
+
   /// 对应 JSON 键 `public_key`，可空（null 不参与序列化）。
   @JsonKey(name: 'public_key')
   String? publicKey;
+
   /// 对应 JSON 键 `short_id`，可空（null 不参与序列化）。
   @JsonKey(name: 'short_id')
   String? shortId;

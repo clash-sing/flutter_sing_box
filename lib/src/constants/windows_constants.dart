@@ -9,12 +9,16 @@ import 'package:path/path.dart' as p;
 abstract class WindowsConstants {
   /// sing-box 内核可执行文件名。
   static const String singBoxFileName = 'sing-box.exe';
+
   /// libcronet 动态库文件名。
   static const String libcronetFileName = 'libcronet.dll';
+
   /// helper 服务程序文件名。
   static const String helperFileName = 'clash_sing_helper.exe';
+
   /// helper 服务配置文件名。
   static const String helperConfigFileName = 'helper.json';
+
   /// helper 更新时重命名降级的旧文件后缀（clash_sing_helper.exe.old）：
   /// 运行中的服务仍挂在旧文件上，其存在即「有更新未生效」的信号。
   static const String helperOldSuffix = '.old';
@@ -24,8 +28,10 @@ abstract class WindowsConstants {
 
   /// sing-box.exe 的打包资产路径（按真机架构取子目录）。
   static String get singBoxAsset => '$_assetPath$singBoxFileName';
+
   /// libcronet.dll 的打包资产路径（按真机架构取子目录）。
   static String get libcronetAsset => '$_assetPath$libcronetFileName';
+
   /// clash_sing_helper.exe 的打包资产路径（按真机架构取子目录）。
   static String get helperAsset => '$_assetPath$helperFileName';
 

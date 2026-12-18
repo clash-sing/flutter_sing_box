@@ -7,9 +7,7 @@ part of 'sing_box.dart';
 // **************************************************************************
 
 SingBox _$SingBoxFromJson(Map<String, dynamic> json) => SingBox(
-  log: json['log'] == null
-      ? null
-      : LogOptions.fromJson(json['log'] as Map<String, dynamic>),
+  log: json['log'] == null ? null : LogOptions.fromJson(json['log'] as Map<String, dynamic>),
   dns: DNS.fromJson(json['dns'] as Map<String, dynamic>),
   inbounds: (json['inbounds'] as List<dynamic>)
       .map((e) => Inbound.fromJson(e as Map<String, dynamic>))
@@ -20,9 +18,7 @@ SingBox _$SingBoxFromJson(Map<String, dynamic> json) => SingBox(
   route: RouteOptions.fromJson(json['route'] as Map<String, dynamic>),
   experimental: json['experimental'] == null
       ? null
-      : ExperimentalOptions.fromJson(
-          json['experimental'] as Map<String, dynamic>,
-        ),
+      : ExperimentalOptions.fromJson(json['experimental'] as Map<String, dynamic>),
 );
 
 Map<String, dynamic> _$SingBoxToJson(SingBox instance) => <String, dynamic>{

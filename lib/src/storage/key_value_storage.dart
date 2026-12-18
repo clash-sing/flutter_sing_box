@@ -20,6 +20,7 @@ abstract class KeyValueStorage {
 
   /// 读取 [key] 的 double 值；不存在时返回 [defaultValue]。
   double getDouble(String key, {double defaultValue = 0.0});
+
   /// 将 [value] 存入 [key]；成功返回 `true`。
   bool setDouble(String key, double? value);
 

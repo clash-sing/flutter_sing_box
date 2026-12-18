@@ -1,8 +1,7 @@
 import 'dart:convert';
 
 // 旧拍平模型（Outbound 等重名导出）已不再使用，hide 后从 gen 导入判别子类
-import 'package:flutter_sing_box/flutter_sing_box.dart'
-    hide Inbound, Outbound, RuleSet, SingBox;
+import 'package:flutter_sing_box/flutter_sing_box.dart' hide Inbound, Outbound, RuleSet, SingBox;
 import 'package:flutter_sing_box/src/data/models/singbox/gen/index.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,7 +11,8 @@ void main() {
 
   group('Base64Provider.provide - vless', () {
     test('Vision + Reality：解析 uuid/flow/reality/utls', () {
-      const link = 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@example.com:443'
+      const link =
+          'vless://b831381d-6324-4d53-ad4f-8cda48b30811@example.com:443'
           '?encryption=none&security=reality&sni=www.microsoft.com&fp=chrome'
           '&pbk=xR8mHkP6QqN&sid=a1b2c3&type=tcp&flow=xtls-rprx-vision#%E8%8A%82%E7%82%B9';
       final outbounds = Base64Provider.provide(encodeSub([link]));
@@ -34,7 +34,8 @@ void main() {
     });
 
     test('ws + TLS：path/Host header/alpn 拆分', () {
-      const link = 'vless://uuid-1@a.com:443?encryption=none&security=tls'
+      const link =
+          'vless://uuid-1@a.com:443?encryption=none&security=tls'
           '&sni=a.com&type=ws&host=cdn.a.com&path=%2Fws&alpn=h2,http/1.1#ws';
       final o = Base64Provider.provide(encodeSub([link])).first as VlessOutbound;
       expect(o.tls?.alpn, ['h2', 'http/1.1']);
@@ -169,14 +170,7 @@ void main() {
     });
 
     test('URL-safe base64 无 padding 的链接可解析', () {
-      final json = {
-        'v': '2',
-        'ps': 'us',
-        'add': 'd.com',
-        'port': 443,
-        'id': 'u3',
-        'net': 'tcp',
-      };
+      final json = {'v': '2', 'ps': 'us', 'add': 'd.com', 'port': 443, 'id': 'u3', 'net': 'tcp'};
       final std = base64.encode(utf8.encode(jsonEncode(json)));
       final urlSafe = std.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
       final o = Base64Provider.provide(encodeSub(['vmess://$urlSafe'])).first as VmessOutbound;
@@ -372,8 +366,7 @@ void main() {
     });
 
     test('hysteria 无 alpn 默认 hysteria（v1 协议要求，对齐 mihomo）', () {
-      const link =
-          'hysteria://auth@hyn.com:443?peer=hyn.com&upmbps=100&downmbps=1000#hyn';
+      const link = 'hysteria://auth@hyn.com:443?peer=hyn.com&upmbps=100&downmbps=1000#hyn';
       final o = Base64Provider.provide(encodeSub([link])).first as HysteriaOutbound;
       expect(o.tls?.alpn, ['hysteria']);
     });
@@ -401,12 +394,12 @@ void main() {
     // 复现 provide() 的真实链路：produce -> toJson()（落盘形态）-> Outbound.fromJson
     // （_fixSingBoxConfig 重建出站的路径）。HTTPHeader 若不能承载任意键，
     // Host 头在此往返中丢失，CDN 节点连接路由错误。
-    Outbound roundTrip(Outbound o) => Outbound.fromJson(
-          jsonDecode(jsonEncode(o.toJson())) as Map<String, dynamic>,
-        );
+    Outbound roundTrip(Outbound o) =>
+        Outbound.fromJson(jsonDecode(jsonEncode(o.toJson())) as Map<String, dynamic>);
 
     test('vless ws 的 Host 头经 toJson -> fromJson 往返不丢', () {
-      const link = 'vless://u@rt1.com:443?security=tls&type=ws'
+      const link =
+          'vless://u@rt1.com:443?security=tls&type=ws'
           '&host=cdn-rt.example.com&path=%2Fws#rt1';
       final o = Base64Provider.provide(encodeSub([link])).first as VlessOutbound;
       expect(o.transport?.headers?.toJson()['Host'], 'cdn-rt.example.com');
@@ -419,17 +412,7 @@ void main() {
     test('vmess ws 的 Host 头经 toJson -> fromJson 往返不丢', () {
       // vmessLink 是 vmess 组的闭包助手，此处内联同构构造
       final link =
-          'vmess://${base64.encode(utf8.encode(jsonEncode({
-                'v': '2',
-                'ps': 'rt2',
-                'add': 'rt2.com',
-                'port': 443,
-                'id': 'u-rt',
-                'net': 'ws',
-                'host': 'cdn-rt2.example.com',
-                'path': '/ws',
-                'tls': 'tls',
-              })))}';
+          'vmess://${base64.encode(utf8.encode(jsonEncode({'v': '2', 'ps': 'rt2', 'add': 'rt2.com', 'port': 443, 'id': 'u-rt', 'net': 'ws', 'host': 'cdn-rt2.example.com', 'path': '/ws', 'tls': 'tls'})))}';
       final o = Base64Provider.provide(encodeSub([link])).first as VmessOutbound;
       expect(o.transport?.headers?.toJson()['Host'], 'cdn-rt2.example.com');
 

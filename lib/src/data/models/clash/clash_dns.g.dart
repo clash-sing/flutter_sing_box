@@ -7,9 +7,7 @@ part of 'clash_dns.dart';
 // **************************************************************************
 
 ClashDns _$ClashDnsFromJson(Map<String, dynamic> json) => ClashDns(
-  nameserverPolicy: ClashDns._policyFromJson(
-    json['nameserver-policy'] as Map<String, dynamic>?,
-  ),
+  nameserverPolicy: ClashDns._policyFromJson(json['nameserver-policy'] as Map<String, dynamic>?),
 );
 
 Map<String, dynamic> _$ClashDnsToJson(ClashDns instance) => <String, dynamic>{

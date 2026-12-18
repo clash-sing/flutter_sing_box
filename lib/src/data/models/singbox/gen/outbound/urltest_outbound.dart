@@ -10,17 +10,23 @@ class UrltestOutbound extends Outbound {
   /// 对应 JSON 键 `tag`，必填。
   @override
   String tag;
+
   /// 对应 JSON 键 `outbounds`，可空（null 不参与序列化）。
   List<String>? outbounds;
+
   /// 对应 JSON 键 `url`，可空（null 不参与序列化）。
   String? url;
+
   /// 对应 JSON 键 `interval`，可空（null 不参与序列化）。
   String? interval;
+
   /// 对应 JSON 键 `tolerance`，可空（null 不参与序列化）。
   int? tolerance;
+
   /// 对应 JSON 键 `idle_timeout`，可空（null 不参与序列化）。
   @JsonKey(name: 'idle_timeout')
   String? idleTimeout;
+
   /// 对应 JSON 键 `interrupt_exist_connections`，可空（null 不参与序列化）。
   @JsonKey(name: 'interrupt_exist_connections')
   bool? interruptExistConnections;
@@ -36,11 +42,9 @@ class UrltestOutbound extends Outbound {
   String get type => typeName;
 
   /// 从 JSON 对象反序列化为本类型。
-  factory UrltestOutbound.fromJson(Map<String, dynamic> json) =>
-      _$UrltestOutboundFromJson(json);
+  factory UrltestOutbound.fromJson(Map<String, dynamic> json) => _$UrltestOutboundFromJson(json);
 
   /// 序列化为 JSON；输出携带 `type` 判别键。
   @override
-  Map<String, dynamic> toJson() =>
-      {'type': typeName, ..._$UrltestOutboundToJson(this)};
+  Map<String, dynamic> toJson() => {'type': typeName, ..._$UrltestOutboundToJson(this)};
 }

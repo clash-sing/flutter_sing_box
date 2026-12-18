@@ -17,13 +17,13 @@ import 'package:flutter_sing_box/src/data/models/clash/clash_configs.dart';
 class ClashHttpClient {
   ClashHttpClient._();
   static final ClashHttpClient _instance = ClashHttpClient._();
+
   /// 单例工厂构造器。
   factory ClashHttpClient() => _instance;
 
   /// 实际使用的 Clash API 端口：优先上次实际生效端口，无记录时回退设置端口。
   int get _effectiveClashApiPort =>
-      CsSettingsStorage().effectiveClashApiPort ??
-      CsSettingsStorage().getClashApiPort();
+      CsSettingsStorage().effectiveClashApiPort ?? CsSettingsStorage().getClashApiPort();
 
   /// Clash API WebSocket 基地址，端口与 [dio] 同源（effective 端口），端口变更即生效。
   String get _wsBaseUrl => 'ws://127.0.0.1:$_effectiveClashApiPort';
