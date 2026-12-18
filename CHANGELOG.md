@@ -1,3 +1,22 @@
+## 4.2.1
+
+### Fixes
+
+**Android：隧道 IPv4 地址按 `/32` 添加与默认网卡重复上报修复**
+
+* `VPNService.openTun` 将隧道 IPv4 地址固定按 `/32` 添加，并在 `excludeRoute` 之后通过新增的 `ipv4Network` 显式补加隧道网段路由（避免排除了相同网段时覆盖隧道路由）：修复系统修改非 `/32` 地址子网掩码时触发内核「删除再添加」事件、`netd` 关闭该地址上 sing-tun 刚建立的 TCP 监听，从而偶发导致已连接状态下经隧道的 IPv4 TCP 全部被拒绝（`connection refused`）的竞态问题
+* `DefaultNetworkMonitor.checkDefaultInterfaceUpdate` 在成功读取链路属性与网卡索引并调用 `updateDefaultInterface` 后立即返回，修复每次默认网络变化时重试循环跑满 10 次、向内核重复上报同一张网卡的问题
+
+**订阅导入：无 `select` 分组自动补齐默认分组与坏节点全跳过报错明确化**
+
+* Clash 与 Base64 订阅走回退路径时，若 `route.final` 指向的出站不存在且配置中无 `selector` 分组（如 Clash 订阅仅含 `url-test` 分组、仅含未转换的 `load-balance` 分组，或未声明 `proxy-groups`），自动在首位补入名为 `proxy` 的默认 `selector`（成员按原有顺序包含剩余 `url-test` 分组与代理节点）并将 `route.final` 指向该分组；若存在重名或空标签、无可用成员，或 `url-test` 分组成员不合法等内核会拒收的情形，则不补分组、维持原有报错
+* `Clash.proxyGroups` 缺省按空列表反序列化，兼容仅包含 `proxies` 节点列表而未编写 `proxy-groups` 的 Clash 订阅文件
+* Clash 与 Base64 订阅存在被跳过的无效节点且未留下任何可用代理节点（含仅剩空分组的情形）时，统一抛出 `Invalid nodes cannot be skipped: no usable proxy outbound left (skipped: …)`，与原生 sing-box 配置路径一致地写明被跳过的节点、类型与原因，替代原先模糊的 `Bad state: No element`
+
+**内置配置模板：全局模式下私有地址保持直连**
+
+* `assets/configs/singbox_config_template.json` 将 `ip_is_private: true → direct` 路由规则移至 `clash_mode`（`direct` / `global`）规则之前（仍位于 `sniff` 与 `hijack-dns` 之后），修复切换至全局模式后按私有 IP 访问局域网设备（路由器管理页、NAS、投屏等）也被发往代理导致无法连接的问题（仅对重新导入或更新订阅后新生成的配置生效；原生 sing-box 配置保留自带路由不受影响）
+
 ## 4.2.0
 
 ### Features
