@@ -6,7 +6,7 @@
 
 ## 在这个仓库里
 
-- **发版 CI**：推 `v*` tag 时，`.github/workflows/ci.yml` 的 `subcheck` 任务运行 `tool/subcheck/ci-compare.sh`，对比上一个 `v*` tag 和这次的 tag。「变坏」不为空，这个任务就失败，`publish` 和 `release` 不会运行。对比结果在这次运行的 Summary 页面。
+- **发版 CI**：推 `v*` tag 时，`.github/workflows/release.yml` 的 `release-subcheck` 任务运行 `tool/subcheck/ci-compare.sh`，对比上一个 `v*` tag 和这次的 tag。「变坏」不为空，这个任务就失败，`publish` 和 `release` 不会运行。对比结果在这次运行的 Summary 页面。
 - **打 tag 之前，本机先跑一遍**（默认对比 HEAD 和上一个 `v*` tag）：
 
       tool/subcheck/ci-compare.sh

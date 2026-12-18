@@ -3,16 +3,14 @@
 # separate terms of service, privacy policy, and support
 # documentation.
 
-name: Dart CI & Publish
+name: Dart CI
 
 on:
-  push:
-    tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
 
 permissions:
-  contents: read # 默认最小只读权限（build / subcheck 继承；publish / release 按需单独声明）
+  contents: read
 
 jobs:
   build:
@@ -29,58 +27,15 @@ jobs:
       - name: Run tests
         run: flutter test
 
-  # 订阅样本对比：PR 对比当前 main → 本次合并结果，发版 tag 对比上一个 v* tag → 本次 tag（说明见 tool/subcheck/README.md）
+  # 订阅样本对比：PR 对比当前 main → 本次合并结果（说明见 tool/subcheck/README.md）
   subcheck:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # 要拿到上一个 tag / 基线提交
+          fetch-depth: 0
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
       - name: 订阅样本对比
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            bash tool/subcheck/ci-compare.sh HEAD HEAD^1
-          else
-            bash tool/subcheck/ci-compare.sh
-          fi
-
-  publish:
-    needs: [build, subcheck]
-    if: startsWith(github.ref, 'refs/tags/v')
-    # 调用方必须先授权，被调用的官方 workflow 内部的 id-token: write 才能生效
-    permissions:
-      id-token: write # 允许官方发布 workflow 换取 OIDC 令牌
-    # 官方发布 workflow：内部完成 checkout、OIDC 令牌 provision、
-    # Flutter SDK 装载、dart pub get、dry-run 校验与 dart pub publish -f
-    uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1
-
-  release:
-    needs: [build, publish]
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: write # 创建 GitHub Release 所需
-    steps:
-      - uses: actions/checkout@v7
-      - name: 从 CHANGELOG 提取本版本说明并创建 Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          VERSION="${TAG#v}"
-          # 幂等保护：Release 已存在则跳过，允许安全重跑
-          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "Release $TAG 已存在，跳过创建"
-            exit 0
-          fi
-          # 字面量匹配段落标题（避免版本号中的 . 被当作正则），提取到下一处 ## 之前
-          awk -v ver="## $VERSION" 'index($0, ver)==1{p=1; print; next} p && /^## /{exit} p{print}' CHANGELOG.md > /tmp/notes.md
-          if [ ! -s /tmp/notes.md ]; then
-            echo "CHANGELOG.md 中未找到 $VERSION 段落，回退为自动生成说明"
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes
-          else
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TAG" --notes-file /tmp/notes.md
-          fi
+        run: bash tool/subcheck/ci-compare.sh HEAD HEAD^1
