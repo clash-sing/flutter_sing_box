@@ -17,12 +17,12 @@
 - **双代理模式（Windows）**: Tun 模式（虚拟网卡整机透明代理）与系统代理模式（基于注册表，覆盖遵守系统代理的应用）。
 - **高级配置支持**:
   - **原生 sing-box**: 直接支持原生 JSON 配置。旧版 DNS 服务器格式（内核 1.14.0 已移除）在导入时自动升级。
-  - **YAML 转 sing-box**: 自动转换 Clash 风格的 YAML 配置。
-  - **Base64 转 sing-box**: 无缝解析 Base64 编码的订阅链接。
-  - **内置规则集**: 打包官方 `geoip-cn.srs` / `geosite-cn.srs`，`init()` 时释放到存储根目录；生成的配置通过 `initial_path` 优先引用本地副本，首次连接不再同步下载规则集（远程副本仍按 `update_interval` 在后台更新）。
-- **订阅获取与解析**: 下载远程订阅（或读取本地订阅文件）并解析为 sing-box 配置——支持原生 JSON、Clash YAML 与 Base64 链接列表。解析无副作用：不落盘不落库，订阅档案的持久化由宿主 App 自行负责（`ProfileService.fetchAndParse`）。
-- **Clash API 支持**: 全面支持兼容 Clash 的 API——管理代理与策略组、切换出站节点、测试延迟，并提供基于 WebSocket 的实时日志流（断线自动重连）。
-- **实时监控**: 在 Android 与 Windows 上通过流（Stream）实时监控日志、代理状态、分组与 Clash 模式，在 Android 上还可监控连接状态与流量（上传/下载）；`connectedStatusStream`（流量）目前仅 Android 实现。代理生命周期以 `ProxyState` 密封类暴露，其 `ProxyStopped.errMessage` 携带异常停止（启动失败、内核崩溃等）的原因。
+  - **YAML 转 sing-box**: 自动转换 Clash 风格的 YAML 配置——兼容 `nameserver-policy`、自动处理重名节点标签，并在订阅缺少 `select` 分组（或未编写 `proxy-groups`）时自动补齐默认 `proxy` 选择组。
+  - **Base64 转 sing-box**: 无缝解析 Base64 编码的订阅链接（兼容 `\r\n` / `\n` / `\r` 换行，自动去重冲突节点标签）。
+  - **内置规则集与私有地址直连**: 打包官方 `geoip-cn.srs` / `geosite-cn.srs`，`init()` 时释放到存储根目录；生成的配置通过 `initial_path` 优先引用本地副本，首次连接不再同步下载规则集（远程副本仍按 `update_interval` 在后台更新），并在所有 Clash 模式（含全局模式）下对私有 IP 目的地址（`ip_is_private`）保持直连以正常访问局域网设备。
+- **订阅获取与解析**: 下载远程订阅（或读取本地订阅文件）并解析为 sing-box 配置——支持原生 JSON、Clash YAML 与 Base64 链接列表。导入时自动预检并跳过内核会拒收的坏节点，通过 `SubscriptionFetchResult.skippedOutbounds`（及 `SingBoxConfigProvider.provideWithSkipped`）返回被跳过的节点与原因；若跳过后无可用代理节点则直接报错并列出原因。解析无副作用：不落盘不落库，订阅档案的持久化由宿主 App 自行负责（`ProfileService.fetchAndParse`）。
+- **Clash API 支持**: 全面支持兼容 Clash 的 API——管理代理与策略组、切换出站节点、测试延迟，并提供基于 WebSocket 的实时日志流与流量流（断线自动重连）。
+- **实时监控**: 在 Android 与 Windows 上通过流（Stream）实时监控日志、代理状态、分组、Clash 模式以及连接状态与流量（上传/下载）。代理生命周期以 `ProxyState` 密封类暴露，其 `ProxyStopped.errMessage` 携带异常停止（启动失败、内核崩溃等）的原因。
 - **多协议支持**: 继承 sing-box 对各种协议的支持，包括 Hysteria, TUIC, WireGuard, Shadowsocks 等。
 
 ## 平台支持
@@ -83,7 +83,7 @@ FlutterSingBox().connectedStatusStream.listen((status) {
 });
 ```
 
-> `connectedStatusStream` 目前仅 Android 实现；Windows 上调用会抛 `UnimplementedError`。
+> Android 与 Windows 均已支持。Windows 端通过 Clash API `/traffic` 推送实时速率与会话累计流量（`memory`、`goroutines` 与连接数字段固定为 `0`）。
 
 #### 监听代理状态
 
@@ -148,7 +148,7 @@ dependencies:
   final result = await ProfileService().fetchAndParse(
     link: Uri.parse('https://example.com/subscribe'),
   );
-  // result.singBox — 解析后的配置模型；name / userInfo 等为订阅元数据
+  // result.singBox — 解析后的配置模型；result.skippedOutbounds — 导入时跳过的无效节点；name / userInfo 等为订阅元数据
   // 档案持久化由宿主 App 自行完成。
   ```
 

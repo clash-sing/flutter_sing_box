@@ -17,12 +17,12 @@ A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), 
 - **Dual Proxy Modes (Windows)**: Tun mode (system-wide transparent proxying via a virtual network adapter) and System Proxy mode (registry-based, covering apps that respect the system proxy).
 - **Advanced Configuration Support**:
     - **Native sing-box**: Direct support for native JSON configurations. Legacy DNS server formats (removed from the core in 1.14.0) are upgraded automatically on import.
-    - **YAML to sing-box**: Automatic conversion of Clash-style YAML configurations.
-    - **Base64 to sing-box**: Seamless parsing of Base64 encoded subscription links.
-    - **Bundled Rule Sets**: Official `geoip-cn.srs` / `geosite-cn.srs` are bundled and extracted on `init()`; generated configurations reference the local copies via `initial_path`, so the first connection no longer downloads rule sets synchronously (remote copies still update in the background).
-- **Subscription Fetching & Parsing**: Download remote subscriptions (or read local subscription files) and parse them into sing-box configurations — native JSON, Clash YAML and Base64 link lists. Parsing is side-effect free: nothing is persisted, and profile storage belongs to the host app (`ProfileService.fetchAndParse`).
-- **Clash API Support**: Full support for the Clash-compatible API — manage proxies and groups, select outbounds, test latency, and stream real-time logs over WebSocket (with automatic reconnection).
-- **Real-time Monitoring**: Monitor logs, proxy state, groups and Clash mode via streams on Android and Windows, and connection status / traffic (uplink/downlink) on Android; `connectedStatusStream` is currently Android-only. The proxy lifecycle is exposed as a `ProxyState` sealed class, whose `ProxyStopped.errMessage` carries the reason of an abnormal stop (start failure, core crash, etc.).
+    - **YAML to sing-box**: Automatic conversion of Clash-style YAML configurations — supports `nameserver-policy`, deduplicates colliding node tags, and synthesizes a default `proxy` selector when a subscription has no `select` group (or omits `proxy-groups`).
+    - **Base64 to sing-box**: Seamless parsing of Base64 encoded subscription links (`\r\n` / `\n` / `\r` line endings, with automatic duplicate/reserved tag deduplication).
+    - **Bundled Rule Sets & Private-IP Direct Routing**: Official `geoip-cn.srs` / `geosite-cn.srs` are bundled and extracted on `init()`; generated configurations reference the local copies via `initial_path` so the first connection no longer downloads rule sets synchronously (remote copies still update in the background), and route private IP destinations (`ip_is_private`) directly across all Clash modes (including Global mode) so LAN devices remain reachable.
+- **Subscription Fetching & Parsing**: Download remote subscriptions (or read local subscription files) and parse them into sing-box configurations — native JSON, Clash YAML and Base64 link lists. Nodes that sing-box would reject are pre-validated and skipped on import, with skipped items and reasons reported via `SubscriptionFetchResult.skippedOutbounds` (`SingBoxConfigProvider.provideWithSkipped`); if no usable proxy outbound remains after skipping, import fails with an explicit summary of the skipped nodes. Parsing is side-effect free: nothing is persisted, and profile storage belongs to the host app (`ProfileService.fetchAndParse`).
+- **Clash API Support**: Full support for the Clash-compatible API — manage proxies and groups, select outbounds, test latency, and stream real-time logs and traffic over WebSocket (with automatic reconnection).
+- **Real-time Monitoring**: Monitor logs, proxy state, groups, Clash mode, and connection status / traffic (uplink/downlink) via streams on both Android and Windows. The proxy lifecycle is exposed as a `ProxyState` sealed class, whose `ProxyStopped.errMessage` carries the reason of an abnormal stop (start failure, core crash, etc.).
 - **Multi-Protocol Support**: Inherits support for various protocols from sing-box, including Hysteria, TUIC, WireGuard, Shadowsocks, and more.
 
 ## Platform Support
@@ -83,7 +83,7 @@ FlutterSingBox().connectedStatusStream.listen((status) {
 });
 ```
 
-> `connectedStatusStream` is currently implemented on Android only; on Windows it throws `UnimplementedError`.
+> Supported on both Android and Windows. On Windows, real-time rates and session totals are streamed via Clash API `/traffic` (`memory`, `goroutines` and connection counts remain `0`).
 
 #### Listen to Proxy State
 
@@ -148,7 +148,7 @@ Note: the Dart-side mmkv and the native AAR must be the same version (their cbri
   final result = await ProfileService().fetchAndParse(
     link: Uri.parse('https://example.com/subscribe'),
   );
-  // result.singBox — parsed config model; name / userInfo / ... — metadata
+  // result.singBox — parsed config model; result.skippedOutbounds — invalid nodes skipped on import; name / userInfo / ... — metadata
   // Persisting the profile is up to the host app.
   ```
 
