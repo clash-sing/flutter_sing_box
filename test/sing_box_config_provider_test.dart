@@ -179,6 +179,52 @@ void main() {
     });
   });
 
+  group('模板路由规则的顺序', () {
+    // 目的地址是私有地址（按 IP 访问的路由器管理页、NAS、投屏）时在各模式下都直连：
+    // 私有地址规则排在 clash_mode 规则之后时，全局模式会把这些流量发往远端代理而连不上
+    final inputs = <String, String>{
+      'Base64 订阅': _encodeSub([
+        'ss://aes-128-gcm:pass1@192.0.2.1:8388#node-a',
+        'ss://aes-128-gcm:pass2@192.0.2.2:8388#node-b',
+      ]),
+      'Clash 订阅': '''
+proxies:
+  - {name: node-a, type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: pass1}
+  - {name: node-b, type: ss, server: 192.0.2.2, port: 8388, cipher: aes-128-gcm, password: pass2}
+proxy-groups:
+  - {name: 示例分组, type: select, proxies: [node-a, node-b]}
+''',
+    };
+
+    for (final MapEntry(key: name, value: input) in inputs.entries) {
+      test('$name：私有地址直连规则排在所有 clash_mode 规则之前', () async {
+        final singBox = await SingBoxConfigProvider.provide(input);
+
+        final config = jsonDecode(jsonEncode(singBox.toJson())) as Map<String, dynamic>;
+        final rules = (config['route']['rules'] as List).cast<Map<String, dynamic>>();
+        final privateIndex = rules.indexWhere(
+          (rule) => rule['ip_is_private'] == true && rule['outbound'] == 'direct',
+        );
+        final clashModeIndexes = [
+          for (var i = 0; i < rules.length; i++)
+            if (rules[i].containsKey('clash_mode')) i,
+        ];
+
+        expect(privateIndex, isNot(-1), reason: '应有私有地址直连规则');
+        expect(
+          rules.where((rule) => rule['clash_mode'] == 'global'),
+          isNotEmpty,
+          reason: '应有全局模式规则',
+        );
+        expect(
+          clashModeIndexes,
+          everyElement(greaterThan(privateIndex)),
+          reason: 'clash_mode 规则应排在私有地址直连规则之后',
+        );
+      });
+    }
+  });
+
   group('回退合并的 DNS 服务器标签', () {
     // 缺 inbounds → SingBox.fromJson 失败 → 走 _fixSingBoxConfig 回退路径
     Map<String, dynamic> fallbackSubscription(List<Map<String, dynamic>> servers) => {

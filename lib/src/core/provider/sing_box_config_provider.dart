@@ -287,8 +287,7 @@ class SingBoxConfigProvider {
       }
     }
 
-    String fail(String message) =>
-        throw Exception('Invalid nodes cannot be skipped: $message (skipped: ${skipped.join('; ')})');
+    Never fail(String message) => _cannotSkip(message, skipped);
 
     // 没有标签的项：本该一并去掉的改为导入失败
     for (final (list, entries) in [('outbounds', copyOutbounds), ('endpoints', copyEndpoints)]) {
@@ -469,9 +468,12 @@ class SingBoxConfigProvider {
     }
     // 按原来的规则删组：没有成员或只剩一个成员的组都删。按这个规则删完后
     // 既没有 route.final 指向的出站、也没有 selector 时（例如只有一个节点的
-    // 订阅），后面 [_fixOutboundInRoute] 报 Bad state: No element，这时改为
-    // 只删 [_isRemovableGroup] 判定的组：sing-box 接受只有一个成员的
-    // selector / urltest。只在这种情况下放宽，原来能导入的订阅删组结果不变
+    // 订阅），后面 [_fixOutboundInRoute] 找不到默认出站（Clash、Base64 订阅改为
+    // 补一个默认分组；补不出时报错：节点全被跳过时写明跳过的节点，否则报
+    // Bad state: No element），这时改为只删
+    // [_isRemovableGroup] 判定的组：sing-box 接受只有一个成员的 selector /
+    // urltest，留下的组也是补出的默认分组的成员。只在这种情况下放宽，原来能
+    // 导入的订阅删组结果不变
     bool removableByOldRule(Outbound group, List<String> members) => members.length <= 1;
     final removedByOldRule = _groupsRemovedBy(groups, removableByOldRule);
     final oldRuleImports = defaultSingBox.outbounds.any(
@@ -509,7 +511,14 @@ class SingBoxConfigProvider {
       final directOutbound = DirectOutbound(tag: OutboundType.direct);
       defaultSingBox.outbounds.insert(index + 1, directOutbound);
     }
-    _fixOutboundInRoute(defaultSingBox);
+    // 删组按标签删，同名的出站会一起被删掉（例如与空分组同名的节点），之后
+    // 再查重复就看不到了；删组之前标签已有重复时不补默认分组，照旧报错
+    final hasDuplicateTags = allTags.toSet().length != allTags.length;
+    _fixOutboundInRoute(
+      defaultSingBox,
+      skipped,
+      insertSelector: skipInvalid && !hasDuplicateTags,
+    );
     _fixDnsServerDetour(defaultSingBox);
     return defaultSingBox;
   }
@@ -577,13 +586,28 @@ class SingBoxConfigProvider {
     }
   }
 
-  /// 修复路由中的默认出站
-  static void _fixOutboundInRoute(SingBox singBox) {
+  /// 修复路由中的默认出站。节点全被跳过时导入失败，报错与主路径一致，写明跳过
+  /// 的节点和原因：剩下的分组没有能走代理的成员，留下的配置内核拒收（空分组报
+  /// missing tags）或只能直连。route.final 指向的出站不存在时改为第一个 selector；
+  /// 没有 selector、[insertSelector] 为 true（Clash、Base64 订阅）时补一个默认分组；
+  /// 补不出或不补时抛 `Bad state: No element`。
+  static void _fixOutboundInRoute(
+    SingBox singBox,
+    List<SkippedOutbound> skipped, {
+    required bool insertSelector,
+  }) {
+    if (skipped.isNotEmpty && !singBox.outbounds.any(_isProxyNode)) {
+      _cannotSkip('no usable proxy outbound left', skipped);
+    }
     List<String> tags = singBox.outbounds.map((element) => element.tag).toList();
     if (!tags.contains(singBox.route.final_)) {
-      final firstOutbound = singBox.outbounds.firstWhere(
-        (element) => element.type == OutboundType.selector,
-      );
+      final selector = singBox.outbounds
+          .where((element) => element.type == OutboundType.selector)
+          .firstOrNull;
+      final firstOutbound =
+          selector ??
+          (insertSelector ? _insertDefaultSelector(singBox) : null) ??
+          (throw StateError('No element'));
       singBox.route.final_ = firstOutbound.tag;
     }
     for (var routeRule in singBox.route.rules ?? []) {
@@ -595,6 +619,48 @@ class SingBoxConfigProvider {
       }
     }
   }
+
+  /// 订阅没有 select 分组（例如 Clash 订阅只有 url-test 分组、只有 sing-box 没有
+  /// 对应类型的分组，或没写分组）时，补一个 selector 放在最前面当默认出站，与
+  /// Base64 订阅生成的分组同名。成员是剩下的分组和节点（直连除外），按原来的
+  /// 顺序：分组在前，默认选中订阅的第一个分组，节点也能手动选。以下情况补出的
+  /// 配置内核会拒收、或默认出站可能落到直连上，不补，返回 null：没有成员；名字
+  /// 已被占用；有空字符串标签；出站标签有重复；有 url-test 分组没有成员，或
+  /// 成员不是现存的节点（不存在、是分组、是直连或拦截）。
+  static SelectorOutbound? _insertDefaultSelector(SingBox singBox) {
+    const tag = FlutterSingBoxConstants.defaultGroup;
+    final tags = singBox.outbounds.map((outbound) => outbound.tag).toList();
+    if (tags.contains(tag) || tags.contains('') || tags.toSet().length != tags.length) return null;
+    final proxyNodes = {
+      for (final outbound in singBox.outbounds)
+        if (_isProxyNode(outbound)) outbound.tag,
+    };
+    final urltestValid = singBox.outbounds.whereType<UrltestOutbound>().every(
+      (group) => group.outbounds?.isNotEmpty == true && group.outbounds!.every(proxyNodes.contains),
+    );
+    if (!urltestValid) return null;
+    final members = [
+      for (final outbound in singBox.outbounds)
+        if (outbound.type == OutboundType.urltest || _isProxyNode(outbound)) outbound.tag,
+    ];
+    if (members.isEmpty) return null;
+    final selector = SelectorOutbound(tag: tag)..outbounds = members;
+    singBox.outbounds.insert(0, selector);
+    return selector;
+  }
+
+  /// 能走代理的节点：不是分组，也不是直连、拦截。
+  static bool _isProxyNode(Outbound outbound) => !const {
+    OutboundType.selector,
+    OutboundType.urltest,
+    OutboundType.direct,
+    OutboundType.block,
+  }.contains(outbound.type);
+
+  /// 坏节点没法跳过时导入失败，报错写明原因和跳过的节点（「节点 (类型): 原因」，
+  /// 用分号隔开）。
+  static Never _cannotSkip(String message, List<SkippedOutbound> skipped) =>
+      throw Exception('Invalid nodes cannot be skipped: $message (skipped: ${skipped.join('; ')})');
 
   /// 修正 DNS 服务器的 detour：删组后订阅原文写的、或升级器补写的 detour 可能
   /// 指向已不存在的出站，内核启动时报 outbound detour not found。与路由规则的
