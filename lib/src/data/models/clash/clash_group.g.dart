@@ -9,7 +9,7 @@ part of 'clash_group.dart';
 ClashGroup _$ClashGroupFromJson(Map<String, dynamic> json) => ClashGroup(
   name: json['name'] as String,
   type: json['type'] as String,
-  proxies: (json['proxies'] as List<dynamic>).map((e) => e as String).toList(),
+  proxies: (json['proxies'] as List<dynamic>?)?.map((e) => e as String).toList() ?? [],
   url: json['url'] as String?,
   interval: ClashGroup._intFromJson(json['interval']),
   tolerance: ClashGroup._toleranceFromJson(json['tolerance']),

@@ -20,6 +20,12 @@ extension YamlMapExt on YamlMap {
         map[key.value.toString()] = _convertNode(value);
       }
     });
+    // 合并键（`<<: *公共字段`，值可以是列表）：package:yaml 不处理，在这里并进来。
+    // 自己写的字段优先，列表里前面的优先
+    final merged = map.remove('<<');
+    for (final fields in merged is List ? merged : [merged]) {
+      if (fields is Map<String, dynamic>) map = {...fields, ...map};
+    }
     return map;
   }
 
