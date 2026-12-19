@@ -40,6 +40,9 @@ class SubscriptionFetchResult {
   /// 被一并去掉的分组，以及回退路径里原本就会丢弃的出站（类型未建模、解析失败），不在其中。
   final List<SkippedOutbound> skippedOutbounds;
 
+  /// Clash 订阅的规则转换得怎么样；别的格式、没写规则的订阅为 null。
+  final ClashRulesReport? clashRules;
+
   /// 构造抓取结果快照。
   const SubscriptionFetchResult({
     required this.singBox,
@@ -51,6 +54,7 @@ class SubscriptionFetchResult {
     required this.isLocalFile,
     this.userInfo,
     this.skippedOutbounds = const [],
+    this.clashRules,
   });
 }
 
@@ -87,16 +91,19 @@ class ProfileService {
     final userInfo = _getUserInfo(apiResult.headers);
     final profileName = _getProfileName(link, name, apiResult.headers);
 
-    final (:singBox, :skipped) = await SingBoxConfigProvider.provideWithSkipped(apiResult.data);
+    final imported = await SingBoxConfigProvider.provideDetailed(apiResult.data);
+    final singBox = imported.singBox;
     return SubscriptionFetchResult(
       singBox: singBox,
       name: profileName,
       // 组出站（selector/urltest）的 outbounds 字段未收敛到判别基类，经 switch 收窄；
-      // 非组出站按原语义（outbounds 为空/缺省）计入节点数
+      // 非组出站按原语义（outbounds 为空/缺省）计入节点数。Clash 订阅里的拦截出站是
+      // 为分组成员 `REJECT` 补的，不是节点，不计
       outboundsCount: singBox.outbounds
           .where(
             (e) =>
                 e.type != OutboundType.direct &&
+                !(imported.clashRules != null && e is BlockOutbound) &&
                 switch (e) {
                   SelectorOutbound(:final outbounds) => outbounds?.isNotEmpty != true,
                   UrltestOutbound(:final outbounds) => outbounds?.isNotEmpty != true,
@@ -109,7 +116,8 @@ class ProfileService {
       webPageUrl: apiResult.headers['profile-web-page-url']?[0] ?? link.host,
       isLocalFile: isLocalFile(link),
       userInfo: userInfo,
-      skippedOutbounds: skipped,
+      skippedOutbounds: imported.skipped,
+      clashRules: imported.clashRules,
     );
   }
 

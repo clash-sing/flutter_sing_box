@@ -63,6 +63,30 @@ void main() {
       expect(result.lastUpdated, greaterThan(0));
     });
 
+    test('Clash 订阅：带回规则的转换结果；分组里的 REJECT 不算节点', () async {
+      final dir = await Directory.systemTemp.createTemp('fsb_fetch_test');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}${Platform.pathSeparator}sub.yaml');
+      await file.writeAsString('''
+proxies:
+  - {name: node-a, type: ss, server: 192.0.2.1, port: 443, cipher: aes-128-gcm, password: p}
+  - {name: node-b, type: ss, server: 192.0.2.2, port: 443, cipher: aes-128-gcm, password: p}
+proxy-groups:
+  - {name: 选择, type: select, proxies: [node-a, node-b]}
+  - {name: 广告, type: select, proxies: [REJECT, DIRECT]}
+rules:
+  - DOMAIN-SUFFIX,example.com,广告
+  - RULE-SET,streaming,选择
+  - MATCH,选择
+''');
+
+      final result = await ProfileService().fetchAndParse(link: Uri.file(file.path));
+
+      expect(result.outboundsCount, 2);
+      expect(result.clashRules!.total, 3);
+      expect(result.clashRules!.skipped.single.rule, 'RULE-SET,streaming,选择');
+    });
+
     test('本地文件不存在时抛出 File not exists', () async {
       final link = Uri.file('/nonexistent/sub.json');
       await expectLater(

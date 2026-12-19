@@ -17,7 +17,7 @@
 - **双代理模式（Windows）**: Tun 模式（虚拟网卡整机透明代理）与系统代理模式（基于注册表，覆盖遵守系统代理的应用）。
 - **高级配置支持**:
   - **原生 sing-box**: 直接支持原生 JSON 配置。旧版 DNS 服务器格式（内核 1.14.0 已移除）在导入时自动升级。
-  - **YAML 转 sing-box**: 自动转换 Clash 风格的 YAML 配置——兼容 `nameserver-policy`、自动处理重名节点标签，并在订阅缺少 `select` 分组（或未编写 `proxy-groups`）时自动补齐默认 `proxy` 选择组。
+  - **YAML 转 sing-box**: 自动转换 Clash 风格的 YAML 配置——兼容 `nameserver-policy`、自动处理重名节点标签，并在订阅缺少 `select` 分组（或未编写 `proxy-groups`）时自动补齐默认 `proxy` 选择组。`rules` 里直接写的规则转换为路由规则；转不了的（如 `RULE-SET`）跳过，原因经 `SubscriptionFetchResult.clashRules` 返回。
   - **Base64 转 sing-box**: 无缝解析 Base64 编码的订阅链接（兼容 `\r\n` / `\n` / `\r` 换行，自动去重冲突节点标签）。
   - **内置规则集与私有地址直连**: 打包官方 `geoip-cn.srs` / `geosite-cn.srs`，`init()` 时释放到存储根目录；生成的配置通过 `initial_path` 优先引用本地副本，首次连接不再同步下载规则集（远程副本仍按 `update_interval` 在后台更新），并在所有 Clash 模式（含全局模式）下对私有 IP 目的地址（`ip_is_private`）保持直连以正常访问局域网设备。
 - **订阅获取与解析**: 下载远程订阅（或读取本地订阅文件）并解析为 sing-box 配置——支持原生 JSON、Clash YAML 与 Base64 链接列表。导入时自动预检并跳过内核会拒收的坏节点，通过 `SubscriptionFetchResult.skippedOutbounds`（及 `SingBoxConfigProvider.provideWithSkipped`）返回被跳过的节点与原因；若跳过后无可用代理节点则直接报错并列出原因。解析无副作用：不落盘不落库，订阅档案的持久化由宿主 App 自行负责（`ProfileService.fetchAndParse`）。

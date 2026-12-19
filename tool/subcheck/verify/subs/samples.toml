@@ -380,6 +380,15 @@ expect_nodes = ["TJ-A", "TJ-B", "AT-1"]
 "tls.server_name" = "a1.example.com"
 
 [[sample]]
+id = "clash-rules"
+file = "samples/clash-rules.yaml"
+format = "clash"
+subject = "带 rules 的订阅：能转换的各种类型、转不了的类型和不合法的值，分组成员里有 DIRECT、REJECT"
+source = "构造：规则类型与写法对照 mihomo v1.19.32 rules/parser.go"
+issues = []
+expect_nodes = ["TJ-A", "TJ-B"]
+
+[[sample]]
 id = "b64-ctrl"
 file = "samples/b64-ctrl.txt"
 format = "base64"

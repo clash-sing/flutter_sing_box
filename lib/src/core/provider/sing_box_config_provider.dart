@@ -9,6 +9,21 @@ import 'package:yaml/yaml.dart';
 import 'node_tags.dart';
 import 'sing_box_legacy_upgrader.dart';
 
+/// 导入一份订阅得到的配置和说明。
+class SingBoxImportResult {
+  /// 生成的配置。
+  final SingBox singBox;
+
+  /// 导入时跳过的节点（内核会拒收的节点，见 [OutboundValidator]）。
+  final List<SkippedOutbound> skipped;
+
+  /// Clash 订阅的规则转换得怎么样；别的格式、没写规则的订阅为 null。
+  final ClashRulesReport? clashRules;
+
+  /// 构造导入结果。
+  const SingBoxImportResult({required this.singBox, required this.skipped, this.clashRules});
+}
+
 /// Builds a normalized [SingBox] config from raw subscription content.
 class SingBoxConfigProvider {
   /// Parses [data] into a [SingBox] config.
@@ -22,7 +37,14 @@ class SingBoxConfigProvider {
   static Future<({SingBox singBox, List<SkippedOutbound> skipped})> provideWithSkipped(
     final dynamic data,
   ) async {
+    final result = await provideDetailed(data);
+    return (singBox: result.singBox, skipped: result.skipped);
+  }
+
+  /// 同 [provide]，另外返回跳过的节点和 Clash 规则的转换结果。
+  static Future<SingBoxImportResult> provideDetailed(final dynamic data) async {
     final List<SkippedOutbound> skipped = [];
+    ClashRulesReport? clashRules;
     SingBox? singBox;
     Exception? exception;
 
@@ -55,15 +77,25 @@ class SingBoxConfigProvider {
         } else if (content.split(RegExp(r'\r?\n')).first.contains(':')) {
           // 可能是 yaml 格式
           final YamlMap yamlMap = loadYaml(data);
-          final (outbounds, dns) = ClashProvider.provide(yamlMap);
-          final List<Map<String, dynamic>> outboundsMap = outbounds
-              .map((element) => element.toJson())
-              .toList();
-          final Map<String, dynamic> singBoxMap = {
-            "outbounds": outboundsMap,
-            if (dns != null) "dns": dns.toJson(),
-          };
-          singBox = await _fixSingBoxConfig(singBoxMap, skipped);
+          Map<String, dynamic> convert([ClashRules? rules]) {
+            final (outbounds, dns) = ClashProvider.provide(yamlMap, rules: rules);
+            return {
+              "outbounds": outbounds.map((element) => element.toJson()).toList(),
+              if (dns != null) "dns": dns.toJson(),
+            };
+          }
+
+          final rules = ClashRules.parse(yamlMap.toMap());
+          if (rules != null) {
+            final withRules = await _fixSingBoxConfig(convert(rules), skipped, clashRules: rules);
+            clashRules = rules.apply(withRules!);
+            // 规则不用时这份配置也不用：下面再转换时出错，就是导入失败
+            if (clashRules.applied) singBox = withRules;
+          }
+          if (singBox == null) {
+            skipped.clear();
+            singBox = await _fixSingBoxConfig(convert(), skipped);
+          }
         } else {
           // 可能是 base64 格式
           final outbounds = Base64Provider.provide(data);
@@ -99,7 +131,7 @@ class SingBoxConfigProvider {
       // 导入即校验：三路格式（JSON/YAML/Base64）在此汇合，放行式记日志
       await validateOrLog(singBox);
       if (skipped.isNotEmpty) debugPrint('导入时跳过内核不认的节点: ${skipped.join('; ')}');
-      return (singBox: singBox, skipped: skipped);
+      return SingBoxImportResult(singBox: singBox, skipped: skipped, clashRules: clashRules);
     } else {
       singBox = throw exception ?? Exception("Invalid content");
     }
@@ -413,10 +445,13 @@ class SingBoxConfigProvider {
     return copy;
   }
 
+  /// 有 [clashRules] 时分组照 Clash 订阅写的保留（规则会指到它们）：只有一个成员的也留，
+  /// 成员里可以有直连和拦截（见 [ClashRules.fixGroups]）；默认出站要默认走代理。
   static Future<SingBox?> _fixSingBoxConfig(
     Map<String, dynamic> data,
     List<SkippedOutbound> skipped, {
     bool skipInvalid = true,
+    ClashRules? clashRules,
   }) async {
     final defaultConfig = await rootBundle.loadString(FlutterSingBoxConstants.templateConfig);
     final jsonConfig = jsonDecode(defaultConfig);
@@ -467,7 +502,9 @@ class SingBoxConfigProvider {
         // 锁定同步）为放行依据：已建模类型全量放行，未建模类型仍静默丢弃
         // （不透传 UnknownOutbound 进配置）；block 已被 sing-box 废弃，显式排除
         final type = outbound['type'];
-        if (type is String && type != OutboundType.block && kOutboundTypeNames.contains(type)) {
+        if (type is String &&
+            (type != OutboundType.block || clashRules != null) &&
+            kOutboundTypeNames.contains(type)) {
           // 内核会拒收的节点跳过：留着会让整份配置起不来
           final reason = skipInvalid ? OutboundValidator.rejectReason(outbound) : null;
           if (reason == null) {
@@ -484,6 +521,7 @@ class SingBoxConfigProvider {
         defaultSingBox.outbounds.add(sbOutbound);
       }
     }
+    clashRules?.fixGroups(defaultSingBox.outbounds, removable: _isRemovableGroup);
     final allTags = defaultSingBox.outbounds.map((outbound) => outbound.tag).toList();
     final groups = defaultSingBox.outbounds.takeWhile(_isGroupOutbound).toList();
     for (var group in groups) {
@@ -507,11 +545,13 @@ class SingBoxConfigProvider {
     // 导入的订阅删组结果不变
     bool removableByOldRule(Outbound group, List<String> members) => members.length <= 1;
     final removedByOldRule = _groupsRemovedBy(groups, removableByOldRule);
-    final oldRuleImports = defaultSingBox.outbounds.any(
-      (outbound) =>
-          !removedByOldRule.contains(outbound.tag) &&
-          (outbound is SelectorOutbound || outbound.tag == defaultSingBox.route.final_),
-    );
+    final oldRuleImports =
+        clashRules == null &&
+        defaultSingBox.outbounds.any(
+          (outbound) =>
+              !removedByOldRule.contains(outbound.tag) &&
+              (outbound is SelectorOutbound || outbound.tag == defaultSingBox.route.final_),
+        );
     final bool Function(Outbound, List<String>) removable = oldRuleImports
         ? removableByOldRule
         : (group, members) => _isRemovableGroup(group, members, defaultSingBox.outbounds);
@@ -545,20 +585,29 @@ class SingBoxConfigProvider {
     // 删组按标签删，同名的出站会一起被删掉（例如与空分组同名的节点），之后
     // 再查重复就看不到了；删组之前标签已有重复时不补默认分组，照旧报错
     final hasDuplicateTags = allTags.toSet().length != allTags.length;
-    _fixOutboundInRoute(defaultSingBox, skipped, insertSelector: skipInvalid && !hasDuplicateTags);
+    _fixOutboundInRoute(
+      defaultSingBox,
+      skipped,
+      insertSelector: skipInvalid && !hasDuplicateTags,
+      preferProxied: clashRules != null,
+    );
     _fixDnsServerDetour(defaultSingBox);
     return defaultSingBox;
   }
 
   /// 原来的规则一个 selector 都留不下时要删的组：没有成员的组。只剩一个
   /// 成员的组保留，只有一个节点的订阅靠它导入；以下两种仍删：唯一成员是
-  /// 直连出站（保留的话默认出站可能落到这个组上，原本走代理的流量变成
+  /// 直连或拦截出站（保留的话默认出站可能落到这个组上，原本走代理的流量变成
   /// 直连），组名是 direct（和回退时补进来的 direct 出站撞名）。
   static bool _isRemovableGroup(Outbound group, List<String> members, List<Outbound> outbounds) {
     if (members.isEmpty) return true;
     if (members.length > 1) return false;
     return group.tag == OutboundType.direct ||
-        outbounds.any((outbound) => outbound.tag == members.single && outbound is DirectOutbound);
+        outbounds.any(
+          (outbound) =>
+              outbound.tag == members.single &&
+              (outbound is DirectOutbound || outbound is BlockOutbound),
+        );
   }
 
   /// 按 [removable] 反复判定（删掉的组从其他组的成员里去掉后再判定），
@@ -618,22 +667,32 @@ class SingBoxConfigProvider {
   /// missing tags）或只能直连。route.final 指向的出站不存在时改为第一个 selector；
   /// 没有 selector、[insertSelector] 为 true（Clash、Base64 订阅）时补一个默认分组；
   /// 补不出或不补时抛 `Bad state: No element`。
+  ///
+  /// [preferProxied] 为 true 时默认出站要默认走代理：route.final 指向的出站、selector 都要
+  /// 满足这一条才用；补不出默认分组时用第一个满足的测速组或节点。没有代理节点时同样抛
+  /// `Bad state: No element`。
   static void _fixOutboundInRoute(
     SingBox singBox,
     List<SkippedOutbound> skipped, {
     required bool insertSelector,
+    bool preferProxied = false,
   }) {
     if (skipped.isNotEmpty && !singBox.outbounds.any(_isProxyNode)) {
       _cannotSkip('no usable proxy outbound left', skipped);
     }
-    List<String> tags = singBox.outbounds.map((element) => element.tag).toList();
-    if (!tags.contains(singBox.route.final_)) {
-      final selector = singBox.outbounds
-          .where((element) => element.type == OutboundType.selector)
-          .firstOrNull;
+    if (preferProxied && !singBox.outbounds.any(_isProxyNode)) throw StateError('No element');
+    bool usable(Outbound outbound) =>
+        !preferProxied ||
+        (outbound.tag.isNotEmpty && ClashRules.leadsToProxy(singBox.outbounds, outbound.tag));
+    if (!singBox.outbounds.any(
+      (outbound) => outbound.tag == singBox.route.final_ && usable(outbound),
+    )) {
+      final selectors = singBox.outbounds.where((element) => element.type == OutboundType.selector);
       final firstOutbound =
-          selector ??
+          selectors.where(usable).firstOrNull ??
           (insertSelector ? _insertDefaultSelector(singBox) : null) ??
+          (insertSelector && preferProxied ? singBox.outbounds.where(usable).firstOrNull : null) ??
+          selectors.firstOrNull ??
           (throw StateError('No element'));
       singBox.route.final_ = firstOutbound.tag;
     }

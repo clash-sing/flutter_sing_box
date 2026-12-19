@@ -11,7 +11,12 @@ import 'node_tags.dart';
 /// Converts a Clash-format subscription into a list of [Outbound]s.
 class ClashProvider {
   /// Builds a list of [Outbound]s from the Clash-format [yamlMap].
-  static (List<Outbound>, DNS?) provide(YamlMap yamlMap) {
+  ///
+  /// 有 [rules] 时补上 `DIRECT`、`REJECT` 对应的出站，分组成员由 [ClashRules.fixGroups] 换过去
+  /// （订阅的规则会指到这些分组）；否则它们没有对应的出站，由调用方从分组里去掉。改过名的节点和
+  /// 组记进 [ClashRules.renamed]。
+  static (List<Outbound>, DNS?) provide(YamlMap yamlMap, {ClashRules? rules}) {
+    final keepBuiltins = rules != null;
     final Map<String, dynamic> clashMap = yamlMap.toMap();
     final clash = Clash.fromJson(clashMap);
     DNS? dns;
@@ -58,7 +63,23 @@ class ClashProvider {
         debugPrint('Failed to convert ${element.name} to outbound: $e');
       }
     }
-    _uniquifyTags(clash.proxyGroups, outbounds);
+    // 有分组叫 REJECT 时不补拦截出站：标签不能重复
+    final addReject =
+        keepBuiltins && clash.proxyGroups.every((group) => group.name != ClashRules.rejectTag);
+    final renamedNodes = _uniquifyTags(
+      clash.proxyGroups,
+      outbounds,
+      reserved: {OutboundType.direct, if (keepBuiltins) ClashRules.rejectTag},
+    );
+    rules?.renamed.addAll(renamedNodes);
+    if (rules != null) {
+      rules.convertToUrlTest(clash.proxyGroups);
+      rules.renamed.addAll(_renameDirectGroup(clash.proxyGroups, outbounds));
+      outbounds.insertAll(0, [
+        DirectOutbound(tag: OutboundType.direct),
+        if (addReject) BlockOutbound(tag: ClashRules.rejectTag),
+      ]);
+    }
     for (var element in clash.proxyGroups.reversed) {
       final outbound = element.toOutbound();
       if (outbound != null) {
@@ -70,22 +91,48 @@ class ClashProvider {
     return (outbounds, dns);
   }
 
-  /// 节点 tag 去重：节点重名、或与回退路径补入的 `direct` 出站撞名时改名
-  /// （见 [NodeTags.uniquify]），分组里引用原名的地方同步改写到改名后的节点。
-  /// 新名字避开 `direct`、分组名和分组里引用过的名字。节点和分组同名时名字
-  /// 指谁有歧义，这里不处理。
-  static void _uniquifyTags(List<ClashGroup> groups, List<Outbound> nodes) {
+  /// 节点 tag 去重：节点重名、或与补入的出站（[reserved]，例如回退路径补入的 `direct`）
+  /// 撞名时改名（见 [NodeTags.uniquify]），分组里引用原名的地方同步改写到改名后的节点。
+  /// 新名字避开 [reserved]、分组名和分组里引用过的名字。节点和分组同名时名字
+  /// 指谁有歧义，这里不处理。返回「原名 → 最终的全部节点名」。
+  static Map<String, List<String>> _uniquifyTags(
+    List<ClashGroup> groups,
+    List<Outbound> nodes, {
+    required Set<String> reserved,
+  }) {
     final renamed = NodeTags.uniquify(
       nodes,
-      reserved: {OutboundType.direct},
+      reserved: reserved,
       avoid: {
         for (final group in groups) ...[group.name, ...group.proxies],
       },
     );
-    if (renamed.isEmpty) return;
+    if (renamed.isEmpty) return renamed;
     for (final group in groups) {
       group.proxies = NodeTags.expand(group.proxies, renamed);
     }
+    return renamed;
+  }
+
+  /// 名为 `direct` 的组和补入的直连出站重名，内核拒收：改成没有用过的名字。返回「原名 → 新名字」。
+  static Map<String, List<String>> _renameDirectGroup(
+    List<ClashGroup> groups,
+    List<Outbound> nodes,
+  ) {
+    final taken = {
+      for (final node in nodes) node.tag,
+      for (final group in groups) ...[group.name, ...group.proxies],
+    };
+    final renamed = <String, List<String>>{};
+    for (final group in groups.where((group) => group.name == OutboundType.direct)) {
+      var n = 2;
+      while (!taken.add('${OutboundType.direct} $n')) {
+        n++;
+      }
+      group.name = '${OutboundType.direct} $n';
+      renamed[OutboundType.direct] = [group.name];
+    }
+    return renamed;
   }
 
   static void _fixDns(ClashDns clashDns, DNS? dns) {
