@@ -2,8 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_sing_box/flutter_sing_box.dart'
-    hide Inbound, Outbound, RuleSet, SingBox;
+import 'package:flutter_sing_box/flutter_sing_box.dart' hide Inbound, Outbound, RuleSet, SingBox;
 import 'package:flutter_sing_box/src/data/models/singbox/gen/index.dart';
 import 'package:flutter_sing_box/src/utils/rule_set_assets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,9 +44,7 @@ void main() {
     ruleSetDir = Directory(p.join(tmp.path, 'rule-sets'));
     await ruleSetDir.create(recursive: true);
     await File(p.join(ruleSetDir.path, 'geoip-cn.srs')).writeAsBytes([1, 2, 3]);
-    await File(
-      p.join(ruleSetDir.path, 'geosite-cn.srs'),
-    ).writeAsBytes([4, 5, 6]);
+    await File(p.join(ruleSetDir.path, 'geosite-cn.srs')).writeAsBytes([4, 5, 6]);
   });
 
   tearDown(() async {
@@ -59,13 +56,11 @@ void main() {
       final singBox = _configWith([
         _remoteRuleSet(
           tag: 'geoip-cn',
-          url:
-              'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',
+          url: 'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',
         ),
         _remoteRuleSet(
           tag: 'geosite-cn',
-          url:
-              'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-cn.srs',
+          url: 'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-cn.srs',
         ),
       ]);
 
@@ -73,10 +68,7 @@ void main() {
 
       final ruleSets = singBox.route.ruleSet!;
       expect(ruleSets[0].initialPath, p.join(ruleSetDir.path, 'geoip-cn.srs'));
-      expect(
-        ruleSets[1].initialPath,
-        p.join(ruleSetDir.path, 'geosite-cn.srs'),
-      );
+      expect(ruleSets[1].initialPath, p.join(ruleSetDir.path, 'geosite-cn.srs'));
       expect(p.isAbsolute(ruleSets[0].initialPath!), isTrue);
     });
 
@@ -86,8 +78,7 @@ void main() {
       final singBox = _configWith([
         _remoteRuleSet(
           tag: 'geoip-cn',
-          url:
-              'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',
+          url: 'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',
           initialPath: custom.path,
         ),
       ]);
@@ -101,45 +92,33 @@ void main() {
       final singBox = _configWith([
         _remoteRuleSet(
           tag: 'geoip-cn',
-          url:
-              'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',
+          url: 'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',
           initialPath: p.join(tmp.path, 'missing.srs'),
         ),
       ]);
 
       await RuleSetAssets.applyInitialPaths(singBox, directory: ruleSetDir);
 
-      expect(
-        singBox.route.ruleSet!.single.initialPath,
-        p.join(ruleSetDir.path, 'geoip-cn.srs'),
-      );
+      expect(singBox.route.ruleSet!.single.initialPath, p.join(ruleSetDir.path, 'geoip-cn.srs'));
     });
 
     test('非官方来源、不同文件名、source 格式均不注入', () async {
       final singBox = _configWith([
-        _remoteRuleSet(
-          tag: 'geoip-cn',
-          url: 'https://example.com/geoip-cn.srs',
-        ),
+        _remoteRuleSet(tag: 'geoip-cn', url: 'https://example.com/geoip-cn.srs'),
         _remoteRuleSet(
           tag: 'geoip-us',
-          url:
-              'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-us.srs',
+          url: 'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-us.srs',
         ),
         _remoteRuleSet(
           tag: 'geosite-cn',
-          url:
-              'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-cn.json',
+          url: 'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-cn.json',
           format: 'source',
         ),
       ]);
 
       await RuleSetAssets.applyInitialPaths(singBox, directory: ruleSetDir);
 
-      expect(
-        singBox.route.ruleSet!.map((e) => e.initialPath),
-        everyElement(isNull),
-      );
+      expect(singBox.route.ruleSet!.map((e) => e.initialPath), everyElement(isNull));
     });
 
     test('本地内置文件不存在时不注入，也不抛异常', () async {
@@ -147,8 +126,7 @@ void main() {
       final singBox = _configWith([
         _remoteRuleSet(
           tag: 'geoip-cn',
-          url:
-              'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',
+          url: 'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',
         ),
       ]);
 
@@ -161,8 +139,7 @@ void main() {
       final singBox = _configWith([
         _remoteRuleSet(
           tag: 'geoip-cn',
-          url:
-              'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',
+          url: 'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',
         ),
       ]);
 
@@ -182,13 +159,8 @@ void main() {
   group('ensureExtracted', () {
     test('两个规则集资产已打包且为 SRS 二进制格式', () async {
       for (final String name in RuleSetAssets.fileNames) {
-        final ByteData data = await rootBundle.load(
-          RuleSetAssets.assetPathOf(name),
-        );
-        final Uint8List bytes = data.buffer.asUint8List(
-          data.offsetInBytes,
-          data.lengthInBytes,
-        );
+        final ByteData data = await rootBundle.load(RuleSetAssets.assetPathOf(name));
+        final Uint8List bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
         expect(bytes.length, greaterThan(1024), reason: '$name 体积异常');
         expect(bytes.sublist(0, 3), [0x53, 0x52, 0x53], reason: '$name 不是 SRS');
       }

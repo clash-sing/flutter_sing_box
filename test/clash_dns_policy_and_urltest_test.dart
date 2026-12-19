@@ -14,11 +14,11 @@ proxy-groups:
   - {name: 节点选择, type: select, proxies: [node-a, node-b]}
 ''';
 
-  (List<Outbound>, DNS?) provide(String yaml) =>
-      ClashProvider.provide(loadYaml(yaml) as YamlMap);
+  (List<Outbound>, DNS?) provide(String yaml) => ClashProvider.provide(loadYaml(yaml) as YamlMap);
 
-  List<Map<String, dynamic>> serversOf(DNS? dns) =>
-      [for (final server in dns?.servers ?? <DNSServer>[]) server.toJson()];
+  List<Map<String, dynamic>> serversOf(DNS? dns) => [
+    for (final server in dns?.servers ?? <DNSServer>[]) server.toJson(),
+  ];
 
   /// 策略生成的 route 规则：按服务器 tag 找到对应的匹配条件。
   Map<String, dynamic> routeRuleFor(DNS? dns, String serverTag) => dns!.rules!
@@ -37,8 +37,9 @@ $proxies$groups''');
       expect(servers, hasLength(1));
       expect(servers.single['type'], 'udp');
       expect(servers.single['server'], '192.0.2.53');
-      expect(routeRuleFor(dns, servers.single['tag'] as String)['domain_suffix'],
-          ['corp.example.com']);
+      expect(routeRuleFor(dns, servers.single['tag'] as String)['domain_suffix'], [
+        'corp.example.com',
+      ]);
     });
 
     test('不带协议前缀的地址按 UDP 处理，带端口时端口保留', () {
@@ -53,8 +54,11 @@ $proxies$groups''');
       expect(servers.map((server) => server['type']), everyElement('udp'));
       expect(servers.map((server) => server['server']), ['192.0.2.53', '192.0.2.54']);
       expect(servers.last['server_port'], 5353);
-      expect(servers.first.containsKey('server_port'), isFalse,
-          reason: '没写端口时不写 server_port，用内核默认的 53');
+      expect(
+        servers.first.containsKey('server_port'),
+        isFalse,
+        reason: '没写端口时不写 server_port，用内核默认的 53',
+      );
     });
 
     test('带协议前缀的写法不变', () {
@@ -139,8 +143,9 @@ dns:
     '+.corp.example.com': '192.0.2.57'
 $proxies$groups''');
 
-      expect(serversOf(dns).map((server) => server['server']).toList(), ['192.0.2.57'],
-          reason: '含前缀的键整条跳过，不生成这些策略的服务器');
+      expect(serversOf(dns).map((server) => server['server']).toList(), [
+        '192.0.2.57',
+      ], reason: '含前缀的键整条跳过，不生成这些策略的服务器');
       final rules = dns!.rules!.map((rule) => rule.toJson()).toList();
       expect(rules.where((rule) => rule.containsKey('domain_keyword')), isEmpty);
     });
@@ -217,11 +222,19 @@ $proxies$groups''');
           expect((rule[field] as List?) ?? [], isNot(contains('')), reason: '$field 里有空项：$rule');
         }
       }
-      List<Object?> domainsOf(String field) => [for (final rule in rules) ...?(rule[field] as List?)];
-      expect(domainsOf('domain'), containsAll(['example.com', 'a.example.com', 'b.example.com', 'c.example.com']));
-      expect(serversOf(dns).map((server) => server['server']).toList(),
-          ['192.0.2.55', '192.0.2.56', '192.0.2.57', '192.0.2.58'],
-          reason: '没有域名字符的键整条跳过，不生成这些策略的服务器');
+      List<Object?> domainsOf(String field) => [
+        for (final rule in rules) ...?(rule[field] as List?),
+      ];
+      expect(
+        domainsOf('domain'),
+        containsAll(['example.com', 'a.example.com', 'b.example.com', 'c.example.com']),
+      );
+      expect(serversOf(dns).map((server) => server['server']).toList(), [
+        '192.0.2.55',
+        '192.0.2.56',
+        '192.0.2.57',
+        '192.0.2.58',
+      ], reason: '没有域名字符的键整条跳过，不生成这些策略的服务器');
     });
 
     test('所有键都没有域名字符时不生成 DNS 段', () {
@@ -286,36 +299,46 @@ proxy-groups:
     }
 
     test('换节点时不断开已有连接（sing-box 的默认值）', () {
-      final group = urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, proxies: [node-a, node-b]}');
+      final group = urltest(
+        '{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, proxies: [node-a, node-b]}',
+      );
 
       expect(group.interruptExistConnections, isNot(isTrue));
     });
 
     test('订阅写的 tolerance 透传；没写时用 50', () {
       expect(
-        urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, tolerance: 150, proxies: [node-a, node-b]}').tolerance,
+        urltest(
+          '{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, tolerance: 150, proxies: [node-a, node-b]}',
+        ).tolerance,
         150,
       );
       expect(
-        urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, proxies: [node-a, node-b]}').tolerance,
+        urltest(
+          '{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, proxies: [node-a, node-b]}',
+        ).tolerance,
         50,
       );
     });
 
     test('interval 不足一分钟时按秒写，不会变成 0', () {
       expect(
-        urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 30, proxies: [node-a, node-b]}').interval,
+        urltest(
+          '{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 30, proxies: [node-a, node-b]}',
+        ).interval,
         '30s',
       );
       expect(
-        urltest('{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, proxies: [node-a, node-b]}').interval,
+        urltest(
+          '{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", interval: 300, proxies: [node-a, node-b]}',
+        ).interval,
         '5m',
       );
     });
 
     int? toleranceOf(String value) => urltest(
-            '{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", tolerance: $value, proxies: [node-a, node-b]}')
-        .tolerance;
+      '{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", tolerance: $value, proxies: [node-a, node-b]}',
+    ).tolerance;
 
     test('tolerance 写成字符串或布尔值时照常导入：数字字符串按数值，其余按没写（50）', () {
       expect(toleranceOf('"150"'), 150);
@@ -340,7 +363,8 @@ proxy-groups:
     });
 
     UrltestOutbound withInterval(String interval) => urltest(
-        '{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", $interval proxies: [node-a, node-b]}');
+      '{name: 自动选择, type: url-test, url: "https://www.gstatic.com/generate_204", $interval proxies: [node-a, node-b]}',
+    );
 
     test('interval 超过 1800 秒时 idle_timeout 与 interval 相同，不超过时不写', () {
       final cases = {
@@ -350,10 +374,14 @@ proxy-groups:
         'interval: 90,': ('90s', null),
         '': ('3m', null),
       };
-      for (final MapEntry(key: interval, value: (expectedInterval, expectedIdle)) in cases.entries) {
+      for (final MapEntry(key: interval, value: (expectedInterval, expectedIdle))
+          in cases.entries) {
         final group = withInterval(interval);
-        expect((group.interval, group.idleTimeout), (expectedInterval, expectedIdle),
-            reason: '订阅写 "$interval"');
+        expect(
+          (group.interval, group.idleTimeout),
+          (expectedInterval, expectedIdle),
+          reason: '订阅写 "$interval"',
+        );
       }
     });
 

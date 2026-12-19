@@ -2,8 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_sing_box/flutter_sing_box.dart'
-    hide Inbound, Outbound, RuleSet, SingBox;
+import 'package:flutter_sing_box/flutter_sing_box.dart' hide Inbound, Outbound, RuleSet, SingBox;
 import 'package:flutter_sing_box/src/data/models/singbox/gen/index.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,14 +14,16 @@ void main() {
   setUpAll(() {
     // _fixSingBoxConfig 经 rootBundle 加载内置模板；按 asset key 读仓库内真实文件
     TestWidgetsFlutterBinding.ensureInitialized();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMessageHandler('flutter/assets', (ByteData? message) async {
-          final key = utf8.decode(message!.buffer.asUint8List());
-          final file = File(key.replaceFirst(RegExp(r'^packages/[^/]+/'), ''));
-          if (!file.existsSync()) return null;
-          final bytes = utf8.encode(file.readAsStringSync());
-          return ByteData.view(Uint8List.fromList(bytes).buffer);
-        });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(
+      'flutter/assets',
+      (ByteData? message) async {
+        final key = utf8.decode(message!.buffer.asUint8List());
+        final file = File(key.replaceFirst(RegExp(r'^packages/[^/]+/'), ''));
+        if (!file.existsSync()) return null;
+        final bytes = utf8.encode(file.readAsStringSync());
+        return ByteData.view(Uint8List.fromList(bytes).buffer);
+      },
+    );
     SingBoxSchemaValidator.resetCache();
   });
 
@@ -32,18 +33,16 @@ void main() {
   /// 机场下发的 Base64 订阅：链接按行拼接后整体编码。
   String b64(List<String> links) => base64Encode(utf8.encode(links.join('\n')));
 
-  List<String> tags(SingBox singBox) =>
-      singBox.outbounds.map((outbound) => outbound.tag).toList();
+  List<String> tags(SingBox singBox) => singBox.outbounds.map((outbound) => outbound.tag).toList();
 
   Outbound outbound(SingBox singBox, String tag) =>
       singBox.outbounds.firstWhere((outbound) => outbound.tag == tag);
 
-  List<String> members(SingBox singBox, String tag) =>
-      switch (outbound(singBox, tag)) {
-        SelectorOutbound(:final outbounds) => outbounds ?? [],
-        UrltestOutbound(:final outbounds) => outbounds ?? [],
-        _ => fail('$tag 不是分组'),
-      };
+  List<String> members(SingBox singBox, String tag) => switch (outbound(singBox, tag)) {
+    SelectorOutbound(:final outbounds) => outbounds ?? [],
+    UrltestOutbound(:final outbounds) => outbounds ?? [],
+    _ => fail('$tag 不是分组'),
+  };
 
   String serverOf(SingBox singBox, String tag) =>
       outbound(singBox, tag).toJson()['server'] as String;
@@ -55,11 +54,7 @@ void main() {
         UrltestOutbound(:final outbounds) => outbounds,
         _ => null,
       };
-      expect(
-        groupMembers ?? [],
-        isNot(contains(outbound.tag)),
-        reason: '${outbound.tag} 引用了自己',
-      );
+      expect(groupMembers ?? [], isNot(contains(outbound.tag)), reason: '${outbound.tag} 引用了自己');
     }
   }
 
@@ -70,15 +65,10 @@ void main() {
 
   group('只有一个节点的订阅', () {
     test('Base64：导入成功，节点留在默认分组里，默认出站指向该分组', () async {
-      final singBox = await SingBoxConfigProvider.provide(
-        b64([trojan('a.example.com', 'node-a')]),
-      );
+      final singBox = await SingBoxConfigProvider.provide(b64([trojan('a.example.com', 'node-a')]));
 
       expect(tags(singBox), contains('node-a'));
-      expect(
-        members(singBox, FlutterSingBoxConstants.defaultGroup),
-        contains('node-a'),
-      );
+      expect(members(singBox, FlutterSingBoxConstants.defaultGroup), contains('node-a'));
       expect(singBox.route.final_, FlutterSingBoxConstants.defaultGroup);
     });
 
@@ -256,15 +246,11 @@ proxy-groups:
 
       expectUniqueTags(singBox);
       for (final group in ['节点选择', '自动选择']) {
-        final servers = members(singBox, group)
-            .where((tag) => tag != '自动选择')
-            .map((tag) => serverOf(singBox, tag))
-            .toSet();
-        expect(servers, {
-          'a1.example.com',
-          'a2.example.com',
-          'b.example.com',
-        }, reason: group);
+        final servers = members(
+          singBox,
+          group,
+        ).where((tag) => tag != '自动选择').map((tag) => serverOf(singBox, tag)).toSet();
+        expect(servers, {'a1.example.com', 'a2.example.com', 'b.example.com'}, reason: group);
       }
     });
 
@@ -278,11 +264,7 @@ proxy-groups:
       );
 
       expectUniqueTags(singBox);
-      expect(
-        serverOf(singBox, 'node-a 2'),
-        'a3.example.com',
-        reason: '订阅里原有的名字不被占用',
-      );
+      expect(serverOf(singBox, 'node-a 2'), 'a3.example.com', reason: '订阅里原有的名字不被占用');
     });
 
     test('Base64 节点名和插件生成的分组或 direct 同名：节点改名，分组不引用自己', () async {
@@ -297,10 +279,7 @@ proxy-groups:
       expectUniqueTags(singBox);
       expectNoSelfReference(singBox);
       expect(outbound(singBox, 'direct'), isA<DirectOutbound>());
-      final nodes = members(
-        singBox,
-        'Auto',
-      ).map((tag) => serverOf(singBox, tag)).toSet();
+      final nodes = members(singBox, 'Auto').map((tag) => serverOf(singBox, tag)).toSet();
       expect(nodes, {'p.example.com', 'u.example.com', 'd.example.com'});
     });
 
@@ -320,15 +299,14 @@ proxy-groups:
       expect(outbound(singBox, 'direct'), isA<DirectOutbound>());
       final primary = members(singBox, '节点选择');
       expect(primary, isNot(contains('direct')));
-      expect(
-        primary.map((tag) => serverOf(singBox, tag)).toSet(),
-        {'d.example.com', 'a.example.com'},
-      );
-      expect(
-        members(singBox, '其他分组'),
-        ['node-a', 'node-b'],
-        reason: '分组里指向直连的大写 DIRECT 不应被误扩展成改名后的 direct 节点',
-      );
+      expect(primary.map((tag) => serverOf(singBox, tag)).toSet(), {
+        'd.example.com',
+        'a.example.com',
+      });
+      expect(members(singBox, '其他分组'), [
+        'node-a',
+        'node-b',
+      ], reason: '分组里指向直连的大写 DIRECT 不应被误扩展成改名后的 direct 节点');
     });
 
     test('Clash 唯一节点名叫 direct，或多个节点都叫 direct：全部改名保留且不与 direct 出站撞名', () async {
@@ -342,10 +320,9 @@ proxy-groups:
 
       expectUniqueTags(singleSingBox);
       expect(outbound(singleSingBox, 'direct'), isA<DirectOutbound>());
-      expect(
-        members(singleSingBox, '节点选择').map((tag) => serverOf(singleSingBox, tag)).toList(),
-        ['d.example.com'],
-      );
+      expect(members(singleSingBox, '节点选择').map((tag) => serverOf(singleSingBox, tag)).toList(), [
+        'd.example.com',
+      ]);
       expect(singleSingBox.route.final_, '节点选择');
 
       const multiYaml = '''
@@ -359,10 +336,10 @@ proxy-groups:
 
       expectUniqueTags(multiSingBox);
       expect(outbound(multiSingBox, 'direct'), isA<DirectOutbound>());
-      expect(
-        members(multiSingBox, '节点选择').map((tag) => serverOf(multiSingBox, tag)).toSet(),
-        {'d1.example.com', 'd2.example.com'},
-      );
+      expect(members(multiSingBox, '节点选择').map((tag) => serverOf(multiSingBox, tag)).toSet(), {
+        'd1.example.com',
+        'd2.example.com',
+      });
     });
 
     test('改出的名字不占用分组里引用过的名字', () async {
@@ -376,15 +353,8 @@ proxy-groups:
       final singBox = await SingBoxConfigProvider.provide(yaml);
 
       expectUniqueTags(singBox);
-      expect(
-        tags(singBox),
-        isNot(contains('node-a 2')),
-        reason: '分组里的 node-a 2 指的不是改名出来的节点',
-      );
-      final servers = members(
-        singBox,
-        '节点选择',
-      ).map((tag) => serverOf(singBox, tag)).toSet();
+      expect(tags(singBox), isNot(contains('node-a 2')), reason: '分组里的 node-a 2 指的不是改名出来的节点');
+      final servers = members(singBox, '节点选择').map((tag) => serverOf(singBox, tag)).toSet();
       expect(servers, {'a1.example.com', 'a2.example.com'});
     });
   });

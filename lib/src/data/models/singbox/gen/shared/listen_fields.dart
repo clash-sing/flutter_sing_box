@@ -5,6 +5,7 @@ import 'package:json_annotation/json_annotation.dart';
 mixin ListenFields {
   /// 对应 JSON 键 `netns`，可空（null 不参与序列化）。
   String? netns;
+
   /// 对应 JSON 键 `udp_timeout`，可空（null 不参与序列化）。
   @JsonKey(name: 'udp_timeout')
   Object? udpTimeout;

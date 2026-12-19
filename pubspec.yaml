@@ -1,6 +1,6 @@
 name: flutter_sing_box
 description: "A Flutter plugin for sing-box, supporting remote profile import, Clash API, and VPN service management for Android and iOS."
-version: 4.2.1
+version: 4.2.2
 homepage: https://github.com/clash-sing/flutter_sing_box
 repository: https://github.com/clash-sing/flutter_sing_box.git
 
@@ -37,6 +37,9 @@ dev_dependencies:
   freezed: ^4.0.0
   # doc_coverage.dart 统计脚本直接使用（build_runner 的传递依赖，显式声明）
   analyzer: ^14.4.0
+  # gen_models.dart / dart_emitter.dart 生成代码格式化直接使用（build_runner 的传递依赖，显式声明）
+  dart_style: ^3.1.14
+  pub_semver: ^2.2.1
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

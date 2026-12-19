@@ -12,10 +12,9 @@ LogOptions _$LogOptionsFromJson(Map<String, dynamic> json) => LogOptions()
   ..output = json['output'] as String?
   ..timestamp = json['timestamp'] as bool?;
 
-Map<String, dynamic> _$LogOptionsToJson(LogOptions instance) =>
-    <String, dynamic>{
-      'disabled': ?instance.disabled,
-      'level': ?instance.level,
-      'output': ?instance.output,
-      'timestamp': ?instance.timestamp,
-    };
+Map<String, dynamic> _$LogOptionsToJson(LogOptions instance) => <String, dynamic>{
+  'disabled': ?instance.disabled,
+  'level': ?instance.level,
+  'output': ?instance.output,
+  'timestamp': ?instance.timestamp,
+};

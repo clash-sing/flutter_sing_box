@@ -63,11 +63,7 @@ class DeploymentManifest {
       }
       files[key] = DeployedFile.fromJson(Map<String, dynamic>.from(value));
     });
-    return DeploymentManifest(
-      schema: schema,
-      helperVersion: helperVersion,
-      files: files,
-    );
+    return DeploymentManifest(schema: schema, helperVersion: helperVersion, files: files);
   }
 
   /// 读取清单；文件不存在或内容损坏返回 null。

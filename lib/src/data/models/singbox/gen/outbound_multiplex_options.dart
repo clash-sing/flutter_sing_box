@@ -10,19 +10,25 @@ part 'outbound_multiplex_options.g.dart';
 class OutboundMultiplexOptions {
   /// 对应 JSON 键 `enabled`，可空（null 不参与序列化）。
   bool? enabled;
+
   /// 对应 JSON 键 `protocol`，可空（null 不参与序列化）。
   String? protocol;
+
   /// 对应 JSON 键 `max_connections`，可空（null 不参与序列化）。
   @JsonKey(name: 'max_connections')
   int? maxConnections;
+
   /// 对应 JSON 键 `min_streams`，可空（null 不参与序列化）。
   @JsonKey(name: 'min_streams')
   int? minStreams;
+
   /// 对应 JSON 键 `max_streams`，可空（null 不参与序列化）。
   @JsonKey(name: 'max_streams')
   int? maxStreams;
+
   /// 对应 JSON 键 `padding`，可空（null 不参与序列化）。
   bool? padding;
+
   /// 对应 JSON 键 `brutal`，可空（null 不参与序列化）。
   BrutalOptions? brutal;
 

@@ -17,8 +17,10 @@ import 'package:path_provider/path_provider.dart';
 class CoreStorage {
   CoreStorage._internal();
   static final CoreStorage _instance = CoreStorage._internal();
+
   /// 单例实例。
   static CoreStorage get instance => _instance;
+
   /// 单例工厂构造器。
   factory CoreStorage() => _instance;
 
@@ -26,6 +28,7 @@ class CoreStorage {
   static void mockInit() => _storage = MemoryStorage();
 
   static KeyValueStorage? _storage;
+
   /// 底层键值存储；缺省惰性初始化为 MMKV。
   static KeyValueStorage get storage => _storage ??= MmkvStorage('cs_profile');
 

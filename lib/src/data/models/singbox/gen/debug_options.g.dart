@@ -16,14 +16,13 @@ DebugOptions _$DebugOptionsFromJson(Map<String, dynamic> json) => DebugOptions()
   ..memoryLimit = json['memory_limit']
   ..oomKiller = json['oom_killer'] as bool?;
 
-Map<String, dynamic> _$DebugOptionsToJson(DebugOptions instance) =>
-    <String, dynamic>{
-      'listen': ?instance.listen,
-      'gc_percent': ?instance.gcPercent,
-      'max_stack': ?instance.maxStack,
-      'max_threads': ?instance.maxThreads,
-      'panic_on_fault': ?instance.panicOnFault,
-      'trace_back': ?instance.traceBack,
-      'memory_limit': ?instance.memoryLimit,
-      'oom_killer': ?instance.oomKiller,
-    };
+Map<String, dynamic> _$DebugOptionsToJson(DebugOptions instance) => <String, dynamic>{
+  'listen': ?instance.listen,
+  'gc_percent': ?instance.gcPercent,
+  'max_stack': ?instance.maxStack,
+  'max_threads': ?instance.maxThreads,
+  'panic_on_fault': ?instance.panicOnFault,
+  'trace_back': ?instance.traceBack,
+  'memory_limit': ?instance.memoryLimit,
+  'oom_killer': ?instance.oomKiller,
+};

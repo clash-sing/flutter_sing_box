@@ -10,8 +10,10 @@ class HostsDNSServer extends DNSServer {
   /// 对应 JSON 键 `tag`，必填。
   @override
   String tag;
+
   /// 对应 JSON 键 `path`，可空（null 不参与序列化）。
   Object? path;
+
   /// 对应 JSON 键 `predefined`，可空（null 不参与序列化）。
   Object? predefined;
 
@@ -26,11 +28,9 @@ class HostsDNSServer extends DNSServer {
   String get type => typeName;
 
   /// 从 JSON 对象反序列化为本类型。
-  factory HostsDNSServer.fromJson(Map<String, dynamic> json) =>
-      _$HostsDNSServerFromJson(json);
+  factory HostsDNSServer.fromJson(Map<String, dynamic> json) => _$HostsDNSServerFromJson(json);
 
   /// 序列化为 JSON；输出携带 `type` 判别键。
   @override
-  Map<String, dynamic> toJson() =>
-      {'type': typeName, ..._$HostsDNSServerToJson(this)};
+  Map<String, dynamic> toJson() => {'type': typeName, ..._$HostsDNSServerToJson(this)};
 }

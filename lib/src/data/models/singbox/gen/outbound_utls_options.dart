@@ -8,6 +8,7 @@ part 'outbound_utls_options.g.dart';
 class OutboundUTLSOptions {
   /// 对应 JSON 键 `enabled`，可空（null 不参与序列化）。
   bool? enabled;
+
   /// 对应 JSON 键 `fingerprint`，可空（null 不参与序列化）。
   String? fingerprint;
 

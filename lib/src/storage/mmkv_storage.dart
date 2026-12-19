@@ -78,5 +78,4 @@ class MmkvStorage implements KeyValueStorage {
 
   @override
   void clearAll() => _mmkv.clearAll();
-
 }

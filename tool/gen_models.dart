@@ -56,9 +56,7 @@ Future<void> main(List<String> args) async {
     for (final entry in files.entries) {
       // emitDart 的相对路径一律用 / 分隔，此处按平台转换分隔符
       final relative = entry.key.split('/').join(Platform.pathSeparator);
-      final file = File(
-        '${config.outputRoot}${Platform.pathSeparator}$relative',
-      );
+      final file = File('${config.outputRoot}${Platform.pathSeparator}$relative');
       file.createSync(recursive: true);
       file.writeAsStringSync(entry.value);
     }
@@ -78,16 +76,12 @@ Future<void> main(List<String> args) async {
 
 /// 清理输出目录下已不再由当前 schema 产出的旧 `.dart` / `.g.dart` 文件。
 /// 仅在 `buildIr` 与 `emitDart` 全部成功并写盘后调用，非 `.dart` 文件不动。
-void _cleanStaleDartFiles(
-  String outputRoot,
-  Set<String> emittedRelativePaths,
-) {
+void _cleanStaleDartFiles(String outputRoot, Set<String> emittedRelativePaths) {
   final rootDir = Directory(outputRoot);
   if (!rootDir.existsSync()) return;
   final allowedPaths = <String>{
     ...emittedRelativePaths,
-    for (final p in emittedRelativePaths)
-      p.replaceFirst(RegExp(r'\.dart$'), '.g.dart'),
+    for (final p in emittedRelativePaths) p.replaceFirst(RegExp(r'\.dart$'), '.g.dart'),
   };
   final rootAbs = rootDir.absolute.path;
   final prefix = rootAbs.endsWith(Platform.pathSeparator)
@@ -106,12 +100,7 @@ void _cleanStaleDartFiles(
 
 /// 命令行配置：位置参数 + 白名单覆盖
 class _Config {
-  const _Config(
-    this.schemaPath,
-    this.outputRoot,
-    this.outboundWhitelist,
-    this.inboundWhitelist,
-  );
+  const _Config(this.schemaPath, this.outputRoot, this.outboundWhitelist, this.inboundWhitelist);
 
   final String? schemaPath;
   final String outputRoot;
@@ -134,11 +123,7 @@ _Config? _parseArgs(List<String> args) {
       // 类型名不会以 - 开头：后随值缺失或形如另一 flag 时按空值处理
       final hasValue = i + 1 < args.length && !args[i + 1].startsWith('-');
       final value = hasValue ? args[++i] : '';
-      final types = value
-          .split(',')
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toSet();
+      final types = value.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet();
       if (arg == '--whitelist-outbound') {
         outbound = types;
       } else {

@@ -15,12 +15,11 @@ HelperConfig _$HelperConfigFromJson(Map<String, dynamic> json) => HelperConfig(
   helperPort: (json['port'] as num?)?.toInt() ?? 0,
 );
 
-Map<String, dynamic> _$HelperConfigToJson(HelperConfig instance) =>
-    <String, dynamic>{
-      'helperName': instance.helperServiceName,
-      'helperDisplayName': instance.helperServiceDisplayName,
-      'helperDescription': instance.helperServiceDescription,
-      'execute': instance.singBoxExecute,
-      'config': instance.singBoxConfig,
-      'port': instance.helperPort,
-    };
+Map<String, dynamic> _$HelperConfigToJson(HelperConfig instance) => <String, dynamic>{
+  'helperName': instance.helperServiceName,
+  'helperDisplayName': instance.helperServiceDisplayName,
+  'helperDescription': instance.helperServiceDescription,
+  'execute': instance.singBoxExecute,
+  'config': instance.singBoxConfig,
+  'port': instance.helperPort,
+};

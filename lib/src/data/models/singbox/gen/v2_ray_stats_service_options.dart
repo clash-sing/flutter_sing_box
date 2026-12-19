@@ -8,10 +8,13 @@ part 'v2_ray_stats_service_options.g.dart';
 class V2RayStatsServiceOptions {
   /// 对应 JSON 键 `enabled`，可空（null 不参与序列化）。
   bool? enabled;
+
   /// 对应 JSON 键 `inbounds`，可空（null 不参与序列化）。
   List<String>? inbounds;
+
   /// 对应 JSON 键 `outbounds`，可空（null 不参与序列化）。
   List<String>? outbounds;
+
   /// 对应 JSON 键 `users`，可空（null 不参与序列化）。
   List<String>? users;
 

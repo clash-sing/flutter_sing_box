@@ -7,20 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   late final SingBoxSchemaValidator validator;
   late final Map<String, dynamic> templateConfig;
-  final schemaFilePath = kSingBoxSchemaAsset.replaceFirst(
-    'packages/flutter_sing_box/',
-    '',
-  );
+  final schemaFilePath = kSingBoxSchemaAsset.replaceFirst('packages/flutter_sing_box/', '');
 
   setUpAll(() {
     // 真实 schema 约 450KB，解析开销大，全部用例共享一次构建
-    final schemaMap = jsonDecode(
-      File(schemaFilePath).readAsStringSync(),
-    ) as Map<String, dynamic>;
+    final schemaMap = jsonDecode(File(schemaFilePath).readAsStringSync()) as Map<String, dynamic>;
     validator = SingBoxSchemaValidator.fromMap(schemaMap);
-    templateConfig = jsonDecode(
-      File('assets/configs/singbox_config_template.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
+    templateConfig =
+        jsonDecode(File('assets/configs/singbox_config_template.json').readAsStringSync())
+            as Map<String, dynamic>;
   });
 
   group('SingBoxSchemaValidator', () {
@@ -46,8 +41,7 @@ void main() {
     });
 
     test('inbound type 非法时报错，且错误定位到 inbounds/0', () {
-      final broken =
-          jsonDecode(jsonEncode(templateConfig)) as Map<String, dynamic>;
+      final broken = jsonDecode(jsonEncode(templateConfig)) as Map<String, dynamic>;
       (broken['inbounds'] as List).first['type'] = 'not-a-real-type';
 
       final errors = validator.validateSync(broken);
@@ -65,8 +59,7 @@ void main() {
     // 模板配置 outbounds 为空，此处塞入带 Clash 残留 network 字段的 anytls
     // 节点——正是线上订阅报 41 处 matched 0 的实战场景
     Map<String, dynamic> brokenWithAnytls() {
-      final broken =
-          jsonDecode(jsonEncode(templateConfig)) as Map<String, dynamic>;
+      final broken = jsonDecode(jsonEncode(templateConfig)) as Map<String, dynamic>;
       (broken['outbounds'] as List).add({
         'tag': 'test-anytls',
         'type': 'anytls',
@@ -83,9 +76,7 @@ void main() {
       final broken = brokenWithAnytls();
 
       final errors = validator.validateSync(broken);
-      final oneOfError = errors.firstWhere(
-        (e) => e.error == ValidationErrorType.oneOfNotMet,
-      );
+      final oneOfError = errors.firstWhere((e) => e.error == ValidationErrorType.oneOfNotMet);
 
       final lines = validator.diagnoseCombinatorError(broken, oneOfError);
       final text = lines.join('\n');
@@ -97,8 +88,7 @@ void main() {
     });
 
     test('未知 type：提示不在本版 schema 支持的类型中', () {
-      final broken =
-          jsonDecode(jsonEncode(templateConfig)) as Map<String, dynamic>;
+      final broken = jsonDecode(jsonEncode(templateConfig)) as Map<String, dynamic>;
       (broken['outbounds'] as List).add({
         'tag': 'test-unknown',
         'type': 'not-a-real-protocol',
@@ -107,21 +97,16 @@ void main() {
       });
 
       final errors = validator.validateSync(broken);
-      final oneOfError = errors.firstWhere(
-        (e) => e.error == ValidationErrorType.oneOfNotMet,
-      );
+      final oneOfError = errors.firstWhere((e) => e.error == ValidationErrorType.oneOfNotMet);
 
-      final text = validator
-          .diagnoseCombinatorError(broken, oneOfError)
-          .join('\n');
+      final text = validator.diagnoseCombinatorError(broken, oneOfError).join('\n');
 
       expect(text, contains('not-a-real-protocol'));
       expect(text, contains('不在本版 schema 支持'));
     });
 
     test('非 oneOf/anyOf 错误：返回空诊断', () {
-      final broken =
-          jsonDecode(jsonEncode(templateConfig)) as Map<String, dynamic>;
+      final broken = jsonDecode(jsonEncode(templateConfig)) as Map<String, dynamic>;
       broken['not_a_real_field'] = 1;
 
       final errors = validator.validateSync(broken);
@@ -193,13 +178,9 @@ void main() {
         ],
       };
       final errors = syntheticValidator.validateSync(config);
-      final oneOfError = errors.firstWhere(
-        (e) => e.error == ValidationErrorType.oneOfNotMet,
-      );
+      final oneOfError = errors.firstWhere((e) => e.error == ValidationErrorType.oneOfNotMet);
 
-      final text = syntheticValidator
-          .diagnoseCombinatorError(config, oneOfError)
-          .join('\n');
+      final text = syntheticValidator.diagnoseCombinatorError(config, oneOfError).join('\n');
 
       // 嵌套错误路径拼回原位置，而非分支内相对路径
       expect(text, contains('["items"]["0"]["v"]'));
@@ -220,13 +201,9 @@ void main() {
         ],
       };
       final errors = syntheticValidator.validateSync(config);
-      final oneOfError = errors.firstWhere(
-        (e) => e.error == ValidationErrorType.oneOfNotMet,
-      );
+      final oneOfError = errors.firstWhere((e) => e.error == ValidationErrorType.oneOfNotMet);
 
-      final text = syntheticValidator
-          .diagnoseCombinatorError(config, oneOfError)
-          .join('\n');
+      final text = syntheticValidator.diagnoseCombinatorError(config, oneOfError).join('\n');
 
       expect(text, contains('zzz'));
       expect(text, contains('不在本版 schema 支持'));
@@ -293,9 +270,7 @@ void main() {
       });
 
       final errors = deep.validateSync(deepConfig);
-      final oneOfError = errors.firstWhere(
-        (e) => e.error == ValidationErrorType.oneOfNotMet,
-      );
+      final oneOfError = errors.firstWhere((e) => e.error == ValidationErrorType.oneOfNotMet);
 
       final lines = deep.diagnoseCombinatorError(deepConfig, oneOfError);
 
@@ -308,8 +283,7 @@ void main() {
     // 集成用例：真实 schema 实战场景——tls.certificate_public_key_sha256 填了非法
     // 类型（该字段为 string/数组二选一的 anyOf，无 type 判别）
     test('真实 schema：anytls 的 tls.certificate_public_key_sha256 类型错误展开原因', () {
-      final broken =
-          jsonDecode(jsonEncode(templateConfig)) as Map<String, dynamic>;
+      final broken = jsonDecode(jsonEncode(templateConfig)) as Map<String, dynamic>;
       (broken['outbounds'] as List).add({
         'tag': 'test-anytls',
         'type': 'anytls',
@@ -320,18 +294,11 @@ void main() {
       });
 
       final errors = validator.validateSync(broken);
-      final oneOfError = errors.firstWhere(
-        (e) => e.error == ValidationErrorType.oneOfNotMet,
-      );
+      final oneOfError = errors.firstWhere((e) => e.error == ValidationErrorType.oneOfNotMet);
 
-      final text = validator
-          .diagnoseCombinatorError(broken, oneOfError)
-          .join('\n');
+      final text = validator.diagnoseCombinatorError(broken, oneOfError).join('\n');
 
-      expect(
-        text,
-        contains('["outbounds"]["0"]["tls"]["certificate_public_key_sha256"]'),
-      );
+      expect(text, contains('["outbounds"]["0"]["tls"]["certificate_public_key_sha256"]'));
       expect(text, contains('逐分支复核'));
       expect(text, contains('`12345`'));
     });
@@ -339,5 +306,4 @@ void main() {
 }
 
 /// 把错误列表拼成可读文本，供断言失败时输出
-String _format(List<ValidationError> errors) =>
-    errors.map((e) => e.toErrorString()).join('\n');
+String _format(List<ValidationError> errors) => errors.map((e) => e.toErrorString()).join('\n');

@@ -2,6 +2,7 @@
 abstract class InboundType {
   /// TUN 入站（虚拟网卡，接管全局流量）。
   static const String tun = "tun";
+
   /// mixed 入站（HTTP + SOCKS 合一监听）。
   static const String mixed = "mixed";
 }

@@ -164,19 +164,21 @@ void main() {
         expect(request.uri.path, '/configs');
         request.response
           ..headers.contentType = ContentType.json
-          ..write(jsonEncode({
-            'port': 0,
-            'socks-port': 0,
-            'redir-port': 0,
-            'tproxy-port': 0,
-            'mixed-port': 8890,
-            'allow-lan': false,
-            'bind-address': '127.0.0.1',
-            'mode': 'rule',
-            'mode-list': ['rule', 'global', 'direct'],
-            'log-level': 'info',
-            'ipv6': false,
-          }));
+          ..write(
+            jsonEncode({
+              'port': 0,
+              'socks-port': 0,
+              'redir-port': 0,
+              'tproxy-port': 0,
+              'mixed-port': 8890,
+              'allow-lan': false,
+              'bind-address': '127.0.0.1',
+              'mode': 'rule',
+              'mode-list': ['rule', 'global', 'direct'],
+              'log-level': 'info',
+              'ipv6': false,
+            }),
+          );
         await request.response.close();
       });
 

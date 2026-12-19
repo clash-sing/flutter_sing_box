@@ -2,8 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_sing_box/flutter_sing_box.dart'
-    hide Inbound, Outbound, RuleSet, SingBox;
+import 'package:flutter_sing_box/flutter_sing_box.dart' hide Inbound, Outbound, RuleSet, SingBox;
 import 'package:flutter_sing_box/src/data/models/singbox/gen/index.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,14 +16,16 @@ void main() {
   setUpAll(() {
     // _fixSingBoxConfig 经 rootBundle 加载内置模板；按 asset key 读仓库内真实文件
     TestWidgetsFlutterBinding.ensureInitialized();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMessageHandler('flutter/assets', (ByteData? message) async {
-          final key = utf8.decode(message!.buffer.asUint8List());
-          final file = File(key.replaceFirst(RegExp(r'^packages/[^/]+/'), ''));
-          if (!file.existsSync()) return null;
-          final bytes = utf8.encode(file.readAsStringSync());
-          return ByteData.view(Uint8List.fromList(bytes).buffer);
-        });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(
+      'flutter/assets',
+      (ByteData? message) async {
+        final key = utf8.decode(message!.buffer.asUint8List());
+        final file = File(key.replaceFirst(RegExp(r'^packages/[^/]+/'), ''));
+        if (!file.existsSync()) return null;
+        final bytes = utf8.encode(file.readAsStringSync());
+        return ByteData.view(Uint8List.fromList(bytes).buffer);
+      },
+    );
     SingBoxSchemaValidator.resetCache();
   });
 
@@ -35,7 +36,8 @@ proxies:
 ''';
 
   Map<String, dynamic> byTag(SingBox singBox) => {
-    for (final outbound in singBox.toJson()['outbounds'] as List) outbound['tag'] as String: outbound,
+    for (final outbound in singBox.toJson()['outbounds'] as List)
+      outbound['tag'] as String: outbound,
   };
 
   Future<String> errorOf(Object data) async {
@@ -65,7 +67,11 @@ proxy-groups:
       final outbounds = byTag(singBox);
       expect(singBox.route.final_, FlutterSingBoxConstants.defaultGroup);
       expect(outbounds[FlutterSingBoxConstants.defaultGroup]['type'], 'selector');
-      expect(outbounds[FlutterSingBoxConstants.defaultGroup]['outbounds'], ['auto', 'node-a', 'node-b']);
+      expect(outbounds[FlutterSingBoxConstants.defaultGroup]['outbounds'], [
+        'auto',
+        'node-a',
+        'node-b',
+      ]);
       expect(outbounds['auto']['outbounds'], ['node-a', 'node-b']);
       expectRouteResolves(singBox);
     });
@@ -85,7 +91,10 @@ proxy-groups:
     test('没写 proxy-groups：按没有分组处理，补的 selector 成员是节点', () async {
       final singBox = await SingBoxConfigProvider.provide(nodes);
       expect(singBox.route.final_, FlutterSingBoxConstants.defaultGroup);
-      expect(byTag(singBox)[FlutterSingBoxConstants.defaultGroup]['outbounds'], ['node-a', 'node-b']);
+      expect(byTag(singBox)[FlutterSingBoxConstants.defaultGroup]['outbounds'], [
+        'node-a',
+        'node-b',
+      ]);
       expectRouteResolves(singBox);
     });
 
@@ -115,7 +124,8 @@ proxy-groups:
   });
 
   group('节点全被跳过', () {
-    final badSs = 'ss://${base64Url.encode(utf8.encode('2022-blake3-aes-128-gcm:bad-key'))}@192.0.2.3:443';
+    final badSs =
+        'ss://${base64Url.encode(utf8.encode('2022-blake3-aes-128-gcm:bad-key'))}@192.0.2.3:443';
     const prefix = 'Invalid nodes cannot be skipped: no usable proxy outbound left (skipped: ';
 
     test('Clash 订阅：报错写明没有能用的节点，以及每个跳过的节点、类型和原因', () async {
@@ -132,7 +142,9 @@ proxy-groups:
     });
 
     test('Base64 订阅：同样的报错', () async {
-      final message = await errorOf(base64.encode(utf8.encode(['$badSs#node-bad-1', '$badSs#node-bad-2'].join('\n'))));
+      final message = await errorOf(
+        base64.encode(utf8.encode(['$badSs#node-bad-1', '$badSs#node-bad-2'].join('\n'))),
+      );
       expect(message, contains(prefix));
       expect(message, contains('node-bad-1 (shadowsocks): '));
       expect(message, contains('node-bad-2 (shadowsocks): '));
@@ -152,7 +164,13 @@ proxy-groups:
       ],
       'outbounds': outbounds,
     };
-    const trojan = {'type': 'trojan', 'tag': 'node-a', 'server': '192.0.2.1', 'server_port': 443, 'password': 'pw'};
+    const trojan = {
+      'type': 'trojan',
+      'tag': 'node-a',
+      'server': '192.0.2.1',
+      'server_port': 443,
+      'password': 'pw',
+    };
 
     test('原生配置回退：没有 selector 时不补分组（url-test 的成员都是直连）', () async {
       final message = await errorOf(
@@ -269,6 +287,11 @@ proxies:
 proxy-groups:
   - {name: choice, type: select, proxies: []}
 ''');
-    expect(message, contains('Invalid nodes cannot be skipped: no usable proxy outbound left (skipped: node-bad (shadowsocks): '));
+    expect(
+      message,
+      contains(
+        'Invalid nodes cannot be skipped: no usable proxy outbound left (skipped: node-bad (shadowsocks): ',
+      ),
+    );
   });
 }

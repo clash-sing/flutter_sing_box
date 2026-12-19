@@ -333,130 +333,172 @@ void main() {
     });
 
     test("network: 'tcp' → transport 不写", () {
-      final o = ClashProxy.fromJson(vmessNode({'network': 'tcp'})).toOutbound()
-          as VmessOutbound?;
+      final o = ClashProxy.fromJson(vmessNode({'network': 'tcp'})).toOutbound() as VmessOutbound?;
       expect(o!.transport, isNull);
     });
 
     test("network: 'h2' → type http + host 数组直传 + path 标量直传", () {
-      final o = ClashProxy.fromJson(vmessNode({
-        'network': 'h2',
-        'h2-opts': {'host': ['h1.com', 'h2.com'], 'path': '/p1'},
-      })).toOutbound() as VmessOutbound?;
+      final o =
+          ClashProxy.fromJson(
+                vmessNode({
+                  'network': 'h2',
+                  'h2-opts': {
+                    'host': ['h1.com', 'h2.com'],
+                    'path': '/p1',
+                  },
+                }),
+              ).toOutbound()
+              as VmessOutbound?;
       expect(o!.transport?.type, 'http');
       expect(o.transport?.host, ['h1.com', 'h2.com']);
       expect(o.transport?.path, '/p1');
     });
 
     test("network: 'h2' 未写 tls → 强制启用 TLS（h2 依赖 TLS 协商）", () {
-      final o = ClashProxy.fromJson(vmessNode({'network': 'h2'})).toOutbound()
-          as VmessOutbound?;
+      final o = ClashProxy.fromJson(vmessNode({'network': 'h2'})).toOutbound() as VmessOutbound?;
       expect(o!.tls?.enabled, isTrue);
     });
 
     test("network: 'h2' 显式 tls: false → 仍强制启用", () {
-      final o = ClashProxy.fromJson(vmessNode({'network': 'h2', 'tls': false}))
-          .toOutbound() as VmessOutbound?;
+      final o =
+          ClashProxy.fromJson(vmessNode({'network': 'h2', 'tls': false})).toOutbound()
+              as VmessOutbound?;
       expect(o!.tls?.enabled, isTrue);
     });
 
     test("network: 'ws' → type ws + path + Host 头归一列表", () {
-      final o = ClashProxy.fromJson(vmessNode({
-        'network': 'ws',
-        'ws-opts': {
-          'path': '/ws',
-          'headers': {'Host': 'cdn.com'},
-        },
-      })).toOutbound() as VmessOutbound?;
+      final o =
+          ClashProxy.fromJson(
+                vmessNode({
+                  'network': 'ws',
+                  'ws-opts': {
+                    'path': '/ws',
+                    'headers': {'Host': 'cdn.com'},
+                  },
+                }),
+              ).toOutbound()
+              as VmessOutbound?;
       expect(o!.transport?.type, 'ws');
       expect(o.transport?.path, '/ws');
       expect(o.transport?.headers?.entries['Host'], ['cdn.com']);
     });
 
     test('ws path 内嵌 ?ed=2048 → 拆出 max_early_data + 默认头 + 干净 path', () {
-      final o = ClashProxy.fromJson(vmessNode({
-        'network': 'ws',
-        'ws-opts': {'path': '/ws?ed=2048'},
-      })).toOutbound() as VmessOutbound?;
+      final o =
+          ClashProxy.fromJson(
+                vmessNode({
+                  'network': 'ws',
+                  'ws-opts': {'path': '/ws?ed=2048'},
+                }),
+              ).toOutbound()
+              as VmessOutbound?;
       expect(o!.transport?.path, '/ws');
       expect(o.transport?.maxEarlyData, 2048);
       expect(o.transport?.earlyDataHeaderName, 'Sec-WebSocket-Protocol');
     });
 
     test('ws path 内嵌 ed 覆盖显式 max-early-data（同配置两形态归一）', () {
-      final o = ClashProxy.fromJson(vmessNode({
-        'network': 'ws',
-        'ws-opts': {'path': '/a?ed=1024', 'max-early-data': 4096},
-      })).toOutbound() as VmessOutbound?;
+      final o =
+          ClashProxy.fromJson(
+                vmessNode({
+                  'network': 'ws',
+                  'ws-opts': {'path': '/a?ed=1024', 'max-early-data': 4096},
+                }),
+              ).toOutbound()
+              as VmessOutbound?;
       expect(o!.transport?.path, '/a');
       expect(o.transport?.maxEarlyData, 1024);
     });
 
     test('ws 显式 max-early-data 未写头 → 补默认 Sec-WebSocket-Protocol', () {
-      final o = ClashProxy.fromJson(vmessNode({
-        'network': 'ws',
-        'ws-opts': {'path': '/w', 'max-early-data': 2048},
-      })).toOutbound() as VmessOutbound?;
+      final o =
+          ClashProxy.fromJson(
+                vmessNode({
+                  'network': 'ws',
+                  'ws-opts': {'path': '/w', 'max-early-data': 2048},
+                }),
+              ).toOutbound()
+              as VmessOutbound?;
       expect(o!.transport?.maxEarlyData, 2048);
       expect(o.transport?.earlyDataHeaderName, 'Sec-WebSocket-Protocol');
     });
 
     test('ws 显式 early-data-header-name 时保留用户值', () {
-      final o = ClashProxy.fromJson(vmessNode({
-        'network': 'ws',
-        'ws-opts': {
-          'path': '/w',
-          'max-early-data': 2048,
-          'early-data-header-name': 'X-Ed',
-        },
-      })).toOutbound() as VmessOutbound?;
+      final o =
+          ClashProxy.fromJson(
+                vmessNode({
+                  'network': 'ws',
+                  'ws-opts': {
+                    'path': '/w',
+                    'max-early-data': 2048,
+                    'early-data-header-name': 'X-Ed',
+                  },
+                }),
+              ).toOutbound()
+              as VmessOutbound?;
       expect(o!.transport?.earlyDataHeaderName, 'X-Ed');
     });
 
     test('ws path 无 ed 参数时原样保留（含其他 query）', () {
-      final o = ClashProxy.fromJson(vmessNode({
-        'network': 'ws',
-        'ws-opts': {'path': '/w?foo=1'},
-      })).toOutbound() as VmessOutbound?;
+      final o =
+          ClashProxy.fromJson(
+                vmessNode({
+                  'network': 'ws',
+                  'ws-opts': {'path': '/w?foo=1'},
+                }),
+              ).toOutbound()
+              as VmessOutbound?;
       expect(o!.transport?.path, '/w?foo=1');
       expect(o.transport?.maxEarlyData, isNull);
     });
 
     test('ws + v2ray-http-upgrade: true → httpupgrade 独立类型', () {
-      final o = ClashProxy.fromJson(vmessNode({
-        'network': 'ws',
-        'ws-opts': {
-          'path': '/up',
-          'v2ray-http-upgrade': true,
-          'headers': {'Host': 'h.com'},
-        },
-      })).toOutbound() as VmessOutbound?;
+      final o =
+          ClashProxy.fromJson(
+                vmessNode({
+                  'network': 'ws',
+                  'ws-opts': {
+                    'path': '/up',
+                    'v2ray-http-upgrade': true,
+                    'headers': {'Host': 'h.com'},
+                  },
+                }),
+              ).toOutbound()
+              as VmessOutbound?;
       expect(o!.transport?.type, 'httpupgrade');
       expect(o.transport?.path, '/up');
       expect(o.transport?.host, 'h.com');
     });
 
     test("network: 'grpc' → service_name", () {
-      final o = ClashProxy.fromJson(vmessNode({
-        'network': 'grpc',
-        'grpc-opts': {'grpc-service-name': 'svc'},
-      })).toOutbound() as VmessOutbound?;
+      final o =
+          ClashProxy.fromJson(
+                vmessNode({
+                  'network': 'grpc',
+                  'grpc-opts': {'grpc-service-name': 'svc'},
+                }),
+              ).toOutbound()
+              as VmessOutbound?;
       expect(o!.transport?.type, 'grpc');
       expect(o.transport?.serviceName, 'svc');
     });
 
     test("network: 'http' → method + path 取首值 + Host → host + 其余头保留", () {
-      final o = ClashProxy.fromJson(vmessNode({
-        'network': 'http',
-        'http-opts': {
-          'method': 'GET',
-          'path': ['/a', '/b'],
-          'headers': {
-            'Host': ['hh.com'],
-            'X-Foo': ['v'],
-          },
-        },
-      })).toOutbound() as VmessOutbound?;
+      final o =
+          ClashProxy.fromJson(
+                vmessNode({
+                  'network': 'http',
+                  'http-opts': {
+                    'method': 'GET',
+                    'path': ['/a', '/b'],
+                    'headers': {
+                      'Host': ['hh.com'],
+                      'X-Foo': ['v'],
+                    },
+                  },
+                }),
+              ).toOutbound()
+              as VmessOutbound?;
       expect(o!.transport?.type, 'http');
       expect(o.transport?.method, 'GET');
       expect(o.transport?.path, '/a');
@@ -473,8 +515,7 @@ void main() {
     });
 
     test('未知 network 值按 tcp 处理（mihomo 语义），节点保留', () {
-      final o = ClashProxy.fromJson(vmessNode({'network': 'quic'})).toOutbound()
-          as VmessOutbound?;
+      final o = ClashProxy.fromJson(vmessNode({'network': 'quic'})).toOutbound() as VmessOutbound?;
       expect(o, isNotNull);
       expect(o!.transport, isNull);
     });
@@ -637,11 +678,13 @@ void main() {
     };
 
     test('mihomo 文档示例：psk/version/reuse/obfs-opts/udp 全字段映射', () {
-      final proxy = ClashProxy.fromJson(snellNode({
-        'udp': true,
-        'reuse': true,
-        'obfs-opts': {'mode': 'http', 'host': 'bing.com'},
-      }));
+      final proxy = ClashProxy.fromJson(
+        snellNode({
+          'udp': true,
+          'reuse': true,
+          'obfs-opts': {'mode': 'http', 'host': 'bing.com'},
+        }),
+      );
       final o = proxy.toOutbound() as SnellOutbound?;
       expect(o, isNotNull);
       expect(o!.tag, 'snell');
@@ -670,11 +713,9 @@ void main() {
     });
 
     test('version 5 → 降级映射为 v4（mihomo 同款：v5 服务端兼容 v4 客户端）', () {
-      final o = ClashProxy.fromJson(snellNode({
-        'version': 5,
-        'reuse': true,
-        'udp': true,
-      })).toOutbound() as SnellOutbound?;
+      final o =
+          ClashProxy.fromJson(snellNode({'version': 5, 'reuse': true, 'udp': true})).toOutbound()
+              as SnellOutbound?;
       expect(o, isNotNull);
       // 降级后 reuse/udp 按 v4 语义照常生效（mihomo 降级发生在两者判定之前）
       expect(o!.version, 4);
@@ -683,9 +724,13 @@ void main() {
     });
 
     test('obfs-opts.mode: tls 透传（官方文档仅列 none/http，但内核 ParseObfsMode 完整支持 tls）', () {
-      final o = ClashProxy.fromJson(snellNode({
-        'obfs-opts': {'mode': 'tls', 'host': 'cdn.example.com'},
-      })).toOutbound() as SnellOutbound?;
+      final o =
+          ClashProxy.fromJson(
+                snellNode({
+                  'obfs-opts': {'mode': 'tls', 'host': 'cdn.example.com'},
+                }),
+              ).toOutbound()
+              as SnellOutbound?;
       expect(o, isNotNull);
       expect(o!.obfsMode, 'tls');
       expect(o.obfsHost, 'cdn.example.com');
@@ -717,8 +762,7 @@ void main() {
     });
 
     test('ports 无法映射（snell schema 无 server_ports），节点保留且不输出', () {
-      final o = ClashProxy.fromJson(snellNode({'ports': '114-514'}))
-          .toOutbound() as SnellOutbound?;
+      final o = ClashProxy.fromJson(snellNode({'ports': '114-514'})).toOutbound() as SnellOutbound?;
       expect(o, isNotNull);
       expect(o!.toJson().containsKey('server_ports'), isFalse);
     });

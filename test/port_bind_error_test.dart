@@ -38,8 +38,7 @@ void main() {
     });
 
     test('特征关键字不区分大小写', () {
-      const String msg =
-          'listen tcp 127.0.0.1:8890: BIND: ONLY ONE USAGE OF EACH SOCKET ADDRESS';
+      const String msg = 'listen tcp 127.0.0.1:8890: BIND: ONLY ONE USAGE OF EACH SOCKET ADDRESS';
       expect(isPortBindError(msg), isTrue);
       expect(failedPortFromError(msg), 8890);
     });
@@ -53,8 +52,7 @@ void main() {
     });
 
     test('没有 bind: 时即使含 permission denied 也返回 false', () {
-      const String msg =
-          'FATAL[0000] start service: start inbound: open config: permission denied';
+      const String msg = 'FATAL[0000] start service: start inbound: open config: permission denied';
       expect(isPortBindError(msg), isFalse);
     });
   });

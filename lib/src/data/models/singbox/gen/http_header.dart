@@ -12,6 +12,7 @@ class HTTPHeader {
   /// 从 JSON 对象反序列化（任意键全收）。
   factory HTTPHeader.fromJson(Map<String, dynamic> json) =>
       HTTPHeader(Map<String, dynamic>.from(json));
+
   /// 序列化为 JSON（任意键全出）。
 
   Map<String, dynamic> toJson() => Map<String, dynamic>.from(entries);

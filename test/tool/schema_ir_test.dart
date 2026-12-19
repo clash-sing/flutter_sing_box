@@ -70,10 +70,14 @@ void main() {
   test('白名单类型在 schema 中缺失时报错', () {
     final raw = File('test/tool/fixtures/mini_schema.json').readAsStringSync();
     expect(
-      () => buildIr(jsonDecode(raw) as Map<String, dynamic>,
-          outboundWhitelist: {'hysteria2', 'trojan'}, inboundWhitelist: {}),
-      throwsA(isA<SchemaConflictException>().having(
-          (e) => e.message, 'message', contains('trojan'))),
+      () => buildIr(
+        jsonDecode(raw) as Map<String, dynamic>,
+        outboundWhitelist: {'hysteria2', 'trojan'},
+        inboundWhitelist: {},
+      ),
+      throwsA(
+        isA<SchemaConflictException>().having((e) => e.message, 'message', contains('trojan')),
+      ),
     );
   });
 
@@ -83,8 +87,10 @@ void main() {
     final rule = ir.classes.singleWhere((c) => c.className == 'Rule');
     expect(rule.kind, 'plain');
     expect(rule.typeName, isNull);
-    expect(rule.ownFields.map((f) => f.jsonName),
-        containsAll(['outbound', 'network', 'protocol', 'action']));
+    expect(
+      rule.ownFields.map((f) => f.jsonName),
+      containsAll(['outbound', 'network', 'protocol', 'action']),
+    );
   });
 
   test('DNSServer 判别类：tag 强制 required 非空 String（与出站/入站同景同判）', () {
@@ -101,9 +107,7 @@ void main() {
     // DNS 经顶层入口收集，servers 的 $ref 映射为 def 名类名
     final dns = ir.classes.singleWhere((c) => c.className == 'DNS');
     expect(dns.kind, 'plain');
-    expect(
-        dns.ownFields.singleWhere((f) => f.jsonName == 'servers').dartType,
-        'List<DNSServer>?');
+    expect(dns.ownFields.singleWhere((f) => f.jsonName == 'servers').dartType, 'List<DNSServer>?');
   });
 
   test('纯开放映射 def（HTTPHeader 形状）产出 kind: openMap 的无字段类', () {
@@ -115,10 +119,7 @@ void main() {
     expect(header.ownFields, isEmpty);
     // 引用方字段类型仍映射为 def 名类名
     final h2 = ir.classes.singleWhere((c) => c.className == 'Hysteria2Outbound');
-    expect(
-      h2.ownFields.singleWhere((f) => f.jsonName == 'headers').dartType,
-      'HTTPHeader?',
-    );
+    expect(h2.ownFields.singleWhere((f) => f.jsonName == 'headers').dartType, 'HTTPHeader?');
     // 有 properties 的 strict 对象不受影响（仍走 plain 拍平路径）
     final tls = ir.classes.singleWhere((c) => c.className == 'OutboundTLSOptions');
     expect(tls.kind, 'plain');

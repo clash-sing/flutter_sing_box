@@ -10,6 +10,7 @@ part 'v2_ray_api_options.g.dart';
 class V2RayAPIOptions {
   /// 对应 JSON 键 `listen`，可空（null 不参与序列化）。
   String? listen;
+
   /// 对应 JSON 键 `stats`，可空（null 不参与序列化）。
   V2RayStatsServiceOptions? stats;
 
@@ -17,8 +18,7 @@ class V2RayAPIOptions {
   V2RayAPIOptions();
 
   /// 从 JSON 对象反序列化为本类型。
-  factory V2RayAPIOptions.fromJson(Map<String, dynamic> json) =>
-      _$V2RayAPIOptionsFromJson(json);
+  factory V2RayAPIOptions.fromJson(Map<String, dynamic> json) => _$V2RayAPIOptionsFromJson(json);
 
   /// 序列化为 JSON 对象。
   Map<String, dynamic> toJson() => _$V2RayAPIOptionsToJson(this);

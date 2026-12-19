@@ -17,28 +17,25 @@ ClientGroup _$ClientGroupFromJson(Map<String, dynamic> json) => ClientGroup(
       .toList(),
 );
 
-Map<String, dynamic> _$ClientGroupToJson(ClientGroup instance) =>
-    <String, dynamic>{
-      'tag': instance.tag,
-      'type': instance.type,
-      'selectable': instance.selectable,
-      'selected': instance.selected,
-      'isExpand': instance.isExpand,
-      'items': ?instance.items?.map((e) => e.toJson()).toList(),
-    };
+Map<String, dynamic> _$ClientGroupToJson(ClientGroup instance) => <String, dynamic>{
+  'tag': instance.tag,
+  'type': instance.type,
+  'selectable': instance.selectable,
+  'selected': instance.selected,
+  'isExpand': instance.isExpand,
+  'items': ?instance.items?.map((e) => e.toJson()).toList(),
+};
 
-_ClientGroupItem _$ClientGroupItemFromJson(Map<String, dynamic> json) =>
-    _ClientGroupItem(
-      tag: json['tag'] as String,
-      type: json['type'] as String,
-      urlTestTime: (json['urlTestTime'] as num).toInt(),
-      urlTestDelay: (json['urlTestDelay'] as num).toInt(),
-    );
+_ClientGroupItem _$ClientGroupItemFromJson(Map<String, dynamic> json) => _ClientGroupItem(
+  tag: json['tag'] as String,
+  type: json['type'] as String,
+  urlTestTime: (json['urlTestTime'] as num).toInt(),
+  urlTestDelay: (json['urlTestDelay'] as num).toInt(),
+);
 
-Map<String, dynamic> _$ClientGroupItemToJson(_ClientGroupItem instance) =>
-    <String, dynamic>{
-      'tag': instance.tag,
-      'type': instance.type,
-      'urlTestTime': instance.urlTestTime,
-      'urlTestDelay': instance.urlTestDelay,
-    };
+Map<String, dynamic> _$ClientGroupItemToJson(_ClientGroupItem instance) => <String, dynamic>{
+  'tag': instance.tag,
+  'type': instance.type,
+  'urlTestTime': instance.urlTestTime,
+  'urlTestDelay': instance.urlTestDelay,
+};

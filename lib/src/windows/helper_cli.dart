@@ -18,6 +18,7 @@ class HelperCliResult {
   final String stdout; // 已 trim
   /// 标准错误输出。
   final String stderr;
+
   /// 是否超时。
   final bool timedOut;
 
@@ -32,8 +33,7 @@ class HelperCliResult {
 }
 
 /// 进程执行器签名，默认 `io.Process.run`，测试可注入 fake。
-typedef HelperRunner = Future<io.ProcessResult> Function(
-    String exe, List<String> args);
+typedef HelperRunner = Future<io.ProcessResult> Function(String exe, List<String> args);
 
 /// 封装 `clash_sing_helper.exe` 的 6 个子命令调用。
 ///
@@ -41,7 +41,7 @@ typedef HelperRunner = Future<io.ProcessResult> Function(
 class HelperCli {
   /// 构造 CLI 封装；[helperExePath] 为 exe 完整路径，runner 可注入测试。
   HelperCli({required this.helperExePath, HelperRunner? runner})
-      : _runner = runner ?? ((exe, args) => io.Process.run(exe, args));
+    : _runner = runner ?? ((exe, args) => io.Process.run(exe, args));
 
   /// helper.exe 的完整路径。
   final String helperExePath;
@@ -115,8 +115,10 @@ class HelperCli {
     try {
       final io.ProcessResult r;
       if (elevated) {
-        r = await _runner('powershell.exe', buildRunasArgs(helperExePath, subCommand))
-            .timeout(timeout);
+        r = await _runner(
+          'powershell.exe',
+          buildRunasArgs(helperExePath, subCommand),
+        ).timeout(timeout);
       } else {
         r = await _runner(helperExePath, [subCommand]).timeout(timeout);
       }
@@ -128,11 +130,15 @@ class HelperCli {
         timedOut: false,
       );
     } on TimeoutException {
-      return const HelperCliResult(
-          ok: false, exitCode: -1, stdout: '', stderr: '', timedOut: true);
+      return const HelperCliResult(ok: false, exitCode: -1, stdout: '', stderr: '', timedOut: true);
     } catch (e) {
       return HelperCliResult(
-          ok: false, exitCode: -1, stdout: '', stderr: e.toString(), timedOut: false);
+        ok: false,
+        exitCode: -1,
+        stdout: '',
+        stderr: e.toString(),
+        timedOut: false,
+      );
     }
   }
 
@@ -181,8 +187,7 @@ class HelperCli {
       return false;
     }
     final DateTime Function() clock = now ?? DateTime.now;
-    final Future<void> Function(Duration) wait =
-        delay ?? ((Duration d) => Future<void>.delayed(d));
+    final Future<void> Function(Duration) wait = delay ?? ((Duration d) => Future<void>.delayed(d));
     final DateTime end = clock().add(deadline);
     while (clock().isBefore(end)) {
       if (await isCurrent()) {
@@ -212,8 +217,9 @@ class HelperCli {
   /// - 已存在则**不覆盖**（保护服务运行时回写的 port 字段）。
   @visibleForTesting
   Future<void> ensureHelperJson(HelperConfig config) async {
-    final io.File file =
-        io.File(p.join(p.dirname(helperExePath), WindowsConstants.helperConfigFileName));
+    final io.File file = io.File(
+      p.join(p.dirname(helperExePath), WindowsConstants.helperConfigFileName),
+    );
     if (await file.exists()) return;
     await file.parent.create(recursive: true);
     await file.writeAsString(jsonEncode(config.toJson()));
@@ -236,14 +242,12 @@ class HelperCli {
       timeout: const Duration(seconds: 60),
     );
     if (!r.ok) {
-      debugPrint(
-          'helper install runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
+      debugPrint('helper install runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
       return false;
     }
     return waitUntilStatus(
       queryStatus: queryStatus ?? status,
-      target: (s) =>
-          s == WindowsServiceStatus.running || s == WindowsServiceStatus.stopped,
+      target: (s) => s == WindowsServiceStatus.running || s == WindowsServiceStatus.stopped,
       delay: delay ?? ((Duration d) => Future<void>.delayed(d)),
       now: now ?? DateTime.now,
     );
@@ -264,8 +268,7 @@ class HelperCli {
       timeout: const Duration(seconds: 60),
     );
     if (!r.ok) {
-      debugPrint(
-          'helper uninstall runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
+      debugPrint('helper uninstall runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
       return false;
     }
     return waitUntilStatus(
@@ -291,8 +294,7 @@ class HelperCli {
       timeout: const Duration(seconds: 30),
     );
     if (!r.ok) {
-      debugPrint(
-          'helper start runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
+      debugPrint('helper start runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
       return false;
     }
     return waitUntilStatus(
@@ -333,17 +335,14 @@ class HelperCli {
       timeout: const Duration(seconds: 90),
     );
     if (!r.ok) {
-      debugPrint(
-          'helper restart runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
+      debugPrint('helper restart runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
       return false;
     }
-    final Future<WindowsServiceStatus> Function() query =
-        queryStatus ?? status;
-    final Future<bool> Function() oldExists = oldFileExists ??
-        () => io.File('$helperExePath${WindowsConstants.helperOldSuffix}')
-            .exists();
-    final Future<void> Function(Duration) wait =
-        delay ?? ((Duration d) => Future<void>.delayed(d));
+    final Future<WindowsServiceStatus> Function() query = queryStatus ?? status;
+    final Future<bool> Function() oldExists =
+        oldFileExists ??
+        () => io.File('$helperExePath${WindowsConstants.helperOldSuffix}').exists();
+    final Future<void> Function(Duration) wait = delay ?? ((Duration d) => Future<void>.delayed(d));
     final DateTime Function() clock = now ?? DateTime.now;
 
     // 第一段：等「真实离开 running」（stopped / notInstalled）或「.old 消失」，
@@ -354,8 +353,8 @@ class HelperCli {
     bool transitioned = false;
     while (clock().isBefore(firstEnd)) {
       final WindowsServiceStatus s = await query();
-      final bool leftRunning = s == WindowsServiceStatus.stopped ||
-          s == WindowsServiceStatus.notInstalled;
+      final bool leftRunning =
+          s == WindowsServiceStatus.stopped || s == WindowsServiceStatus.notInstalled;
       if (leftRunning || !await oldExists()) {
         transitioned = true;
         break;

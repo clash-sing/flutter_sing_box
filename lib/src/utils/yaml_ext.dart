@@ -35,5 +35,4 @@ extension YamlMapExt on YamlMap {
   Map<String, dynamic> toMap() {
     return _convertYamlMap(this);
   }
-
 }

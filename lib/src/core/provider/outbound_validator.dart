@@ -29,11 +29,20 @@ class OutboundValidator {
   /// shadowsocks：除 2022 系列以外内核认的 method（区分大小写）。
   static const _shadowsocksMethods = {
     'none',
-    'aes-128-gcm', 'aes-192-gcm', 'aes-256-gcm',
-    'chacha20-ietf-poly1305', 'xchacha20-ietf-poly1305',
-    'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr',
-    'aes-128-cfb', 'aes-192-cfb', 'aes-256-cfb',
-    'rc4-md5', 'chacha20-ietf', 'xchacha20',
+    'aes-128-gcm',
+    'aes-192-gcm',
+    'aes-256-gcm',
+    'chacha20-ietf-poly1305',
+    'xchacha20-ietf-poly1305',
+    'aes-128-ctr',
+    'aes-192-ctr',
+    'aes-256-ctr',
+    'aes-128-cfb',
+    'aes-192-cfb',
+    'aes-256-cfb',
+    'rc4-md5',
+    'chacha20-ietf',
+    'xchacha20',
   };
 
   /// shadowsocks 2022：method → 每段密钥解码后的字节数。
@@ -46,19 +55,52 @@ class OutboundValidator {
   /// 生成模型会输出 tls 字段的出站类型（模型里带 OutboundTLSOptions 字段）。
   /// 其余已建模的类型读入时丢掉 tls，它不进最终配置，不用检查。
   static const _typesWithTls = {
-    'anytls', 'http', 'hysteria', 'hysteria2', 'naive', 'shadowtls', 'trojan', 'tuic', 'vless', 'vmess',
+    'anytls',
+    'http',
+    'hysteria',
+    'hysteria2',
+    'naive',
+    'shadowtls',
+    'trojan',
+    'tuic',
+    'vless',
+    'vmess',
   };
 
-  static const _vmessSecurities = {'', 'auto', 'none', 'zero', 'aes-128-cfb', 'aes-128-gcm', 'chacha20-poly1305'};
+  static const _vmessSecurities = {
+    '',
+    'auto',
+    'none',
+    'zero',
+    'aes-128-cfb',
+    'aes-128-gcm',
+    'chacha20-poly1305',
+  };
   static const _vlessFlows = {'', 'xtls-rprx-vision'};
   static const _tuicCongestionControls = {'', 'cubic', 'new_reno', 'bbr'};
   static const _utlsFingerprints = {
-    '', 'chrome', 'chrome_psk', 'chrome_psk_shuffle', 'chrome_padding_psk_shuffle', 'chrome_pq',
-    'chrome_pq_psk', 'firefox', 'edge', 'safari', '360', 'qq', 'ios', 'android', 'random', 'randomized',
+    '',
+    'chrome',
+    'chrome_psk',
+    'chrome_psk_shuffle',
+    'chrome_padding_psk_shuffle',
+    'chrome_pq',
+    'chrome_pq_psk',
+    'firefox',
+    'edge',
+    'safari',
+    '360',
+    'qq',
+    'ios',
+    'android',
+    'random',
+    'randomized',
   };
 
   /// 带填充的标准 base64（与 Go 的 base64.StdEncoding 一致）。
-  static final _stdBase64 = RegExp(r'^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$');
+  static final _stdBase64 = RegExp(
+    r'^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$',
+  );
 
   /// 解码后正好 32 字节的 RawURL base64（43 个字符，不带填充）。
   static final _rawUrlBase64Key = RegExp(r'^[A-Za-z0-9_-]{43}$');
@@ -91,7 +133,9 @@ class OutboundValidator {
   }
 
   static String? _checkIn(String field, Object? value, Set<String> allowed) =>
-      value == null || (value is String && allowed.contains(value)) ? null : 'unsupported $field: $value';
+      value == null || (value is String && allowed.contains(value))
+      ? null
+      : 'unsupported $field: $value';
 
   static String? _checkShadowsocks(Map<String, dynamic> outbound) {
     final method = outbound['method'];
@@ -123,7 +167,11 @@ class OutboundValidator {
   static String? _checkTuic(Map<String, dynamic> outbound) {
     final uuid = outbound['uuid'];
     if (uuid is! String || !_uuid.hasMatch(uuid)) return 'invalid uuid: $uuid';
-    return _checkIn('congestion control algorithm', outbound['congestion_control'], _tuicCongestionControls);
+    return _checkIn(
+      'congestion control algorithm',
+      outbound['congestion_control'],
+      _tuicCongestionControls,
+    );
   }
 
   static String? _checkTls(Object? tls) {
@@ -132,7 +180,8 @@ class OutboundValidator {
     final utlsEnabled = utls is Map && utls['enabled'] == true;
     if (utlsEnabled) {
       final fingerprint = utls['fingerprint'];
-      if (fingerprint != null && !(fingerprint is String && _utlsFingerprints.contains(fingerprint))) {
+      if (fingerprint != null &&
+          !(fingerprint is String && _utlsFingerprints.contains(fingerprint))) {
         return 'unknown uTLS fingerprint: $fingerprint';
       }
     }
@@ -141,7 +190,8 @@ class OutboundValidator {
     if (!utlsEnabled) return 'uTLS is required by reality client';
     final publicKey = reality['public_key'];
     // 内核用 Go 的 base64.RawURLEncoding 解码，会忽略 \r 与 \n
-    if (publicKey is! String || !_rawUrlBase64Key.hasMatch(publicKey.replaceAll(RegExp(r'[\r\n]'), ''))) {
+    if (publicKey is! String ||
+        !_rawUrlBase64Key.hasMatch(publicKey.replaceAll(RegExp(r'[\r\n]'), ''))) {
       return 'invalid public_key';
     }
     final shortId = reality['short_id'] ?? '';

@@ -6,7 +6,10 @@ void main() {
     test('映射 helper 的已知返回值', () {
       expect(WindowsServiceStatus.fromHelperOutput('running'), WindowsServiceStatus.running);
       expect(WindowsServiceStatus.fromHelperOutput('stopped'), WindowsServiceStatus.stopped);
-      expect(WindowsServiceStatus.fromHelperOutput('notInstalled'), WindowsServiceStatus.notInstalled);
+      expect(
+        WindowsServiceStatus.fromHelperOutput('notInstalled'),
+        WindowsServiceStatus.notInstalled,
+      );
       expect(WindowsServiceStatus.fromHelperOutput('unknown'), WindowsServiceStatus.unknown);
       expect(WindowsServiceStatus.fromHelperOutput('error'), WindowsServiceStatus.error);
     });

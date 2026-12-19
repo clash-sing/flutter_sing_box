@@ -18,15 +18,14 @@ ClientStatus _$ClientStatusFromJson(Map<String, dynamic> json) => ClientStatus(
   downlinkTotal: (json['downlinkTotal'] as num).toInt(),
 );
 
-Map<String, dynamic> _$ClientStatusToJson(ClientStatus instance) =>
-    <String, dynamic>{
-      'memory': instance.memory,
-      'goroutines': instance.goroutines,
-      'connectionsIn': instance.connectionsIn,
-      'connectionsOut': instance.connectionsOut,
-      'trafficAvailable': instance.trafficAvailable,
-      'uplink': instance.uplink,
-      'downlink': instance.downlink,
-      'uplinkTotal': instance.uplinkTotal,
-      'downlinkTotal': instance.downlinkTotal,
-    };
+Map<String, dynamic> _$ClientStatusToJson(ClientStatus instance) => <String, dynamic>{
+  'memory': instance.memory,
+  'goroutines': instance.goroutines,
+  'connectionsIn': instance.connectionsIn,
+  'connectionsOut': instance.connectionsOut,
+  'trafficAvailable': instance.trafficAvailable,
+  'uplink': instance.uplink,
+  'downlink': instance.downlink,
+  'uplinkTotal': instance.uplinkTotal,
+  'downlinkTotal': instance.downlinkTotal,
+};

@@ -30,6 +30,7 @@ sealed class DNSServer {
 
   /// 标签（JSON 键 `tag`），配置内唯一标识。
   String get tag;
+
   /// `type` 判别值，决定反序列化落到哪个子类。
   String get type;
 

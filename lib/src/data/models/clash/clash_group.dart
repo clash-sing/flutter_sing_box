@@ -7,15 +7,20 @@ part 'clash_group.g.dart';
 class ClashGroup {
   /// 分组名（展示与选择器标识）。
   String name;
+
   /// 分组类型（如 `select` / `url-test`）。
   String type;
+
   /// 组内代理名列表。
   List<String> proxies;
+
   /// 测速 URL（url-test 类分组使用）。
   String? url;
+
   /// 测速间隔（秒）。
   @JsonKey(fromJson: _intFromJson)
   int? interval;
+
   /// 容差（毫秒，url-test 类分组使用）：新节点比当前节点快不到这个值时不换。
   @JsonKey(fromJson: _toleranceFromJson)
   int? tolerance;

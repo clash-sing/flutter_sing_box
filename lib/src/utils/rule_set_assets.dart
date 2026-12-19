@@ -56,8 +56,7 @@ abstract final class RuleSetAssets {
     Future<ByteData> Function(String assetPath)? loader,
   }) async {
     var allOk = true;
-    final Future<ByteData> Function(String assetPath) load =
-        loader ?? rootBundle.load;
+    final Future<ByteData> Function(String assetPath) load = loader ?? rootBundle.load;
     try {
       final io.Directory dir = directory ?? await defaultDirectory();
       if (!await dir.exists()) {
@@ -66,13 +65,9 @@ abstract final class RuleSetAssets {
       for (final String fileName in fileNames) {
         try {
           final ByteData data = await load(assetPathOf(fileName));
-          final Uint8List bytes = data.buffer.asUint8List(
-            data.offsetInBytes,
-            data.lengthInBytes,
-          );
+          final Uint8List bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
           final io.File target = io.File(p.join(dir.path, fileName));
-          if (await target.exists() &&
-              listEquals(await target.readAsBytes(), bytes)) {
+          if (await target.exists() && listEquals(await target.readAsBytes(), bytes)) {
             continue;
           }
           await target.writeAsBytes(bytes, flush: true);
@@ -100,10 +95,7 @@ abstract final class RuleSetAssets {
   /// 指向的文件失效时替换为当前设备的路径。
   ///
   /// 任何异常都只记日志，绝不向订阅导入流程冒泡。
-  static Future<void> applyInitialPaths(
-    SingBox singBox, {
-    io.Directory? directory,
-  }) async {
+  static Future<void> applyInitialPaths(SingBox singBox, {io.Directory? directory}) async {
     try {
       final List<RuleSet> ruleSets = singBox.route.ruleSet ?? const [];
       if (ruleSets.isEmpty) return;
@@ -138,9 +130,7 @@ abstract final class RuleSetAssets {
     if (repo == null) return null;
     final bool official =
         uri.pathSegments.contains('SagerNet') &&
-        uri.pathSegments.any(
-          (segment) => segment == repo || segment.startsWith('$repo@'),
-        );
+        uri.pathSegments.any((segment) => segment == repo || segment.startsWith('$repo@'));
     return official ? fileName : null;
   }
 }

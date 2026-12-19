@@ -17,14 +17,19 @@ class SingBox {
 
   /// 顶层 `log` 配置段（可空）。
   LogOptions? log;
+
   /// 顶层 `dns` 配置段（必填）。
   DNS dns;
+
   /// 顶层 `inbounds` 列表（必填）。
   List<Inbound> inbounds;
+
   /// 顶层 `outbounds` 列表（必填）。
   List<Outbound> outbounds;
+
   /// 顶层 `route` 配置段（必填）。
   RouteOptions route;
+
   /// 顶层 `experimental` 配置段（可空）。
   ExperimentalOptions? experimental;
 

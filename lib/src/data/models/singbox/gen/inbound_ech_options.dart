@@ -8,8 +8,10 @@ part 'inbound_ech_options.g.dart';
 class InboundECHOptions {
   /// 对应 JSON 键 `enabled`，可空（null 不参与序列化）。
   bool? enabled;
+
   /// 对应 JSON 键 `key`，可空（null 不参与序列化）。
   Object? key;
+
   /// 对应 JSON 键 `key_path`，可空（null 不参与序列化）。
   @JsonKey(name: 'key_path')
   String? keyPath;

@@ -38,8 +38,7 @@ ClashProxy _$ClashProxyFromJson(Map<String, dynamic> json) => ClashProxy(
   obfsMinPacketSize: (json['obfs-min-packet-size'] as num?)?.toInt(),
   obfsMaxPacketSize: (json['obfs-max-packet-size'] as num?)?.toInt(),
   fingerprint: json['fingerprint'] as String?,
-  idleSessionCheckInterval: (json['idle-session-check-interval'] as num?)
-      ?.toInt(),
+  idleSessionCheckInterval: (json['idle-session-check-interval'] as num?)?.toInt(),
   idleSessionTimeout: (json['idle-session-timeout'] as num?)?.toInt(),
   minIdleSession: (json['min-idle-session'] as num?)?.toInt(),
   clientMetadata: json['client-metadata'] as String?,
@@ -63,18 +62,14 @@ ClashProxy _$ClashProxyFromJson(Map<String, dynamic> json) => ClashProxy(
   realityOpts: json['reality-opts'] == null
       ? null
       : RealityOpts.fromJson(json['reality-opts'] as Map<String, dynamic>),
-  wsOpts: json['ws-opts'] == null
-      ? null
-      : WsOpts.fromJson(json['ws-opts'] as Map<String, dynamic>),
+  wsOpts: json['ws-opts'] == null ? null : WsOpts.fromJson(json['ws-opts'] as Map<String, dynamic>),
   grpcOpts: json['grpc-opts'] == null
       ? null
       : GrpcOpts.fromJson(json['grpc-opts'] as Map<String, dynamic>),
   httpOpts: json['http-opts'] == null
       ? null
       : HttpOpts.fromJson(json['http-opts'] as Map<String, dynamic>),
-  h2Opts: json['h2-opts'] == null
-      ? null
-      : H2Opts.fromJson(json['h2-opts'] as Map<String, dynamic>),
+  h2Opts: json['h2-opts'] == null ? null : H2Opts.fromJson(json['h2-opts'] as Map<String, dynamic>),
   psk: json['psk'] as String?,
   version: json['version'],
   reuse: json['reuse'] as bool?,
@@ -83,73 +78,74 @@ ClashProxy _$ClashProxyFromJson(Map<String, dynamic> json) => ClashProxy(
       : ObfsOpts.fromJson(json['obfs-opts'] as Map<String, dynamic>),
 )..packetEncoding = json['packet-encoding'] as String?;
 
-Map<String, dynamic> _$ClashProxyToJson(ClashProxy instance) =>
-    <String, dynamic>{
-      'name': instance.name,
-      'type': instance.type,
-      'server': ?instance.server,
-      'port': ?instance.port,
-      'ports': ?instance.ports,
-      'username': ?instance.username,
-      'password': ?instance.password,
-      'skip-cert-verify': ?instance.skipCertVerify,
-      'client-fingerprint': ?instance.clientFingerprint,
-      'udp': ?instance.udp,
-      'tfo': ?instance.tfo,
-      'sni': ?instance.sni,
-      'servername': ?instance.servername,
-      'network': ?instance.network,
-      'up': ?instance.up,
-      'down': ?instance.down,
-      'auth_str': ?instance.authStr,
-      'alpn': ?instance.alpn,
-      'protocol': ?instance.protocol,
-      'fast-open': ?instance.fastOpen,
-      'disable_mtu_discovery': ?instance.disableMtuDiscovery,
-      'uuid': ?instance.uuid,
-      'reduce-rtt': ?instance.reduceRtt,
-      'congestion-controller': ?instance.congestionController,
-      'udp-relay-mode': ?instance.udpRelayMode,
-      'bbr-profile': ?instance.bbrProfile,
-      'obfs': ?instance.obfs,
-      'obfs-password': ?instance.obfsPassword,
-      'obfs-min-packet-size': ?instance.obfsMinPacketSize,
-      'obfs-max-packet-size': ?instance.obfsMaxPacketSize,
-      'fingerprint': ?instance.fingerprint,
-      'idle-session-check-interval': ?instance.idleSessionCheckInterval,
-      'idle-session-timeout': ?instance.idleSessionTimeout,
-      'min-idle-session': ?instance.minIdleSession,
-      'client-metadata': ?instance.clientMetadata,
-      'disable-sni': ?instance.disableSni,
-      'heartbeat-interval': ?instance.heartbeatInterval,
-      'tls': ?instance.tls,
-      'cipher': ?instance.cipher,
-      'alterId': ?instance.alterId,
-      'global-padding': ?instance.globalPadding,
-      'authenticated-length': ?instance.authenticatedLength,
-      'packet-encoding': ?instance.packetEncoding,
-      'flow': ?instance.flow,
-      'plugin': ?instance.plugin,
-      'plugin-opts': ?instance.pluginOpts?.toJson(),
-      'udp-over-tcp': ?instance.udpOverTcp,
-      'udp-over-tcp-version': ?instance.udpOverTcpVersion,
-      'realm-opts': ?instance.realmOpts?.toJson(),
-      'reality-opts': ?instance.realityOpts?.toJson(),
-      'ws-opts': ?instance.wsOpts?.toJson(),
-      'grpc-opts': ?instance.grpcOpts?.toJson(),
-      'http-opts': ?instance.httpOpts?.toJson(),
-      'h2-opts': ?instance.h2Opts?.toJson(),
-      'psk': ?instance.psk,
-      'version': ?instance.version,
-      'reuse': ?instance.reuse,
-      'obfs-opts': ?instance.obfsOpts?.toJson(),
-    };
+Map<String, dynamic> _$ClashProxyToJson(ClashProxy instance) => <String, dynamic>{
+  'name': instance.name,
+  'type': instance.type,
+  'server': ?instance.server,
+  'port': ?instance.port,
+  'ports': ?instance.ports,
+  'username': ?instance.username,
+  'password': ?instance.password,
+  'skip-cert-verify': ?instance.skipCertVerify,
+  'client-fingerprint': ?instance.clientFingerprint,
+  'udp': ?instance.udp,
+  'tfo': ?instance.tfo,
+  'sni': ?instance.sni,
+  'servername': ?instance.servername,
+  'network': ?instance.network,
+  'up': ?instance.up,
+  'down': ?instance.down,
+  'auth_str': ?instance.authStr,
+  'alpn': ?instance.alpn,
+  'protocol': ?instance.protocol,
+  'fast-open': ?instance.fastOpen,
+  'disable_mtu_discovery': ?instance.disableMtuDiscovery,
+  'uuid': ?instance.uuid,
+  'reduce-rtt': ?instance.reduceRtt,
+  'congestion-controller': ?instance.congestionController,
+  'udp-relay-mode': ?instance.udpRelayMode,
+  'bbr-profile': ?instance.bbrProfile,
+  'obfs': ?instance.obfs,
+  'obfs-password': ?instance.obfsPassword,
+  'obfs-min-packet-size': ?instance.obfsMinPacketSize,
+  'obfs-max-packet-size': ?instance.obfsMaxPacketSize,
+  'fingerprint': ?instance.fingerprint,
+  'idle-session-check-interval': ?instance.idleSessionCheckInterval,
+  'idle-session-timeout': ?instance.idleSessionTimeout,
+  'min-idle-session': ?instance.minIdleSession,
+  'client-metadata': ?instance.clientMetadata,
+  'disable-sni': ?instance.disableSni,
+  'heartbeat-interval': ?instance.heartbeatInterval,
+  'tls': ?instance.tls,
+  'cipher': ?instance.cipher,
+  'alterId': ?instance.alterId,
+  'global-padding': ?instance.globalPadding,
+  'authenticated-length': ?instance.authenticatedLength,
+  'packet-encoding': ?instance.packetEncoding,
+  'flow': ?instance.flow,
+  'plugin': ?instance.plugin,
+  'plugin-opts': ?instance.pluginOpts?.toJson(),
+  'udp-over-tcp': ?instance.udpOverTcp,
+  'udp-over-tcp-version': ?instance.udpOverTcpVersion,
+  'realm-opts': ?instance.realmOpts?.toJson(),
+  'reality-opts': ?instance.realityOpts?.toJson(),
+  'ws-opts': ?instance.wsOpts?.toJson(),
+  'grpc-opts': ?instance.grpcOpts?.toJson(),
+  'http-opts': ?instance.httpOpts?.toJson(),
+  'h2-opts': ?instance.h2Opts?.toJson(),
+  'psk': ?instance.psk,
+  'version': ?instance.version,
+  'reuse': ?instance.reuse,
+  'obfs-opts': ?instance.obfsOpts?.toJson(),
+};
 
 PluginOpts _$PluginOptsFromJson(Map<String, dynamic> json) =>
     PluginOpts(mode: json['mode'] as String?, host: json['host'] as String?);
 
-Map<String, dynamic> _$PluginOptsToJson(PluginOpts instance) =>
-    <String, dynamic>{'mode': ?instance.mode, 'host': ?instance.host};
+Map<String, dynamic> _$PluginOptsToJson(PluginOpts instance) => <String, dynamic>{
+  'mode': ?instance.mode,
+  'host': ?instance.host,
+};
 
 ObfsOpts _$ObfsOptsFromJson(Map<String, dynamic> json) =>
     ObfsOpts(mode: json['mode'] as String?, host: json['host'] as String?);
@@ -164,9 +160,7 @@ RealmOpts _$RealmOptsFromJson(Map<String, dynamic> json) => RealmOpts(
   serverUrl: json['server-url'] as String?,
   token: json['token'] as String?,
   realmId: json['realm-id'] as String?,
-  stunServers: (json['stun-servers'] as List<dynamic>?)
-      ?.map((e) => e as String)
-      .toList(),
+  stunServers: (json['stun-servers'] as List<dynamic>?)?.map((e) => e as String).toList(),
 );
 
 Map<String, dynamic> _$RealmOptsToJson(RealmOpts instance) => <String, dynamic>{
@@ -177,16 +171,13 @@ Map<String, dynamic> _$RealmOptsToJson(RealmOpts instance) => <String, dynamic>{
   'stun-servers': ?instance.stunServers,
 };
 
-RealityOpts _$RealityOptsFromJson(Map<String, dynamic> json) => RealityOpts(
-  publicKey: json['public-key'] as String?,
-  shortId: json['short-id'] as String?,
-);
+RealityOpts _$RealityOptsFromJson(Map<String, dynamic> json) =>
+    RealityOpts(publicKey: json['public-key'] as String?, shortId: json['short-id'] as String?);
 
-Map<String, dynamic> _$RealityOptsToJson(RealityOpts instance) =>
-    <String, dynamic>{
-      'public-key': ?instance.publicKey,
-      'short-id': ?instance.shortId,
-    };
+Map<String, dynamic> _$RealityOptsToJson(RealityOpts instance) => <String, dynamic>{
+  'public-key': ?instance.publicKey,
+  'short-id': ?instance.shortId,
+};
 
 WsOpts _$WsOptsFromJson(Map<String, dynamic> json) => WsOpts(
   path: json['path'] as String?,

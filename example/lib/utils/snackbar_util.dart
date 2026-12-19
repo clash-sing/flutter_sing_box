@@ -1,20 +1,15 @@
-
 import 'package:material_ui/material_ui.dart';
 
 // 1. 定义一个全局的 GlobalKey
 // 这个 key 将持有 ScaffoldMessenger 的状态，允许我们从任何地方访问它。
-final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey =
-    GlobalKey<ScaffoldMessengerState>();
+final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 class SnackbarUtil {
   /// 显示一个标准的 SnackBar
   static void show(String message) {
     // 检查 key.currentState 是否存在，因为在 app 的极早期阶段可能还不存在
     scaffoldMessengerKey.currentState?.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 3),
-      ),
+      SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
     );
   }
 
@@ -39,6 +34,4 @@ class SnackbarUtil {
       ),
     );
   }
-
 }
-

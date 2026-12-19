@@ -18,11 +18,8 @@ void main() {
 
     // 生产入口 instance() 全链路（rootBundle 加载 + 构建 + 校验）
     final validator = await SingBoxSchemaValidator.instance();
-    final templateRaw = await rootBundle
-        .loadString(FlutterSingBoxConstants.templateConfig);
-    final errors = validator
-        .validateSync(jsonDecode(templateRaw) as Map<String, dynamic>);
-    expect(errors, isEmpty,
-        reason: errors.map((e) => e.toErrorString()).join('\n'));
+    final templateRaw = await rootBundle.loadString(FlutterSingBoxConstants.templateConfig);
+    final errors = validator.validateSync(jsonDecode(templateRaw) as Map<String, dynamic>);
+    expect(errors, isEmpty, reason: errors.map((e) => e.toErrorString()).join('\n'));
   });
 }

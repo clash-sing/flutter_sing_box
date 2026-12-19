@@ -23,17 +23,17 @@ void main(List<String> args) {
   }
 
   var total = 0, documented = 0;
-  final fileStats =
-      <({String file, int total, int documented, List<String> missing})>[];
+  final fileStats = <({String file, int total, int documented, List<String> missing})>[];
 
-  final files = libDir
-      .listSync(recursive: true)
-      .whereType<File>()
-      .where((f) => f.path.endsWith('.dart'))
-      .where((f) => !f.path.endsWith('.g.dart'))
-      .where((f) => !f.path.endsWith('.freezed.dart'))
-      .toList()
-    ..sort((a, b) => a.path.compareTo(b.path));
+  final files =
+      libDir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart'))
+          .where((f) => !f.path.endsWith('.g.dart'))
+          .where((f) => !f.path.endsWith('.freezed.dart'))
+          .toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
 
   for (final file in files) {
     // 单文件解析无需精确语言版本，按最新语言特性解析即可（更省去 SDK 分析）
@@ -91,9 +91,7 @@ void main(List<String> args) {
     total += fileTotal;
     documented += fileDoc;
     if (missing.isNotEmpty) {
-      fileStats.add(
-        (file: file.path, total: fileTotal, documented: fileDoc, missing: missing),
-      );
+      fileStats.add((file: file.path, total: fileTotal, documented: fileDoc, missing: missing));
     }
   }
 
@@ -122,8 +120,8 @@ void _countMembers(List<ClassMember> members, _Counter count) {
         final kind = member.isGetter
             ? 'getter'
             : member.isSetter
-                  ? 'setter'
-                  : 'method';
+            ? 'setter'
+            : 'method';
         count(member, kind, member.name.lexeme);
       case ConstructorDeclaration():
         final name = member.name?.lexeme ?? 'new';
