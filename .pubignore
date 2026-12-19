@@ -27,6 +27,10 @@ pubspec.lock
 ios/flutter_sing_box/.build/
 ios/flutter_sing_box/.swiftpm/
 ios/flutter_sing_box/Package.resolved
+macos/Frameworks/
+macos/flutter_sing_box/.build/
+macos/flutter_sing_box/.swiftpm/
+macos/flutter_sing_box/Package.resolved
 example/ios/Flutter/ephemeral/
 example/ios/Pods/
 example/ios/.symlinks/

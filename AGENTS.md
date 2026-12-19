@@ -4,12 +4,12 @@ This file provides guidance to AI coding agents (e.g. Claude Code) when working 
 
 ## Project Overview
 
-Flutter plugin wrapping [sing-box](https://github.com/SagerNet/sing-box) for VPN proxy functionality. Android and Windows are production-ready. macOS has a **Dart-only compatibility layer** (all plugin APIs answer safely; no proxy, no kernel yet). iOS is planned — `pubspec.yaml` already declares the `ios` platform (sharing the MethodChannel `dartPluginClass`), but the native side (`ios/Classes/FlutterSingBoxPlugin.swift`) is only the Flutter plugin scaffold stub (Linux not started).
+Flutter plugin wrapping [sing-box](https://github.com/SagerNet/sing-box) for VPN proxy functionality. Android, Windows, and macOS are production-ready. macOS uses native `NETunnelProviderManager` + `Libbox.xcframework` (distributed via SwiftPM from `https://github.com/singbox-libbox/libbox-apple.git`) over App Group shared storage and `command.sock`. iOS is planned — `pubspec.yaml` already declares the `ios` platform (sharing the MethodChannel `dartPluginClass`), but the native side (`ios/Classes/FlutterSingBoxPlugin.swift`) is only the Flutter plugin scaffold stub (Linux not started).
 
 - **Plugin package**: `com.clashsing.flutter_sing_box`
 - **Dart SDK**: ^3.12.0, **Flutter**: >=3.44.0
 - **License**: GPL-3.0
-- Android/iOS use the native method-channel implementation; Windows is implemented **entirely in Dart** on top of bundled external binaries (see Windows Side below); macOS is a Dart-only compatibility layer (no native code, no proxy yet).
+- Android/macOS/iOS use the native method-channel implementation (`MethodChannelFlutterSingBox`); Windows is implemented **entirely in Dart** on top of bundled external binaries (see Windows Side below).
 
 ## Build & Development Commands
 
@@ -60,11 +60,9 @@ flutter test --plain-name "用例名称"
 ```
 FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
   → FlutterSingBoxPlatform (platform interface)
-      → MethodChannelFlutterSingBox            ← Android/iOS: MethodChannel → Kotlin/Swift
+      → MethodChannelFlutterSingBox            ← Android/macOS/iOS: MethodChannel → Kotlin/Swift
       → FlutterSingBoxWindows                  ← Windows: pure-Dart implementation,
          (lib/flutter_sing_box_windows.dart)     registered via registerWith()
-      → FlutterSingBoxMacos                    ← macOS: pure-Dart compatibility layer,
-         (lib/flutter_sing_box_macos.dart)       no proxy/kernel yet
 ```
 
 - `FlutterSingBox` delegates everything to the platform interface; on Windows it additionally exposes service management: `installService` / `uninstallService` / `queryServiceStatus` / `startService` / `stopService`.
@@ -107,8 +105,14 @@ FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
 
 ### Native Side (Android)
 
-- Kotlin, min SDK 26, sing-box libbox **1.14.9** (jitpack `com.github.singbox-android:libbox`) — keep this version in sync when upgrading sing-box（1.14.4 起 `PlatformInterface` 移除了 `useProcFS()`，legacy Android 的连接属主查找改为 `findConnectionOwner` 内按 `SDK_INT >= Q` 分支、`< Q` 走 `Libbox.findConnectionOwner` procfs 搜索）
+- Kotlin, min SDK 26, sing-box libbox **1.14.10** (jitpack `com.github.singbox-android:libbox`) — keep this version in sync when upgrading sing-box（`test/singbox_version_sync_test.dart` 强制校验 Android `build.gradle.kts` / macOS `Package.swift` / macOS `podspec` / Windows `sing-box.exe` / 单文件 schema / `gen/` 模型多方同步；1.14.4 起 `PlatformInterface` 移除了 `useProcFS()`，legacy Android 的连接属主查找改为 `findConnectionOwner` 内按 `SDK_INT >= Q` 分支、`< Q` 走 `Libbox.findConnectionOwner` procfs 搜索）
 - **Read `android/AGENTS.md` before touching `android/`** — it documents the two-package layout (plugin layer + vendored sing-box-for-android service layer), the `:remote` process model, AIDL vs libbox CommandClient channels, and known gotchas.
+
+### Native Side (macOS)
+
+- Swift 5.9, macOS deployment target **13.0**, SwiftPM package at `macos/flutter_sing_box/Package.swift` depending on `https://github.com/singbox-libbox/libbox-apple.git` (`exact: libboxVersion`, supports local override via `LIBBOX_LOCAL_PACKAGE_PATH`); zero binary `.xcframework` files are checked into git or published to pub.dev.
+- **Host-side responsibilities**: `FlutterSingBoxPlugin` + `SingBoxTunnelManager` manage `NETunnelProviderManager` lifecycle (`startVpn` / `stopVpn` / `serviceReload` via `sendProviderMessage` / `NEVPNStatusDidChange` + dual-channel error reporting via `<AppGroup>/last_tunnel_error.json` and `fetchLastDisconnectError()`); `SingBoxConnector` dials `<AppGroup>/command.sock` via `LibboxCommandClient` to feed the 5 Flutter EventChannels (`connected_status_event` / `group_event` / `clash_mode_event` / `log_event` / `proxy_state_event`).
+- **App Group storage**: On Apple platforms, `MethodChannelFlutterSingBox.init()` queries `getSharedDirectory` first, overrides `CoreStorage` root to the App Group container (falling back to Documents if unsigned), migrates legacy `Documents/profiles/profile_*.json` once, and then extracts built-in rule-sets so both host App and `PacketTunnel` extension share the same directory.
 
 ### Windows Side
 

@@ -1,0 +1,288 @@
+import Foundation
+import NetworkExtension
+
+/// 宿主进程侧的 `NETunnelProviderManager` 控制面管理器：
+/// 负责创建/加载 VPN 配置、启动/停止隧道、通过 `sendProviderMessage` 触发热重载、
+/// 监听 `NEVPNStatusDidChange` 并处理双通道错误上报（`last_tunnel_error.json` + `fetchLastDisconnectError`）。
+final class SingBoxTunnelManager {
+    private let connector: SingBoxConnector
+    private let sharedDirectoryURL: URL
+    private let queue = DispatchQueue(label: "com.clashsing.flutter_sing_box.tunnel_manager")
+
+    private var manager: NETunnelProviderManager?
+    private var statusObserver: NSObjectProtocol?
+    private var lastStatus: NEVPNStatus = .invalid
+    private var isUserInitiatedStop = false
+
+    init(connector: SingBoxConnector, sharedDirectoryURL: URL) {
+        self.connector = connector
+        self.sharedDirectoryURL = sharedDirectoryURL
+        observeVPNStatus()
+    }
+
+    deinit {
+        if let observer = statusObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    /// 初始化时同步一次已存在的系统 VPN 配置状态（支持 App 重启后自动重连运行中的隧道）。
+    func loadExistingManager(completion: ((Error?) -> Void)? = nil) {
+        NETunnelProviderManager.loadAllFromPreferences { [weak self] managers, error in
+            guard let self else { return }
+            if let error {
+                completion?(error)
+                return
+            }
+            let targetBundleId = AppGroupConfig.packetTunnelBundleIdentifier
+            let matched = managers?.first { manager in
+                (manager.protocolConfiguration as? NETunnelProviderProtocol)?
+                    .providerBundleIdentifier == targetBundleId
+            }
+            self.queue.async {
+                self.manager = matched
+                if let matched {
+                    self.handleStatusChange(connection: matched.connection, emitErrorOnDisconnect: false)
+                } else {
+                    self.lastStatus = .disconnected
+                    self.connector.emitProxyState("Stopped")
+                }
+                completion?(nil)
+            }
+        }
+    }
+
+    /// 启动 VPN 隧道；首次调用会自动创建并保存系统 VPN 配置。
+    func startVpn(completion: @escaping (Error?) -> Void) {
+        clearLastTunnelErrorFile()
+        ensureConfiguredManager { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .failure(let error):
+                completion(self.normalizeStartError(error))
+            case .success(let manager):
+                self.queue.async {
+                    self.isUserInitiatedStop = false
+                    self.manager = manager
+                }
+                do {
+                    let options: [String: NSObject] = [
+                        "appGroup": AppGroupConfig.appGroupIdentifier as NSObject,
+                    ]
+                    try manager.connection.startVPNTunnel(options: options)
+                    completion(nil)
+                } catch {
+                    completion(self.normalizeStartError(error))
+                }
+            }
+        }
+    }
+
+    /// 停止 VPN 隧道。
+    func stopVpn(completion: @escaping (Error?) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.isUserInitiatedStop = true
+            if let manager = self.manager {
+                manager.connection.stopVPNTunnel()
+                completion(nil)
+                return
+            }
+            self.loadExistingManager { [weak self] _ in
+                guard let self else { return }
+                self.queue.async {
+                    self.isUserInitiatedStop = true
+                    self.manager?.connection.stopVPNTunnel()
+                    completion(nil)
+                }
+            }
+        }
+    }
+
+    /// 通过 `NETunnelProviderSession.sendProviderMessage` 触发扩展内配置原地热重载。
+    func serviceReload(completion: @escaping (Error?) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            guard let session = self.manager?.connection as? NETunnelProviderSession,
+                  session.status == .connected else {
+                completion(NSError(
+                    domain: "flutter_sing_box",
+                    code: -2,
+                    userInfo: [NSLocalizedDescriptionKey: "VPN 未连接，无法重载配置"]
+                ))
+                return
+            }
+            guard let message = "reload".data(using: .utf8) else {
+                completion(nil)
+                return
+            }
+            do {
+                try session.sendProviderMessage(message) { responseData in
+                    guard let responseData,
+                          let response = String(data: responseData, encoding: .utf8),
+                          response.hasPrefix("ERR:") else {
+                        completion(nil)
+                        return
+                    }
+                    let errMessage = String(response.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    completion(NSError(
+                        domain: "flutter_sing_box",
+                        code: -3,
+                        userInfo: [NSLocalizedDescriptionKey: errMessage.isEmpty ? "配置重载失败" : errMessage]
+                    ))
+                }
+            } catch {
+                completion(error)
+            }
+        }
+    }
+
+    private func ensureConfiguredManager(completion: @escaping (Result<NETunnelProviderManager, Error>) -> Void) {
+        NETunnelProviderManager.loadAllFromPreferences { managers, error in
+            if let error {
+                completion(.failure(error))
+                return
+            }
+            let targetBundleId = AppGroupConfig.packetTunnelBundleIdentifier
+            let manager = managers?.first { item in
+                (item.protocolConfiguration as? NETunnelProviderProtocol)?
+                    .providerBundleIdentifier == targetBundleId
+            } ?? NETunnelProviderManager()
+
+            let proto = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
+            proto.providerBundleIdentifier = targetBundleId
+            proto.serverAddress = "sing-box"
+            proto.includeAllNetworks = false
+
+            manager.protocolConfiguration = proto
+            manager.localizedDescription = AppGroupConfig.tunnelDisplayName
+            manager.isEnabled = true
+
+            manager.saveToPreferences { saveError in
+                if let saveError {
+                    completion(.failure(saveError))
+                    return
+                }
+                manager.loadFromPreferences { loadError in
+                    if let loadError {
+                        completion(.failure(loadError))
+                        return
+                    }
+                    completion(.success(manager))
+                }
+            }
+        }
+    }
+
+    private func observeVPNStatus() {
+        statusObserver = NotificationCenter.default.addObserver(
+            forName: .NEVPNStatusDidChange,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            guard let self,
+                  let connection = notification.object as? NEVPNConnection else {
+                return
+            }
+            self.queue.async {
+                // 仅响应当前宿主扩展对应的连接事件
+                if let activeManager = self.manager, activeManager.connection !== connection {
+                    return
+                }
+                self.handleStatusChange(connection: connection, emitErrorOnDisconnect: true)
+            }
+        }
+    }
+
+    private func handleStatusChange(connection: NEVPNConnection, emitErrorOnDisconnect: Bool) {
+        let newStatus = connection.status
+        let previousStatus = lastStatus
+        lastStatus = newStatus
+
+        switch newStatus {
+        case .connecting, .reasserting:
+            connector.emitProxyState("Starting")
+        case .connected:
+            isUserInitiatedStop = false
+            connector.emitProxyState("Started")
+            connector.connect()
+        case .disconnecting:
+            connector.emitProxyState("Stopping")
+        case .disconnected, .invalid:
+            connector.disconnect()
+            let wasActive = previousStatus == .connecting
+                || previousStatus == .connected
+                || previousStatus == .reasserting
+            if emitErrorOnDisconnect && wasActive && !isUserInitiatedStop {
+                reportDisconnectReason(connection: connection)
+            } else {
+                isUserInitiatedStop = false
+                connector.emitProxyState("Stopped")
+            }
+        @unknown default:
+            connector.emitProxyState("Stopped")
+        }
+    }
+
+    private func reportDisconnectReason(connection: NEVPNConnection) {
+        // 通道 1：优先读取扩展写入的 `<AppGroup>/last_tunnel_error.json`
+        if let record = consumeLastTunnelErrorFile() {
+            connector.emitProxyError(record.message)
+            return
+        }
+        // 通道 2：兜底读取系统记录的断开错误（macOS 13.0+）
+        connection.fetchLastDisconnectError { [weak self] error in
+            guard let self else { return }
+            if let error {
+                let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !message.isEmpty {
+                    self.connector.emitProxyError(message)
+                    return
+                }
+            }
+            self.connector.emitProxyState("Stopped")
+        }
+    }
+
+    private func clearLastTunnelErrorFile() {
+        let fileURL = AppGroupConfig.lastTunnelErrorFileURL(base: sharedDirectoryURL)
+        try? FileManager.default.removeItem(at: fileURL)
+    }
+
+    private func consumeLastTunnelErrorFile() -> TunnelErrorRecord? {
+        let fileURL = AppGroupConfig.lastTunnelErrorFileURL(base: sharedDirectoryURL)
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return nil
+        }
+        defer {
+            try? FileManager.default.removeItem(at: fileURL)
+        }
+        guard let data = try? Data(contentsOf: fileURL),
+              let record = try? JSONDecoder().decode(TunnelErrorRecord.self, from: data),
+              !record.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        // 忽略超过 60 秒的陈旧错误文件
+        if Date().timeIntervalSince1970 - record.timestamp > 60 {
+            return nil
+        }
+        return record
+    }
+
+    private func normalizeStartError(_ error: Error) -> NSError {
+        let nsError = error as NSError
+        if nsError.domain == NEVPNErrorDomain {
+            let code = NEVPNError.Code(rawValue: nsError.code)
+            if code == .configurationReadWriteFailed
+                || code == .configurationDisabled
+                || code == .configurationInvalid {
+                return NSError(
+                    domain: "VPN_PERMISSION_DENIED",
+                    code: nsError.code,
+                    userInfo: [NSLocalizedDescriptionKey: nsError.localizedDescription]
+                )
+            }
+        }
+        return nsError
+    }
+}

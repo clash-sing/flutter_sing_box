@@ -1,28 +1,73 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' as io;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'flutter_sing_box.dart';
 import 'flutter_sing_box_platform_interface.dart';
 
-/// 基于 MethodChannel / EventChannel 的 [FlutterSingBoxPlatform] 实现（Android/iOS）。
+/// 基于 MethodChannel / EventChannel 的 [FlutterSingBoxPlatform] 实现（Android / macOS / iOS）。
 class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
+  /// 构造基于 MethodChannel 的平台实现；可选参数仅供单元测试注入。
+  MethodChannelFlutterSingBox({
+    bool? isApple,
+    Future<bool> Function()? ruleSetExtractor,
+    Future<io.Directory> Function()? legacyDocumentsResolver,
+  }) : _isApple = isApple ?? (io.Platform.isMacOS || io.Platform.isIOS),
+       _ruleSetExtractor = ruleSetExtractor ?? (() => RuleSetAssets.ensureExtracted()),
+       _legacyDocumentsResolver = legacyDocumentsResolver ?? getApplicationDocumentsDirectory;
+
   /// 注册本实现为平台默认实例（由 dart_plugin_registrant 调用）。
   static void registerWith() {
     FlutterSingBoxPlatform.instance = MethodChannelFlutterSingBox();
   }
 
+  final bool _isApple;
+  final Future<bool> Function() _ruleSetExtractor;
+  final Future<io.Directory> Function() _legacyDocumentsResolver;
+
   /// 与原生平台通信的 method channel。
   @visibleForTesting
   final methodChannel = const MethodChannel('flutter_sing_box_method');
 
-  /// 初始化插件（转发原生 method channel）。
+  /// 初始化插件：
+  /// 1. Apple 平台优先向原生查询 App Group 共享容器路径并写入 [CoreStorage]，
+  ///    确保规则集与生效配置均落盘于主 App 与 PacketTunnel 扩展共同可读的目录；
+  /// 2. 释放内置规则集，供配置里的 `initial_path` 使用（失败不阻断初始化）；
+  /// 3. 转发原生 `init`。
   @override
   Future<void> init() async {
-    // 释放内置规则集，供配置里的 initial_path 使用；失败不阻断初始化
-    await RuleSetAssets.ensureExtracted();
+    if (_isApple) {
+      try {
+        final String? sharedDir = await methodChannel.invokeMethod<String>('getSharedDirectory');
+        if (sharedDir != null && sharedDir.trim().isNotEmpty) {
+          final targetPath = sharedDir.trim();
+          io.Directory? legacyDir;
+          try {
+            legacyDir = await _legacyDocumentsResolver();
+          } catch (e) {
+            debugPrint('读取旧文档目录失败(忽略): $e');
+          }
+          CoreStorage().setStorageDirectoryOverride(targetPath);
+          if (legacyDir != null) {
+            await CoreStorage().migrateProfilesIfNeeded(
+              fromDir: legacyDir,
+              toDir: io.Directory(targetPath),
+            );
+          }
+        }
+      } catch (e) {
+        debugPrint('获取 Apple App Group 共享目录失败，回退默认存储目录: $e');
+      }
+    }
+    try {
+      await _ruleSetExtractor();
+    } catch (e) {
+      debugPrint('释放内置规则集失败(忽略): $e');
+    }
     return await methodChannel.invokeMethod('init');
   }
 
@@ -107,6 +152,14 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
   @override
   Future<bool> stopService() async => false;
 
+  /// 非 Windows 平台无 helper 更新概念，恒返回 `false`。
+  @override
+  Future<bool> hasPendingHelperUpdate() async => false;
+
+  /// 非 Windows 平台无 helper 服务概念，恒返回 `false`。
+  @override
+  Future<bool> restartService() async => false;
+
   final _eventChannelConnectedStatus = const EventChannel('connected_status_event');
   Stream<ClientStatus>? _connectedStatusStream;
 
@@ -162,26 +215,55 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
   }
 
   final _eventChannelProxyState = const EventChannel('proxy_state_event');
+  ProxyState _lastProxyState = ProxyState.stopped;
+  StreamController<ProxyState>? _proxyStateBroadcast;
+  StreamSubscription<dynamic>? _proxyStateNativeSub;
+  int _proxyStateListeners = 0;
   Stream<ProxyState>? _proxyStateStream;
 
+  void _ensureProxyStateNativeSubscription() {
+    if (_proxyStateNativeSub != null) return;
+    _proxyStateNativeSub = _eventChannelProxyState.receiveBroadcastStream().listen(
+      (data) {
+        debugPrint('proxyStateStream handleData: $data');
+        final state = ProxyState.fromName(data.toString());
+        _lastProxyState = state;
+        _proxyStateBroadcast?.add(state);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('proxyStateStream handleError: $error');
+        // 原生侧异常停止经 EventSink.error(code: "Stopped", message: 错误信息) 下发，
+        // PlatformException.message 即错误原因；其他错误兜底用 toString。
+        final message = error is PlatformException ? error.message : null;
+        final state = ProxyStopped(errMessage: message ?? error.toString());
+        _lastProxyState = state;
+        _proxyStateBroadcast?.add(state);
+      },
+    );
+  }
+
   /// 代理状态流（EventChannel `proxy_state_event`）；原生 error 转为带 errMessage 的 [ProxyStopped]。
+  ///
+  /// 广播流且缓存最近状态：每个新订阅者立即同步收到当前状态（初始为 [ProxyState.stopped]），
+  /// 避免二次订阅调用 `proxyStateStream.first`（如桌面退出停代理）时永久挂起。
   @override
   Stream<ProxyState> get proxyStateStream {
-    _proxyStateStream ??= _eventChannelProxyState.receiveBroadcastStream().transform(
-      StreamTransformer<dynamic, ProxyState>.fromHandlers(
-        handleData: (data, sink) {
-          debugPrint('proxyStateStream handleData: $data');
-          sink.add(ProxyState.fromName(data.toString()));
-        },
-        handleError: (error, stackTrace, sink) {
-          debugPrint('proxyStateStream handleError: $error');
-          // Android 原生侧异常停止经 EventSink.error(code: "Stopped", message: 错误信息) 下发，
-          // PlatformException.message 即错误原因；其他错误兜底用 toString。
-          final message = error is PlatformException ? error.message : null;
-          sink.add(ProxyStopped(errMessage: message ?? error.toString()));
-        },
-      ),
-    );
-    return _proxyStateStream!;
+    return _proxyStateStream ??= Stream<ProxyState>.multi((controller) {
+      final broadcast = _proxyStateBroadcast ??= StreamController<ProxyState>.broadcast();
+      _proxyStateListeners++;
+      _ensureProxyStateNativeSubscription();
+      controller.add(_lastProxyState);
+      final sub = broadcast.stream.listen(controller.add, onError: controller.addError);
+      controller.onCancel = () async {
+        await sub.cancel();
+        _proxyStateListeners--;
+        if (_proxyStateListeners <= 0) {
+          _proxyStateListeners = 0;
+          final nativeSub = _proxyStateNativeSub;
+          _proxyStateNativeSub = null;
+          await nativeSub?.cancel();
+        }
+      };
+    }, isBroadcast: true);
   }
 }

@@ -36,8 +36,10 @@ migrate_working_dir/
 /.trae
 /.vscode
 
-# Swift Package Manager 本地解析结果（库包不固定依赖）
+# Swift Package Manager 本地解析结果与本地 Libbox 框架（库包不固定依赖）
 /ios/flutter_sing_box/Package.resolved
+/macos/flutter_sing_box/Package.resolved
+/macos/Frameworks/
 
 /assets/.local/
 /doc/
