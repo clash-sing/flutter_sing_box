@@ -88,6 +88,18 @@ proxy-groups:
       expectRouteResolves(singBox);
     });
 
+    test('url-test 分组没有成员：去掉这个组，补的 selector 成员是节点', () async {
+      final singBox = await SingBoxConfigProvider.provide('''$nodes
+proxy-groups:
+  - {name: auto, type: url-test, proxies: [], url: 'https://www.gstatic.com/generate_204', interval: 300}
+''');
+      final outbounds = byTag(singBox);
+      expect(singBox.route.final_, FlutterSingBoxConstants.defaultGroup);
+      expect(outbounds[FlutterSingBoxConstants.defaultGroup]['outbounds'], ['node-a', 'node-b']);
+      expect(outbounds.keys, isNot(contains('auto')));
+      expectRouteResolves(singBox);
+    });
+
     test('没写 proxy-groups：按没有分组处理，补的 selector 成员是节点', () async {
       final singBox = await SingBoxConfigProvider.provide(nodes);
       expect(singBox.route.final_, FlutterSingBoxConstants.defaultGroup);
@@ -247,16 +259,6 @@ proxy-groups:
       final message = await errorOf('''$nodes
 proxy-groups:
   - {name: direct, type: url-test, proxies: [node-a, node-b], url: 'https://www.gstatic.com/generate_204', interval: 300}
-''');
-      expect(message, contains(noElement));
-    });
-
-    test('url-test 分组没有成员：不补分组', () async {
-      final message = await errorOf('''
-proxies:
-  - {name: node-a, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: example.com}
-proxy-groups:
-  - {name: auto, type: url-test, proxies: [], url: 'https://www.gstatic.com/generate_204', interval: 300}
 ''');
       expect(message, contains(noElement));
     });
