@@ -1,0 +1,23 @@
+proxies:
+  - {name: TJ-A, type: trojan, server: t1.example.com, port: 443, password: pw, sni: t1.example.com, skip-cert-verify: false}
+  - {name: TJ-B, type: trojan, server: t2.example.com, port: 443, password: pw, sni: t2.example.com, skip-cert-verify: false}
+proxy-groups:
+  - {name: PROXY, type: select, proxies: [TJ-A, TJ-B]}
+  - {name: 视频, type: select, proxies: [PROXY, DIRECT, TJ-A]}
+  - {name: 广告, type: select, proxies: [REJECT, DIRECT]}
+  - {name: 轮询, type: load-balance, proxies: [TJ-A, TJ-B], url: "http://www.gstatic.com/generate_204", interval: 300}
+rules:
+  - DOMAIN,www.example.com,视频
+  - DOMAIN-SUFFIX,example.org,TJ-B
+  - DOMAIN-KEYWORD,ads,广告
+  - DOMAIN-SUFFIX,bad_站名.com,PROXY
+  - IP-CIDR,192.0.2.0/24,DIRECT,no-resolve
+  - IP-CIDR6,2001:db8::/32,轮询,no-resolve
+  - DST-PORT,6881-6889/51413,REJECT
+  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT-DROP
+  - PROCESS-NAME,example,DIRECT
+  - RULE-SET,streaming,视频
+  - GEOSITE,cn,DIRECT
+  - GEOIP,LAN,DIRECT
+  - GEOIP,CN,DIRECT
+  - MATCH,PROXY

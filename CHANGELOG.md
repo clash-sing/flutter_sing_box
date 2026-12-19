@@ -1,3 +1,19 @@
+## Unreleased
+
+### Features
+
+**订阅导入：Clash 订阅的 `rules` 转换为路由规则**
+
+* Clash 订阅里直接写的规则转换为 sing-box 路由规则（新增 `ClashRules`），放在模板的 `clash_mode` 规则之后、按订阅的顺序生效，替换模板的国内外分流规则；此前订阅的 `rules` 被整体忽略。支持 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`IP-CIDR`、`IP-CIDR6`、`GEOIP`（`CN`、`LAN`、`PRIVATE`）、`GEOSITE`（`CN`）、`DST-PORT`、`NETWORK`、`AND`、`OR`、`NOT`、`MATCH`，去向支持代理组、节点、`DIRECT`、`REJECT`、`REJECT-DROP`
+* 其余类型（`RULE-SET`、`PROCESS-NAME`、其他 `GEOSITE` / `GEOIP` 分类等）、值不合法或去向不存在的规则跳过，原文和原因经 `SubscriptionFetchResult.clashRules`（`SingBoxConfigProvider.provideDetailed`）带回。走代理的规则集没能转换、或有规则的去向没能导入，而 `MATCH` 是直连时，整份规则不用（`ClashRulesReport.applied` 为 `false`），路由与此前相同。走代理的规则集没能转换时，内置国内域名里的 Google 域名（Google Play 下载等）在国内规则之前单独走 `MATCH` 的去向；`MATCH` 是拦截时不补，也不接回模板的国内直连规则。`ClashRulesReport.routeRules` 是转换后的规则在 `route.rules` 里占的条数，含补上的这一条，不含 `MATCH`
+* 写了规则的 Clash 订阅保留只有一个成员的分组，以及 `select` 分组成员里的 `DIRECT`、`REJECT`；只有直连或拦截一个成员的分组不留，引用它的规则和 `select` 分组换成直连或拦截
+* `route.final` 优先用默认走代理的 `proxy`，其次是第一个默认走代理的 `select` 分组，都没有时补一个默认分组
+* 名为 `direct` 的分组改名，避免和直连出站的标签重复；同名的分组只留第一个，分组和节点同名时留节点
+* 写了规则的订阅里，`fallback`、`load-balance` 分组转成测速分组：内核没有对应的类型，节点不通时仍能换。`fallback` 按顺序优先，前面的节点能用时不换到更快的；前面的节点恢复后，到选中的节点不通时才换回。只转成员全是节点的；成员里有分组、或第一个成员是直连或拦截的不转，引用它的地方用它的第一个能用的成员
+* `select` 分组读取 `default-selected`；默认成员没能导入时，改选第一个走代理的成员，不顺延到直连
+* 去向的节点都不支持 UDP、或去向的分组写了 `disable-udp` 时，规则只匹配 TCP，UDP 继续匹配后面的规则；`MATCH` 走代理、去向是这种情况、而默认出站支持 UDP 时，UDP 走默认出站
+* 没写 `rules` 的 Clash 订阅、Base64 订阅和原生 sing-box 配置的导入结果不变；已导入的订阅在更新或重新导入后生效
+
 ## 4.2.2
 
 ### Dependencies

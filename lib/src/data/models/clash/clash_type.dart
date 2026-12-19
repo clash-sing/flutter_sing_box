@@ -44,4 +44,7 @@ class ClashGroupType {
 
   /// 故障转移分组。
   static const String fallback = "fallback";
+
+  /// 负载均衡分组。
+  static const String loadBalance = "load-balance";
 }
