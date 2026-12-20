@@ -67,9 +67,10 @@ class CoreStorage {
   }
 
   /// 将旧存储根（如主 App 私有 `Documents`）下的 `profiles/profile_*.json`
-  /// 一次性迁移至新存储根（如 App Group 共享容器）。
+  /// 迁移至新存储根（如 App Group 共享容器）。
   ///
-  /// 仅在目标 `profiles/` 尚不存在时执行，不覆盖已有数据；任何 I/O 异常仅记日志不抛出。
+  /// 目标目录中已存在的同名文件不会被覆盖，缺失的 `profile_*.json` 会补齐复制；
+  /// 任何 I/O 异常仅记日志不抛出。
   Future<void> migrateProfilesIfNeeded({
     required io.Directory fromDir,
     required io.Directory toDir,
@@ -79,16 +80,20 @@ class CoreStorage {
       final sourceProfiles = io.Directory(p.join(fromDir.path, 'profiles'));
       if (!await sourceProfiles.exists()) return;
       final targetProfiles = io.Directory(p.join(toDir.path, 'profiles'));
-      if (await targetProfiles.exists()) return;
+      if (!await targetProfiles.exists()) {
+        await targetProfiles.create(recursive: true);
+      }
 
-      await targetProfiles.create(recursive: true);
       await for (final entity in sourceProfiles.list()) {
         if (entity is! io.File) continue;
         final name = p.basename(entity.path);
         if (!name.startsWith(_Keys.profilePrefix) || !name.endsWith('.json')) {
           continue;
         }
-        await entity.copy(p.join(targetProfiles.path, name));
+        final targetFile = io.File(p.join(targetProfiles.path, name));
+        if (!await targetFile.exists()) {
+          await entity.copy(targetFile.path);
+        }
       }
     } catch (e) {
       debugPrint('迁移存量 profiles 目录失败(忽略): $e');
@@ -114,10 +119,15 @@ class CoreStorage {
     return p.join(profilesDir.path, '${_getProfileKey(id)}.json');
   }
 
-  /// 当前生效配置文件的路径（未设置时用存储根目录下的缺省文件名）。
+  /// 当前生效配置文件的路径：
+  /// - 若已通过 [setStorageDirectoryOverride] 指定共享目录（如 Apple App Group），优先使用该目录，
+  ///   防止历史 MMKV 中残留的旧私有目录路径覆盖共享容器；
+  /// - 否则优先读取 `using_config` 交接键，缺省回退存储根目录。
   Future<io.File> getUsingConfig() async {
     final String usingConfig =
-        storage.getString(_Keys.usingConfig) ?? (await getStorageDirectory()).path;
+        _storageDirectoryOverride ??
+        storage.getString(_Keys.usingConfig) ??
+        (await getStorageDirectory()).path;
     return io.File(p.join(usingConfig, _Keys.usingConfigFilename));
   }
 

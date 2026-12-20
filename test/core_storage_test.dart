@@ -60,11 +60,26 @@ void main() {
       expect(migrated.readAsStringSync(), '{"a":1}');
       expect(io.File(p.join(toDir.path, 'profiles', 'ignore.txt')).existsSync(), isFalse);
 
-      // 目标 profiles 已存在时不再覆盖已有档案
+      // 目标 profiles 已存在时不再覆盖已有档案，但仍补齐缺失的 profile_*.json
       migrated.writeAsStringSync('{"a":2}');
       io.File(p.join(fromProfiles.path, 'profile_1.json')).writeAsStringSync('{"a":99}');
+      io.File(p.join(fromProfiles.path, 'profile_2.json')).writeAsStringSync('{"b":2}');
       await CoreStorage().migrateProfilesIfNeeded(fromDir: fromDir, toDir: toDir);
       expect(migrated.readAsStringSync(), '{"a":2}');
+      final migrated2 = io.File(p.join(toDir.path, 'profiles', 'profile_2.json'));
+      expect(migrated2.existsSync(), isTrue);
+      expect(migrated2.readAsStringSync(), '{"b":2}');
+    });
+
+    test('已有旧 using_config 记录时，设置存储根覆写后 getUsingConfig 仍优先指向覆写目录', () async {
+      final tempDir = await io.Directory.systemTemp.createTemp('core_storage_stale_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      CoreStorage().setUsingConfig('/stale/private/Documents');
+      CoreStorage().setStorageDirectoryOverride(tempDir.path);
+
+      final usingConfig = await CoreStorage().getUsingConfig();
+      expect(usingConfig.path, p.join(tempDir.path, 'using_config.json'));
     });
   });
 }

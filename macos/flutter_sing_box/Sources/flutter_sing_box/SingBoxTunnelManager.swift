@@ -12,6 +12,7 @@ final class SingBoxTunnelManager {
     private var manager: NETunnelProviderManager?
     private var statusObserver: NSObjectProtocol?
     private var lastStatus: NEVPNStatus = .invalid
+    private var hadActiveAttempt = false
     private var isUserInitiatedStop = false
 
     init(connector: SingBoxConnector, sharedDirectoryURL: URL) {
@@ -196,27 +197,28 @@ final class SingBoxTunnelManager {
 
     private func handleStatusChange(connection: NEVPNConnection, emitErrorOnDisconnect: Bool) {
         let newStatus = connection.status
-        let previousStatus = lastStatus
         lastStatus = newStatus
 
         switch newStatus {
         case .connecting, .reasserting:
+            hadActiveAttempt = true
             connector.emitProxyState("Starting")
         case .connected:
+            hadActiveAttempt = true
             isUserInitiatedStop = false
             connector.emitProxyState("Started")
             connector.connect()
         case .disconnecting:
+            // 保留 hadActiveAttempt：扩展启动失败时会依次经历 connecting → disconnecting → disconnected
             connector.emitProxyState("Stopping")
         case .disconnected, .invalid:
             connector.disconnect()
-            let wasActive = previousStatus == .connecting
-                || previousStatus == .connected
-                || previousStatus == .reasserting
-            if emitErrorOnDisconnect && wasActive && !isUserInitiatedStop {
+            let shouldReportError = emitErrorOnDisconnect && hadActiveAttempt && !isUserInitiatedStop
+            hadActiveAttempt = false
+            isUserInitiatedStop = false
+            if shouldReportError {
                 reportDisconnectReason(connection: connection)
             } else {
-                isUserInitiatedStop = false
                 connector.emitProxyState("Stopped")
             }
         @unknown default:

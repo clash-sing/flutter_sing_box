@@ -73,13 +73,19 @@ enum AppGroupConfig {
         base.appendingPathComponent("last_tunnel_error.json", isDirectory: false)
     }
 
+    @discardableResult
     static func ensureWritableDirectory(_ url: URL) -> Bool {
         let fm = FileManager.default
         do {
             if !fm.fileExists(atPath: url.path) {
                 try fm.createDirectory(at: url, withIntermediateDirectories: true)
             }
-            return fm.isWritableFile(atPath: url.path)
+            // 不使用 FileManager.isWritableFile(atPath:)：该方法忽略 macOS App Sandbox 动态扩展，
+            // 对 App Group 容器根目录会误判为不可写；改为真实写入并立即删除唯一探针文件。
+            let probeURL = url.appendingPathComponent(".probe_\(UUID().uuidString)", isDirectory: false)
+            try Data().write(to: probeURL, options: .atomic)
+            try? fm.removeItem(at: probeURL)
+            return true
         } catch {
             return false
         }
