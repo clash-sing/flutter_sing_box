@@ -51,8 +51,8 @@ abstract class SystemProxyApplier {
 /// 在 Windows 上设置/清除系统代理的高层服务。
 ///
 /// 开启前把 Internet Settings 里原来的三项存下来（`systemProxyBackup`），断开时逐项写回，
-/// 不覆盖用户自己配的代理；原来没有的项不删，`ProxyEnable` 原来没有就写 0。原来开着代理、
-/// 却没有 `ProxyOverride` 时，例外写成空字符串（没有例外），不留下开启时写入的 `<local>`。
+/// 不覆盖用户自己配的代理。原来没有的项不删：`ProxyEnable` 写 0，地址和例外写成空字符串，
+/// 不留下开启时写入的本机地址和 `<local>`（WinINet 收到通知后会删掉空字符串的项，结果和原来一样）。
 /// `systemProxyActive` 标志表示「注册表现在是我们写的、还没写回」：写回成功才清掉；
 /// 写回失败时标志和备份都留着，下次断开或启动时的崩溃自愈再试。
 /// 注册表读写失败只 debugPrint，不抛出、不阻断连接流程。
@@ -76,7 +76,9 @@ class SystemProxyService {
       }
       // 先置标志再写：写到一半失败时，断开和崩溃自愈仍会按备份写回
       CsSettingsStorage().systemProxyActive = true;
-      await _impl.write(SystemProxySettings(proxyEnable: 1, proxyServer: proxy, proxyOverride: '<local>'));
+      await _impl.write(
+        SystemProxySettings(proxyEnable: 1, proxyServer: proxy, proxyOverride: '<local>'),
+      );
     } catch (e) {
       debugPrint('启用系统代理失败: $e');
     }
@@ -86,20 +88,21 @@ class SystemProxyService {
   ///
   /// 旧版本开启时没有存备份，这种情况只把 `ProxyEnable` 改成 0（旧版本断开时的做法）。
   ///
-  /// 原来开着代理、没有 `ProxyOverride` 时，例外写成空字符串：留下 `<local>` 时，下次开启会把
-  /// 「本机地址 + 例外只有 `<local>`」认成本 App 的残留，断开后用户的代理被关掉。
+  /// 原来没有地址或例外时写成空字符串：留下本机地址，代理可能指向已经停掉的端口；留下 `<local>`，
+  /// 下次开启会把「本机地址 + 例外只有 `<local>`」认成本 App 的残留，断开后用户的代理被关掉。
   Future<void> disable() async {
     try {
       final backup = _decode(CsSettingsStorage().systemProxyBackup);
       await _impl.write(
         SystemProxySettings(
           proxyEnable: backup?.proxyEnable ?? 0,
-          proxyServer: backup?.proxyServer,
-          proxyOverride: backup?.proxyOverride ?? (backup?.proxyEnable == 1 ? '' : null),
+          proxyServer: backup == null ? null : backup.proxyServer ?? '',
+          proxyOverride: backup == null ? null : backup.proxyOverride ?? '',
         ),
       );
-      CsSettingsStorage().systemProxyBackup = null;
+      // 先清标志再删备份：中间被打断时，留下的备份会在下次开启时被覆盖，不会被自愈当成没有备份
       CsSettingsStorage().systemProxyActive = false;
+      CsSettingsStorage().systemProxyBackup = null;
     } catch (e) {
       debugPrint('清除系统代理失败: $e');
     }
@@ -112,10 +115,15 @@ class SystemProxyService {
   Future<String?> _readBackup() async {
     try {
       final now = await _impl.read();
-      final leftover = now.proxyOverride == '<local>' && (now.proxyServer?.startsWith('127.0.0.1:') ?? false);
+      final leftover =
+          now.proxyOverride == '<local>' && (now.proxyServer?.startsWith('127.0.0.1:') ?? false);
       return _encode(
         leftover
-            ? SystemProxySettings(proxyEnable: 0, proxyServer: now.proxyServer, proxyOverride: now.proxyOverride)
+            ? SystemProxySettings(
+                proxyEnable: 0,
+                proxyServer: now.proxyServer,
+                proxyOverride: now.proxyOverride,
+              )
             : now,
       );
     } catch (e) {
@@ -124,8 +132,11 @@ class SystemProxyService {
     }
   }
 
-  static String _encode(SystemProxySettings s) =>
-      jsonEncode({'proxyEnable': s.proxyEnable, 'proxyServer': s.proxyServer, 'proxyOverride': s.proxyOverride});
+  static String _encode(SystemProxySettings s) => jsonEncode({
+    'proxyEnable': s.proxyEnable,
+    'proxyServer': s.proxyServer,
+    'proxyOverride': s.proxyOverride,
+  });
 
   static SystemProxySettings? _decode(String? json) {
     if (json == null) return null;
@@ -182,7 +193,10 @@ class _WindowsSystemProxyApplier implements SystemProxyApplier {
 
   HKEY _open(REG_SAM_FLAGS access, Arena arena) {
     final handle = arena<Pointer>();
-    _check(RegOpenKeyEx(HKEY_CURRENT_USER, arena.pcwstr(_subKey), 0, access, handle), 'RegOpenKeyEx');
+    _check(
+      RegOpenKeyEx(HKEY_CURRENT_USER, arena.pcwstr(_subKey), 0, access, handle),
+      'RegOpenKeyEx',
+    );
     return HKEY(handle.value);
   }
 
@@ -208,8 +222,15 @@ class _WindowsSystemProxyApplier implements SystemProxyApplier {
     final units = size.value ~/ sizeOf<Uint16>() + 1;
     final buffer = arena<Uint16>(units);
     size.value = units * sizeOf<Uint16>();
-    _check(RegQueryValueEx(hKey, valueName, nullptr, buffer.cast<Uint8>(), size), 'RegQueryValueEx($name)');
-    return buffer.cast<Utf16>().toDartString(length: size.value ~/ sizeOf<Uint16>()).split('\u0000').first;
+    _check(
+      RegQueryValueEx(hKey, valueName, nullptr, buffer.cast<Uint8>(), size),
+      'RegQueryValueEx($name)',
+    );
+    return buffer
+        .cast<Utf16>()
+        .toDartString(length: size.value ~/ sizeOf<Uint16>())
+        .split('\u0000')
+        .first;
   }
 
   void _setDWORD(HKEY hKey, String name, int value, Arena arena) {
@@ -224,7 +245,10 @@ class _WindowsSystemProxyApplier implements SystemProxyApplier {
     final valuePtr = arena.pcwstr(value);
     // 含末尾 NUL 的字节数（UTF-16，每 code unit 2 字节）。
     final bytes = (value.length + 1) * sizeOf<Uint16>();
-    _check(RegSetValueEx(hKey, arena.pcwstr(name), REG_SZ, valuePtr.cast<Uint8>(), bytes), 'RegSetValueEx($name)');
+    _check(
+      RegSetValueEx(hKey, arena.pcwstr(name), REG_SZ, valuePtr.cast<Uint8>(), bytes),
+      'RegSetValueEx($name)',
+    );
   }
 
   void _check(int result, String what) {

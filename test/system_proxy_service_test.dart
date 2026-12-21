@@ -74,16 +74,40 @@ void main() {
     expect(CsSettingsStorage().systemProxyActive, isFalse);
   });
 
-  test('原来没有这几项：断开后关掉代理，地址和例外不删', () async {
+  test('原来没有这几项：断开后代理关掉，地址和例外写成空字符串，不留下本机地址', () async {
     final fake = _FakeApplier();
     final service = SystemProxyService(applier: fake);
     await service.enable();
     await service.disable();
     expect(
       fake.current,
-      const SystemProxySettings(proxyEnable: 0, proxyServer: '127.0.0.1:8890', proxyOverride: '<local>'),
+      const SystemProxySettings(proxyEnable: 0, proxyServer: '', proxyOverride: ''),
     );
     expect(CsSettingsStorage().systemProxyActive, isFalse);
+  });
+
+  test('原来开着代理但没有地址：断开后地址为空，不指向已经停掉的本机端口', () async {
+    final fake = _FakeApplier(const SystemProxySettings(proxyEnable: 1, proxyOverride: '<local>'));
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    await service.disable();
+    expect(
+      fake.current,
+      const SystemProxySettings(proxyEnable: 1, proxyServer: '', proxyOverride: '<local>'),
+    );
+  });
+
+  test('原来关着代理、有地址、没有例外项：断开后例外为空，之后用户自己开代理也不会被认成残留', () async {
+    final fake = _FakeApplier(
+      const SystemProxySettings(proxyEnable: 0, proxyServer: '127.0.0.1:7890'),
+    );
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    await service.disable();
+    expect(
+      fake.current,
+      const SystemProxySettings(proxyEnable: 0, proxyServer: '127.0.0.1:7890', proxyOverride: ''),
+    );
   });
 
   test('已经开着时再 enable（重连、换端口）不覆盖原值的备份', () async {
@@ -99,7 +123,9 @@ void main() {
   });
 
   test('原来开着本机代理、没有例外项：连续两次连接断开后代理仍开着，例外为空', () async {
-    final fake = _FakeApplier(const SystemProxySettings(proxyEnable: 1, proxyServer: '127.0.0.1:3128'));
+    final fake = _FakeApplier(
+      const SystemProxySettings(proxyEnable: 1, proxyServer: '127.0.0.1:3128'),
+    );
     final service = SystemProxyService(applier: fake);
     for (var i = 0; i < 2; i++) {
       await service.enable();
@@ -137,14 +163,22 @@ void main() {
     await service.disable();
     expect(
       fake.current,
-      const SystemProxySettings(proxyEnable: 0, proxyServer: '127.0.0.1:8890', proxyOverride: '<local>'),
+      const SystemProxySettings(
+        proxyEnable: 0,
+        proxyServer: '127.0.0.1:8890',
+        proxyOverride: '<local>',
+      ),
     );
     expect(CsSettingsStorage().systemProxyActive, isFalse);
   });
 
   test('注册表里留着本 App 以前写的代理（标志已丢，如卸载后重装）：断开后代理是关的', () async {
     final fake = _FakeApplier(
-      const SystemProxySettings(proxyEnable: 1, proxyServer: '127.0.0.1:8891', proxyOverride: '<local>'),
+      const SystemProxySettings(
+        proxyEnable: 1,
+        proxyServer: '127.0.0.1:8891',
+        proxyOverride: '<local>',
+      ),
     );
     final service = SystemProxyService(applier: fake);
     await service.enable();
@@ -155,12 +189,20 @@ void main() {
   test('旧版本留下的标志（开着、没有备份）：只关掉代理，地址和例外不动', () async {
     CsSettingsStorage().systemProxyActive = true;
     final fake = _FakeApplier(
-      const SystemProxySettings(proxyEnable: 1, proxyServer: '127.0.0.1:8890', proxyOverride: '<local>'),
+      const SystemProxySettings(
+        proxyEnable: 1,
+        proxyServer: '127.0.0.1:8890',
+        proxyOverride: '<local>',
+      ),
     );
     await SystemProxyService(applier: fake).disable();
     expect(
       fake.current,
-      const SystemProxySettings(proxyEnable: 0, proxyServer: '127.0.0.1:8890', proxyOverride: '<local>'),
+      const SystemProxySettings(
+        proxyEnable: 0,
+        proxyServer: '127.0.0.1:8890',
+        proxyOverride: '<local>',
+      ),
     );
     expect(CsSettingsStorage().systemProxyActive, isFalse);
   });
