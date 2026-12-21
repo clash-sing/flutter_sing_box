@@ -98,6 +98,18 @@ void main() {
     expect(fake.current, _userProxy);
   });
 
+  test('原来开着本机代理、没有例外项：连续两次连接断开后代理仍开着，例外为空', () async {
+    final fake = _FakeApplier(const SystemProxySettings(proxyEnable: 1, proxyServer: '127.0.0.1:3128'));
+    final service = SystemProxyService(applier: fake);
+    for (var i = 0; i < 2; i++) {
+      await service.enable();
+      await service.disable();
+      expect(fake.current.proxyEnable, 1, reason: '第 ${i + 1} 次断开后 ProxyEnable');
+      expect(fake.current.proxyServer, '127.0.0.1:3128', reason: '第 ${i + 1} 次断开后 ProxyServer');
+      expect(fake.current.proxyOverride, '', reason: '第 ${i + 1} 次断开后 ProxyOverride');
+    }
+  });
+
   test('断开时写注册表失败：标志和备份都留着，下次（启动时的自愈）照样写回原值', () async {
     final fake = _FakeApplier(_userProxy);
     final service = SystemProxyService(applier: fake);

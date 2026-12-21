@@ -51,7 +51,8 @@ abstract class SystemProxyApplier {
 /// 在 Windows 上设置/清除系统代理的高层服务。
 ///
 /// 开启前把 Internet Settings 里原来的三项存下来（`systemProxyBackup`），断开时逐项写回，
-/// 不覆盖用户自己配的代理；原来没有的项不删，`ProxyEnable` 原来没有就写 0。
+/// 不覆盖用户自己配的代理；原来没有的项不删，`ProxyEnable` 原来没有就写 0。原来开着代理、
+/// 却没有 `ProxyOverride` 时，例外写成空字符串（没有例外），不留下开启时写入的 `<local>`。
 /// `systemProxyActive` 标志表示「注册表现在是我们写的、还没写回」：写回成功才清掉；
 /// 写回失败时标志和备份都留着，下次断开或启动时的崩溃自愈再试。
 /// 注册表读写失败只 debugPrint，不抛出、不阻断连接流程。
@@ -84,6 +85,9 @@ class SystemProxyService {
   /// 把系统代理写回开启前的样子；写回成功才清标志和备份。
   ///
   /// 旧版本开启时没有存备份，这种情况只把 `ProxyEnable` 改成 0（旧版本断开时的做法）。
+  ///
+  /// 原来开着代理、没有 `ProxyOverride` 时，例外写成空字符串：留下 `<local>` 时，下次开启会把
+  /// 「本机地址 + 例外只有 `<local>`」认成本 App 的残留，断开后用户的代理被关掉。
   Future<void> disable() async {
     try {
       final backup = _decode(CsSettingsStorage().systemProxyBackup);
@@ -91,7 +95,7 @@ class SystemProxyService {
         SystemProxySettings(
           proxyEnable: backup?.proxyEnable ?? 0,
           proxyServer: backup?.proxyServer,
-          proxyOverride: backup?.proxyOverride,
+          proxyOverride: backup?.proxyOverride ?? (backup?.proxyEnable == 1 ? '' : null),
         ),
       );
       CsSettingsStorage().systemProxyBackup = null;
