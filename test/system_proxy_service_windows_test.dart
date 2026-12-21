@@ -51,6 +51,16 @@ void main() {
     expect(await _snapshot(), user);
   });
 
+  test('原来开着代理、没有例外项：两次连接断开后代理仍开着，例外为空，没有被系统改回', () async {
+    await _set({'ProxyEnable': '1', 'ProxyServer': '127.0.0.1:3128', 'ProxyOverride': null});
+
+    for (var i = 0; i < 2; i++) {
+      await SystemProxyService().enable();
+      await SystemProxyService().disable();
+      expect(await _snapshot(), {'ProxyEnable': '1', 'ProxyServer': '127.0.0.1:3128', 'ProxyOverride': ''});
+    }
+  });
+
   // 删掉这几项再通知系统时，WinINet 会按它保存的连接配置把三项连同 ProxyEnable=1 写回，
   // 所以断开时只把 ProxyEnable 写成 0，不删值。
   test('原来没有这三项：断开后代理是关的，系统没有把它写回成开', () async {
