@@ -2,21 +2,39 @@ import 'package:flutter_sing_box/src/storage/cs_settings_storage.dart';
 import 'package:flutter_sing_box/src/windows/system_proxy_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// 用一份内存里的「注册表」代替 Internet Settings。
 class _FakeApplier implements SystemProxyApplier {
-  int enableCalls = 0;
-  int disableCalls = 0;
-  String? lastProxy;
+  _FakeApplier([this.current = const SystemProxySettings()]);
+
+  SystemProxySettings current;
+  int writes = 0;
+  bool failRead = false;
+  bool failWrite = false;
+
   @override
-  Future<void> enable(String proxy) async {
-    enableCalls++;
-    lastProxy = proxy;
+  Future<SystemProxySettings> read() async {
+    if (failRead) throw StateError('读不了');
+    return current;
   }
 
   @override
-  Future<void> disable() async {
-    disableCalls++;
+  Future<void> write(SystemProxySettings settings) async {
+    if (failWrite) throw StateError('写不了');
+    writes++;
+    // 与真实实现一致：为 null 的项不动
+    current = SystemProxySettings(
+      proxyEnable: settings.proxyEnable ?? current.proxyEnable,
+      proxyServer: settings.proxyServer ?? current.proxyServer,
+      proxyOverride: settings.proxyOverride ?? current.proxyOverride,
+    );
   }
 }
+
+const _userProxy = SystemProxySettings(
+  proxyEnable: 1,
+  proxyServer: '127.0.0.1:3128',
+  proxyOverride: '*.example.com;<local>',
+);
 
 void main() {
   setUp(CsSettingsStorage.mockInit);
@@ -24,24 +42,17 @@ void main() {
   test('enable 以默认端口拼代理地址并置标志 true', () async {
     final fake = _FakeApplier();
     await SystemProxyService(applier: fake).enable();
-    expect(fake.enableCalls, 1);
-    expect(fake.lastProxy, '127.0.0.1:8890');
+    expect(fake.current.proxyEnable, 1);
+    expect(fake.current.proxyServer, '127.0.0.1:8890');
+    expect(fake.current.proxyOverride, '<local>');
     expect(CsSettingsStorage().systemProxyActive, isTrue);
-  });
-
-  test('disable 置标志 false', () async {
-    CsSettingsStorage().systemProxyActive = true;
-    final fake = _FakeApplier();
-    await SystemProxyService(applier: fake).disable();
-    expect(fake.disableCalls, 1);
-    expect(CsSettingsStorage().systemProxyActive, isFalse);
   });
 
   test('mixedPort 改为 7890 后 enable 用 7890', () async {
     CsSettingsStorage().mixedPort = 7890;
     final fake = _FakeApplier();
     await SystemProxyService(applier: fake).enable();
-    expect(fake.lastProxy, '127.0.0.1:7890');
+    expect(fake.current.proxyServer, '127.0.0.1:7890');
   });
 
   test('enable 优先使用 effective 端口', () async {
@@ -49,6 +60,78 @@ void main() {
     CsSettingsStorage().effectiveMixedPort = 8899;
     final fake = _FakeApplier();
     await SystemProxyService(applier: fake).enable();
-    expect(fake.lastProxy, '127.0.0.1:8899');
+    expect(fake.current.proxyServer, '127.0.0.1:8899');
+  });
+
+  test('用户原来设了手动代理：断开后三项都写回原值', () async {
+    final fake = _FakeApplier(_userProxy);
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    expect(fake.current.proxyServer, '127.0.0.1:8890');
+
+    await service.disable();
+    expect(fake.current, _userProxy);
+    expect(CsSettingsStorage().systemProxyActive, isFalse);
+  });
+
+  test('原来没有这几项：断开后关掉代理，地址和例外不删', () async {
+    final fake = _FakeApplier();
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    await service.disable();
+    expect(
+      fake.current,
+      const SystemProxySettings(proxyEnable: 0, proxyServer: '127.0.0.1:8890', proxyOverride: '<local>'),
+    );
+    expect(CsSettingsStorage().systemProxyActive, isFalse);
+  });
+
+  test('已经开着时再 enable（重连、换端口）不覆盖原值的备份', () async {
+    final fake = _FakeApplier(_userProxy);
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    CsSettingsStorage().effectiveMixedPort = 8899;
+    await service.enable();
+    expect(fake.current.proxyServer, '127.0.0.1:8899');
+
+    await service.disable();
+    expect(fake.current, _userProxy);
+  });
+
+  test('断开时写注册表失败：标志和备份都留着，下次（启动时的自愈）照样写回原值', () async {
+    final fake = _FakeApplier(_userProxy);
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+
+    fake.failWrite = true;
+    await service.disable();
+    expect(CsSettingsStorage().systemProxyActive, isTrue);
+    expect(fake.current.proxyServer, '127.0.0.1:8890');
+
+    fake.failWrite = false;
+    await service.disable();
+    expect(fake.current, _userProxy);
+    expect(CsSettingsStorage().systemProxyActive, isFalse);
+  });
+
+  test('读不到原来的设置：不改注册表，也不置标志（之后断开不会去动用户的设置）', () async {
+    final fake = _FakeApplier(_userProxy)..failRead = true;
+    await SystemProxyService(applier: fake).enable();
+    expect(fake.writes, 0);
+    expect(fake.current, _userProxy);
+    expect(CsSettingsStorage().systemProxyActive, isFalse);
+  });
+
+  test('旧版本留下的标志（开着、没有备份）：只关掉代理，地址和例外不动', () async {
+    CsSettingsStorage().systemProxyActive = true;
+    final fake = _FakeApplier(
+      const SystemProxySettings(proxyEnable: 1, proxyServer: '127.0.0.1:8890', proxyOverride: '<local>'),
+    );
+    await SystemProxyService(applier: fake).disable();
+    expect(
+      fake.current,
+      const SystemProxySettings(proxyEnable: 0, proxyServer: '127.0.0.1:8890', proxyOverride: '<local>'),
+    );
+    expect(CsSettingsStorage().systemProxyActive, isFalse);
   });
 }

@@ -145,6 +145,17 @@ class CsSettingsStorage {
     storage.setBool(_Keys.systemProxyActive, value);
   }
 
+  /// 开启系统代理前 Internet Settings 里原来的设置（JSON，见 `SystemProxyService`）；没有备份时为 null。
+  String? get systemProxyBackup => storage.getString(_Keys.systemProxyBackup);
+
+  set systemProxyBackup(String? value) {
+    if (value == null) {
+      storage.removeValue(_Keys.systemProxyBackup);
+    } else {
+      storage.setString(_Keys.systemProxyBackup, value);
+    }
+  }
+
   /// 清空全部设置。
   void clear() {
     storage.clearAll();
@@ -167,6 +178,7 @@ class _Keys {
   static const String effectiveMixedPort = "effective_mixed_port";
   static const String effectiveClashApiPort = "effective_clash_api_port";
   static const String systemProxyActive = "system_proxy_active";
+  static const String systemProxyBackup = "system_proxy_backup";
 
   /// 可选端口未记录时的哨兵值。
   static const int portUnset = -1;
