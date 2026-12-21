@@ -176,7 +176,7 @@ void main() {
     final fake = _FakeApplier(
       const SystemProxySettings(
         proxyEnable: 1,
-        proxyServer: '127.0.0.1:8891',
+        proxyServer: '127.0.0.1:8890',
         proxyOverride: '<local>',
       ),
     );
@@ -184,6 +184,36 @@ void main() {
     await service.enable();
     await service.disable();
     expect(fake.current.proxyEnable, 0);
+  });
+
+  test('用户自己开着别的本机代理、例外只有 <local>（只勾选了「对于本地地址不使用代理服务器」）：断开后原样恢复', () async {
+    const own = SystemProxySettings(
+      proxyEnable: 1,
+      proxyServer: '127.0.0.1:7890',
+      proxyOverride: '<local>',
+    );
+    final fake = _FakeApplier(own);
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    expect(fake.current.proxyServer, '127.0.0.1:8890');
+    await service.disable();
+    expect(fake.current, own);
+  });
+
+  test('备份解析不了：断开时只关掉代理，清掉标志和备份，之后不再每次失败', () async {
+    CsSettingsStorage().systemProxyActive = true;
+    CsSettingsStorage().systemProxyBackup = 'not json';
+    final fake = _FakeApplier(
+      const SystemProxySettings(
+        proxyEnable: 1,
+        proxyServer: '127.0.0.1:8890',
+        proxyOverride: '<local>',
+      ),
+    );
+    await SystemProxyService(applier: fake).disable();
+    expect(fake.current.proxyEnable, 0);
+    expect(CsSettingsStorage().systemProxyActive, isFalse);
+    expect(CsSettingsStorage().systemProxyBackup, isNull);
   });
 
   test('旧版本留下的标志（开着、没有备份）：只关掉代理，地址和例外不动', () async {

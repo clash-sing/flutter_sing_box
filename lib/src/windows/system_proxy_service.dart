@@ -72,7 +72,7 @@ class SystemProxyService {
     final proxy = '127.0.0.1:$port';
     try {
       if (!CsSettingsStorage().systemProxyActive) {
-        CsSettingsStorage().systemProxyBackup = await _readBackup();
+        CsSettingsStorage().systemProxyBackup = await _readBackup(proxy);
       }
       // 先置标志再写：写到一半失败时，断开和崩溃自愈仍会按备份写回
       CsSettingsStorage().systemProxyActive = true;
@@ -110,13 +110,14 @@ class SystemProxyService {
 
   /// 读出开启前的设置，编码成备份。读不到返回 null：照常开启，断开时只把 `ProxyEnable` 写成 0。
   ///
-  /// 读到的是本 App 以前写进去、没能写回的那组值（本机端口，例外只有 `<local>`；例如连接中
-  /// 卸载后重装，标志和备份都没了）时，备份里记成关闭，断开后不会再指向已经停掉的端口。
-  Future<String?> _readBackup() async {
+  /// 读到的是本 App 以前写进去、没能写回的那组值（地址正是这次要写的 [proxy]，例外只有
+  /// `<local>`；例如连接中卸载后重装，标志和备份都没了）时，备份里记成关闭，断开后不会再指向
+  /// 已经停掉的端口。只认这次的端口：勾选「对于本地地址不使用代理服务器」会在例外里加上 `<local>`，
+  /// 用户自己指向别的本机端口的代理不能当成残留。
+  Future<String?> _readBackup(String proxy) async {
     try {
       final now = await _impl.read();
-      final leftover =
-          now.proxyOverride == '<local>' && (now.proxyServer?.startsWith('127.0.0.1:') ?? false);
+      final leftover = now.proxyServer == proxy && now.proxyOverride == '<local>';
       return _encode(
         leftover
             ? SystemProxySettings(
@@ -138,14 +139,20 @@ class SystemProxyService {
     'proxyOverride': s.proxyOverride,
   });
 
+  /// 解析不了的备份按没有备份处理（只关掉代理），否则每次断开都会失败，代理一直指向本机端口。
   static SystemProxySettings? _decode(String? json) {
     if (json == null) return null;
-    final map = jsonDecode(json) as Map<String, dynamic>;
-    return SystemProxySettings(
-      proxyEnable: map['proxyEnable'] as int?,
-      proxyServer: map['proxyServer'] as String?,
-      proxyOverride: map['proxyOverride'] as String?,
-    );
+    try {
+      final map = jsonDecode(json) as Map<String, dynamic>;
+      return SystemProxySettings(
+        proxyEnable: map['proxyEnable'] as int?,
+        proxyServer: map['proxyServer'] as String?,
+        proxyOverride: map['proxyOverride'] as String?,
+      );
+    } catch (e) {
+      debugPrint('系统代理备份解析失败，断开时只关掉代理: $e');
+      return null;
+    }
   }
 }
 
