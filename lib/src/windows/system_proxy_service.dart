@@ -64,14 +64,14 @@ class SystemProxyService {
 
   /// 启用系统代理（指向 mixed 入站端口，优先用上次实际生效端口）。
   ///
-  /// 第一次开启时先读出原来的设置存为备份，读不到就不改注册表；已经开着（重连、换端口）时
-  /// 备份里已是用户原来的设置，不再覆盖。
+  /// 第一次开启时先读出原来的设置存为备份；已经开着（重连、换端口）时备份里已是用户原来的
+  /// 设置，不再覆盖。
   Future<void> enable() async {
     final port = CsSettingsStorage().effectiveMixedPort ?? CsSettingsStorage().mixedPort;
     final proxy = '127.0.0.1:$port';
     try {
       if (!CsSettingsStorage().systemProxyActive) {
-        CsSettingsStorage().systemProxyBackup = _encode(await _impl.read());
+        CsSettingsStorage().systemProxyBackup = await _readBackup();
       }
       // 先置标志再写：写到一半失败时，断开和崩溃自愈仍会按备份写回
       CsSettingsStorage().systemProxyActive = true;
@@ -98,6 +98,25 @@ class SystemProxyService {
       CsSettingsStorage().systemProxyActive = false;
     } catch (e) {
       debugPrint('清除系统代理失败: $e');
+    }
+  }
+
+  /// 读出开启前的设置，编码成备份。读不到返回 null：照常开启，断开时只把 `ProxyEnable` 写成 0。
+  ///
+  /// 读到的是本 App 以前写进去、没能写回的那组值（本机端口，例外只有 `<local>`；例如连接中
+  /// 卸载后重装，标志和备份都没了）时，备份里记成关闭，断开后不会再指向已经停掉的端口。
+  Future<String?> _readBackup() async {
+    try {
+      final now = await _impl.read();
+      final leftover = now.proxyOverride == '<local>' && (now.proxyServer?.startsWith('127.0.0.1:') ?? false);
+      return _encode(
+        leftover
+            ? SystemProxySettings(proxyEnable: 0, proxyServer: now.proxyServer, proxyOverride: now.proxyOverride)
+            : now,
+      );
+    } catch (e) {
+      debugPrint('读取系统代理原设置失败，断开时只关掉代理: $e');
+      return null;
     }
   }
 

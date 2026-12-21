@@ -114,12 +114,30 @@ void main() {
     expect(CsSettingsStorage().systemProxyActive, isFalse);
   });
 
-  test('读不到原来的设置：不改注册表，也不置标志（之后断开不会去动用户的设置）', () async {
+  test('读不到原来的设置：照常写入代理，断开时只关掉代理', () async {
     final fake = _FakeApplier(_userProxy)..failRead = true;
-    await SystemProxyService(applier: fake).enable();
-    expect(fake.writes, 0);
-    expect(fake.current, _userProxy);
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    expect(fake.current.proxyEnable, 1);
+    expect(fake.current.proxyServer, '127.0.0.1:8890');
+    expect(CsSettingsStorage().systemProxyActive, isTrue);
+
+    await service.disable();
+    expect(
+      fake.current,
+      const SystemProxySettings(proxyEnable: 0, proxyServer: '127.0.0.1:8890', proxyOverride: '<local>'),
+    );
     expect(CsSettingsStorage().systemProxyActive, isFalse);
+  });
+
+  test('注册表里留着本 App 以前写的代理（标志已丢，如卸载后重装）：断开后代理是关的', () async {
+    final fake = _FakeApplier(
+      const SystemProxySettings(proxyEnable: 1, proxyServer: '127.0.0.1:8891', proxyOverride: '<local>'),
+    );
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    await service.disable();
+    expect(fake.current.proxyEnable, 0);
   });
 
   test('旧版本留下的标志（开着、没有备份）：只关掉代理，地址和例外不动', () async {
