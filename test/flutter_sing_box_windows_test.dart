@@ -477,4 +477,42 @@ void main() {
       isFalse,
     );
   });
+
+  group('FlutterSingBoxWindows.urlTest', () {
+    setUp(CsSettingsStorage.mockInit);
+
+    test('和 Android 一样发出整组测速就返回，不等内核测完', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+      var received = false;
+      server.listen((request) async {
+        received = true;
+        // 内核测完整组才回答，可能要几分钟
+        await Future<void>.delayed(const Duration(seconds: 6));
+        request.response.write('{}');
+        await request.response.close();
+      });
+
+      await FlutterSingBoxWindows().urlTest(groupTag: 'auto').timeout(const Duration(seconds: 2));
+      await until(() => received);
+    });
+
+    test('测速请求失败（例如测速途中断开连接）不报给调用方', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+      var answered = false;
+      server.listen((request) async {
+        request.response.statusCode = HttpStatus.serviceUnavailable;
+        await request.response.close();
+        answered = true;
+      });
+
+      await FlutterSingBoxWindows().urlTest(groupTag: 'auto');
+      await until(() => answered);
+      // 失败的请求在后台结束：没有接住的话，测试会以未处理的异常失败
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+  });
 }

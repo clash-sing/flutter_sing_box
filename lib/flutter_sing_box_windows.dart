@@ -446,9 +446,16 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   Future<void> setGroupExpand({required String groupTag, required bool isExpand}) async {}
 
   /// 经 Clash API 对 [groupTag] 分组执行 URL 测速。
+  ///
+  /// 和 Android 一样发出就返回，结果经 [groupStream] 送出。内核测完整组才回答请求，可能要
+  /// 几分钟；这期间断开连接或重载配置，请求会以连接错误结束，这不是测速结果，只记日志。
   @override
   Future<void> urlTest({required String groupTag}) async {
-    await ClashHttpClient().testGroup(groupTag);
+    unawaited(
+      ClashHttpClient().testGroup(groupTag).catchError((Object error) {
+        debugPrint('urlTest($groupTag) failed: $error');
+      }),
+    );
   }
 
   ProxyState _lastProxyState = ProxyState.stopped;
