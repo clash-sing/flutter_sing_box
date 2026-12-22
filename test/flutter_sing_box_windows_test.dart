@@ -487,6 +487,12 @@ void main() {
       CsSettingsStorage().setClashApiPort(server.port);
       var received = false;
       server.listen((request) async {
+        // 只认整组测速请求；别的请求（例如其它测试残留的 GET /configs 重试）不算数
+        if (request.method != 'GET' || request.uri.path != '/group/auto/delay') {
+          request.response.statusCode = HttpStatus.notFound;
+          await request.response.close();
+          return;
+        }
         received = true;
         // 内核测完整组才回答，可能要几分钟
         await Future<void>.delayed(const Duration(seconds: 6));
@@ -504,6 +510,12 @@ void main() {
       CsSettingsStorage().setClashApiPort(server.port);
       var answered = false;
       server.listen((request) async {
+        // 只认整组测速请求；别的请求（例如其它测试残留的 GET /configs 重试）不算数
+        if (request.method != 'GET' || request.uri.path != '/group/auto/delay') {
+          request.response.statusCode = HttpStatus.notFound;
+          await request.response.close();
+          return;
+        }
         request.response.statusCode = HttpStatus.serviceUnavailable;
         await request.response.close();
         answered = true;
