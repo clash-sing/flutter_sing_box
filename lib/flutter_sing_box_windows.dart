@@ -51,7 +51,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   }
 
   /// 初始化：释放 sing-box.exe / libcronet.dll / clash_sing_helper.exe 到应用目录，
-  /// 并清除上次异常退出遗留的系统代理（崩溃自愈）。
+  /// 并把上次异常退出时留下的系统代理写回开启前的设置（崩溃自愈）。
   @override
   Future<void> init() async {
     debugPrint('flutter_sing_box 插件初始化 Windows 平台 startTime = ${DateTime.now()}');
@@ -107,7 +107,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       queryStatus: queryServiceStatus,
       restoreViaHttp: () => HelperHttpClient().status(),
     );
-    // 崩溃自愈: 若上次异常退出遗留了系统代理,且 sing-box 当前未运行,则清除
+    // 崩溃自愈: 若上次异常退出遗留了系统代理,且 sing-box 当前未运行,则写回开启前的设置
     if (CsSettingsStorage().systemProxyActive) {
       final status = await queryServiceStatus();
       if (status != WindowsServiceStatus.running) {

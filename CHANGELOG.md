@@ -1,3 +1,10 @@
+## Unreleased
+
+### Bug Fixes
+
+* Clash 订阅里有分组没写出成员时，不再整份导入失败：`include-all`、`include-all-proxies` 补上订阅的全部节点，支持 `filter`、`exclude-filter`，顺序与 mihomo 一致；没有成员的分组（只用 `use` 引用 proxy-providers、`proxies` 为空）去掉，其余照常导入。proxy-providers 里的节点不下载，`exclude-type` 不处理
+* Clash 订阅支持 YAML 合并键（`<<: *公共字段`）：此前分组或节点把 `type` 等必填字段写在公共字段里时，整份导入失败
+
 ## 4.2.2
 
 ### Dependencies
