@@ -248,6 +248,24 @@ void main() {
       expect(stopped.errMessage, contains('代理内核已停止运行'));
     });
 
+    // 非 Windows 的测试主机上默认实现不读写注册表，这里只验证清理被触发；
+    // 写回原值由 system_proxy_service_test.dart 覆盖。
+    test('连接中从系统代理切到 TUN（重载后直接 started）：触发系统代理的清理', () async {
+      await setUpClashStub();
+      final platform = FlutterSingBoxWindows();
+      setUpPlatform(platform);
+      CsSettingsStorage().proxyMode = ProxyMode.systemProxy;
+      platform.emitProxyState(ProxyState.started);
+      await until(() => CsSettingsStorage().systemProxyActive);
+
+      CsSettingsStorage().proxyMode = ProxyMode.tun;
+      platform.emitProxyState(ProxyState.starting);
+      platform.emitProxyState(ProxyState.started);
+      await until(() => !CsSettingsStorage().systemProxyActive);
+      expect(CsSettingsStorage().systemProxyBackup, isNull);
+      platform.emitProxyState(ProxyState.stopped);
+    }, skip: Platform.isWindows ? '会改写这台机器真实的系统代理' : false);
+
     test('stopped 后轮询终止，不再探测', () async {
       await setUpClashStub();
       final platform = FlutterSingBoxWindows();

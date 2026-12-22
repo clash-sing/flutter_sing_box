@@ -53,8 +53,8 @@ abstract class SystemProxyApplier {
 /// 开启前把 Internet Settings 里原来的三项存下来（`systemProxyBackup`），断开时逐项写回，
 /// 不覆盖用户自己配的代理。原来没有的项不删：`ProxyEnable` 写 0，地址和例外写成空字符串，
 /// 不留下开启时写入的本机地址和 `<local>`（WinINet 收到通知后会删掉空字符串的项，结果和原来一样）。
-/// `systemProxyActive` 标志表示「注册表现在是我们写的、还没写回」：写回成功才清掉；
-/// 写回失败时标志和备份都留着，下次断开或启动时的崩溃自愈再试。
+/// `systemProxyActive` 标志表示「注册表现在是我们写的、还没写回」：写回成功、或系统代理正被
+/// 别的软件使用时，和备份、地址记录一起清掉；写回失败时都留着，下次断开或启动时的崩溃自愈再试。
 /// 注册表读写失败只 debugPrint，不抛出、不阻断连接流程。
 class SystemProxyService {
   /// 构造服务；可注入 [SystemProxyApplier] 替代默认 Windows 注册表实现。
@@ -79,12 +79,16 @@ class SystemProxyService {
       await _impl.write(
         SystemProxySettings(proxyEnable: 1, proxyServer: proxy, proxyOverride: '<local>'),
       );
+      // 写成功才记：换端口时写失败的话，注册表里还是上一次的地址
+      CsSettingsStorage().systemProxyAddress = proxy;
     } catch (e) {
       debugPrint('启用系统代理失败: $e');
     }
   }
 
-  /// 把系统代理写回开启前的样子；写回成功才清标志和备份。
+  /// 把系统代理写回开启前的样子；写回成功后清掉标志、备份和地址记录，写回失败时都留着。
+  ///
+  /// 系统代理正指向别处（连接期间别的代理软件或用户换掉了）时不写，只清掉这些记录。
   ///
   /// 旧版本开启时没有存备份，这种情况只把 `ProxyEnable` 改成 0（旧版本断开时的做法）。
   ///
@@ -92,19 +96,36 @@ class SystemProxyService {
   /// 下次开启会把「本机地址 + 例外只有 `<local>`」认成本 App 的残留，断开后用户的代理被关掉。
   Future<void> disable() async {
     try {
-      final backup = _decode(CsSettingsStorage().systemProxyBackup);
-      await _impl.write(
-        SystemProxySettings(
-          proxyEnable: backup?.proxyEnable ?? 0,
-          proxyServer: backup == null ? null : backup.proxyServer ?? '',
-          proxyOverride: backup == null ? null : backup.proxyOverride ?? '',
-        ),
-      );
+      if (!await _replacedByOthers()) {
+        final backup = _decode(CsSettingsStorage().systemProxyBackup);
+        await _impl.write(
+          SystemProxySettings(
+            proxyEnable: backup?.proxyEnable ?? 0,
+            proxyServer: backup == null ? null : backup.proxyServer ?? '',
+            proxyOverride: backup == null ? null : backup.proxyOverride ?? '',
+          ),
+        );
+      }
       // 先清标志再删备份：中间被打断时，留下的备份会在下次开启时被覆盖，不会被自愈当成没有备份
       CsSettingsStorage().systemProxyActive = false;
       CsSettingsStorage().systemProxyBackup = null;
+      CsSettingsStorage().systemProxyAddress = null;
     } catch (e) {
       debugPrint('清除系统代理失败: $e');
+    }
+  }
+
+  /// 系统代理是否正被别的软件或用户使用：开关开着，地址不指向本 App 的端口（地址可以带协议，如
+  /// `http://127.0.0.1:8890`，所以不要求完全相等）。没有记录（旧版本开启的）或读不到时按不是处理。
+  Future<bool> _replacedByOthers() async {
+    final address = CsSettingsStorage().systemProxyAddress;
+    if (address == null) return false;
+    try {
+      final now = await _impl.read();
+      return (now.proxyEnable ?? 0) != 0 && !(now.proxyServer ?? '').contains(address);
+    } catch (e) {
+      debugPrint('读取系统代理现在的设置失败，照常写回: $e');
+      return false;
     }
   }
 

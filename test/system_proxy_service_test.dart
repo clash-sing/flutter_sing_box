@@ -236,4 +236,76 @@ void main() {
     );
     expect(CsSettingsStorage().systemProxyActive, isFalse);
   });
+
+  test('连接期间别的代理软件换掉了系统代理：断开后不动它，标志和备份清掉', () async {
+    const other = SystemProxySettings(
+      proxyEnable: 1,
+      proxyServer: '127.0.0.1:7897',
+      proxyOverride: 'localhost;127.*;<local>',
+    );
+    final fake = _FakeApplier(_userProxy);
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    fake.current = other;
+
+    await service.disable();
+    expect(fake.current, other);
+    expect(CsSettingsStorage().systemProxyActive, isFalse);
+    expect(CsSettingsStorage().systemProxyBackup, isNull);
+  });
+
+  test('别的代理软件接管后又退出（地址是它的，开关已关）：断开后仍写回原值', () async {
+    final fake = _FakeApplier(_userProxy);
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    fake.current = const SystemProxySettings(
+      proxyEnable: 0,
+      proxyServer: '127.0.0.1:7897',
+      proxyOverride: 'localhost;127.*;<local>',
+    );
+
+    await service.disable();
+    expect(fake.current, _userProxy);
+  });
+
+  test('地址被改写成带协议的写法，指向的仍是本 App 的端口：断开后写回原值', () async {
+    final fake = _FakeApplier(_userProxy);
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    fake.current = const SystemProxySettings(
+      proxyEnable: 1,
+      proxyServer: 'http://127.0.0.1:8890',
+      proxyOverride: '*.example.com;<local>',
+    );
+
+    await service.disable();
+    expect(fake.current, _userProxy);
+  });
+
+  test('代理开关已经关了、地址还是本 App 写的（关机时只关开关）：下次启动仍写回原值', () async {
+    final fake = _FakeApplier(_userProxy);
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    fake.current = const SystemProxySettings(
+      proxyEnable: 0,
+      proxyServer: '127.0.0.1:8890',
+      proxyOverride: '<local>',
+    );
+
+    await service.disable();
+    expect(fake.current, _userProxy);
+  });
+
+  test('换过端口再断开：按最后一次写的地址认，照样写回原值', () async {
+    final fake = _FakeApplier(_userProxy);
+    final service = SystemProxyService(applier: fake);
+    await service.enable();
+    CsSettingsStorage().effectiveMixedPort = 8899;
+    await service.enable();
+    // 停止时实际端口的记录可能已经清掉
+    CsSettingsStorage().effectiveMixedPort = null;
+
+    await service.disable();
+    expect(fake.current, _userProxy);
+  });
 }

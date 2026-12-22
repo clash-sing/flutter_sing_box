@@ -482,6 +482,9 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       // 系统代理模式：sing-box 已起，设系统代理
       if (CsSettingsStorage().proxyMode == ProxyMode.systemProxy) {
         unawaited(SystemProxyService().enable());
+      } else if (CsSettingsStorage().systemProxyActive) {
+        // 连接中切到 TUN：重载只经过 starting → started，不会走到下面 stopped 的清理
+        unawaited(SystemProxyService().disable());
       }
     } else {
       // 任何离开 started 的状态（启动中/停止中/已停止）都终止存活轮询
