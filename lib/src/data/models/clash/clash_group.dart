@@ -11,7 +11,8 @@ class ClashGroup {
   /// 分组类型（如 `select` / `url-test`）。
   String type;
 
-  /// 组内代理名列表。
+  /// 组内代理名列表。分组可以不写（例如只用 `use` 引用 proxy-providers），按没有成员处理。
+  @JsonKey(defaultValue: <String>[])
   List<String> proxies;
 
   /// 测速 URL（url-test 类分组使用）。
