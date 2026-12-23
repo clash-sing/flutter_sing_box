@@ -1,9 +1,20 @@
-## Unreleased
+## 4.2.3
 
-### Bug Fixes
+### Fixes
 
+* Base64 订阅支持 `tuic://` 链接：此前这类节点被直接丢掉
+* Base64 订阅的 `trojan://` 链接按 `type` 参数生成传输层（`ws`、`grpc`、`http`、`httpupgrade`）：此前节点能导入，但没有传输层；`type=http` 的 `vless://` 链接同时补上 `path`
 * Clash 订阅里有分组没写出成员时，不再整份导入失败：`include-all`、`include-all-proxies` 补上订阅的全部节点，支持 `filter`、`exclude-filter`，顺序与 mihomo 一致；没有成员的分组（只用 `use` 引用 proxy-providers、`proxies` 为空）去掉，其余照常导入。proxy-providers 里的节点不下载，`exclude-type` 不处理
 * Clash 订阅支持 YAML 合并键（`<<: *公共字段`）：此前分组或节点把 `type` 等必填字段写在公共字段里时，整份导入失败
+* Windows：分组名按路径段编码后再交给 Clash API。此前整组测速把空格编码成 `+`，带空格的分组（如 `🚀 节点选择`）测速时内核找不到分组；分组名带 `#`、`?`、`/` 时选不上节点
+* Windows：整组测速不再只给 5 秒。此前内核到 5 秒就停止测速，还没测到的节点（包括能用的节点）拿不到这次的结果，插件的请求也在 5 秒时超时报错；现在内核测完整组为止（给内核的总时限是 10 分钟，够 400 个节点；Android 上的整组测速没有总时限）。`urlTest` 改为和 Android 一样发出就返回，结果经 `groupStream` 送出；测速途中断开连接或重载配置时，请求的连接错误只记日志，不再抛给调用方
+* Windows：首次开启系统代理前备份 `Internet Settings` 原来的 `ProxyEnable`、`ProxyServer`、`ProxyOverride`，断开连接或启动自愈时逐项写回，不再只把 `ProxyEnable` 置 0 而覆盖或关闭用户自己配的手动代理（原来没有的项写成空字符串交由 WinINet 清理，避免删键后被系统按保存的连接配置重新开启；本 App 残留的代理配置不会误存为原设置）
+* Windows：连接中从系统代理切到 TUN 时马上写回系统代理的原设置。此前要等到断开才写回，期间改了端口的话，系统代理指向已经停掉的端口
+* Windows：连接期间别的代理软件或用户换掉了系统代理地址、断开时代理仍开着的，不再用连接前的设置覆盖它
+
+### Performance
+
+* Windows：释放内置二进制（`sing-box.exe`、`libcronet.dll`、`clash_sing_helper.exe`）比对目标文件时复用资产字节已算好的 `sha256` 摘要，避免每次启动在主 isolate 上对同一份资产字节重复计算一遍
 
 ## 4.2.2
 

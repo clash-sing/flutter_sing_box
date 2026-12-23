@@ -17,7 +17,7 @@
 - **双代理模式（Windows）**: Tun 模式（虚拟网卡整机透明代理）与系统代理模式（基于注册表，覆盖遵守系统代理的应用）。
 - **高级配置支持**:
   - **原生 sing-box**: 直接支持原生 JSON 配置。旧版 DNS 服务器格式（内核 1.14.0 已移除）在导入时自动升级。
-  - **YAML 转 sing-box**: 自动转换 Clash 风格的 YAML 配置——兼容 `nameserver-policy`、自动处理重名节点标签，并在订阅缺少 `select` 分组（或未编写 `proxy-groups`）时自动补齐默认 `proxy` 选择组。
+  - **YAML 转 sing-box**: 自动转换 Clash 风格的 YAML 配置——支持 YAML 合并键（`<<:`）、`include-all` / `include-all-proxies`（含 `filter` / `exclude-filter`）与 `nameserver-policy`，自动处理重名节点标签、跳过无成员分组，并在订阅缺少 `select` 分组（或未编写 `proxy-groups`）时自动补齐默认 `proxy` 选择组。
   - **Base64 转 sing-box**: 无缝解析 Base64 编码的订阅链接（兼容 `\r\n` / `\n` / `\r` 换行，自动去重冲突节点标签）。
   - **内置规则集与私有地址直连**: 打包官方 `geoip-cn.srs` / `geosite-cn.srs`，`init()` 时释放到存储根目录；生成的配置通过 `initial_path` 优先引用本地副本，首次连接不再同步下载规则集（远程副本仍按 `update_interval` 在后台更新），并在所有 Clash 模式（含全局模式）下对私有 IP 目的地址（`ip_is_private`）保持直连以正常访问局域网设备。
 - **订阅获取与解析**: 下载远程订阅（或读取本地订阅文件）并解析为 sing-box 配置——支持原生 JSON、Clash YAML 与 Base64 链接列表。导入时自动预检并跳过内核会拒收的坏节点，通过 `SubscriptionFetchResult.skippedOutbounds`（及 `SingBoxConfigProvider.provideWithSkipped`）返回被跳过的节点与原因；若跳过后无可用代理节点则直接报错并列出原因。解析无副作用：不落盘不落库，订阅档案的持久化由宿主 App 自行负责（`ProfileService.fetchAndParse`）。
@@ -31,8 +31,8 @@
 | :--- |:-------:| :--- |
 | Android |    ✅    | 生产就绪（arm64-v8a / armeabi-v7a / x86_64） |
 | Windows |    ✅    | 生产就绪（amd64 / arm64） |
+| macOS |   🚧    | 开发中 |
 | iOS |    ☐    | 计划中 |
-| macOS |   ⚠️    | 兼容层（插件 API 可用，暂不代理） |
 | Linux |    ☐    | 计划中 |
 
 ## 环境要求
@@ -115,7 +115,7 @@ FlutterSingBox().proxyStateStream.listen((state) {
 - 首次使用需调用 `installService()` 安装服务（会触发 UAC 提权确认）；可通过 `queryServiceStatus()` 查询服务状态、`uninstallService()` 卸载服务。
 - `startVpn()` / `stopVpn()` 通过 helper HTTP API（`/start` / `/stop`）控制 sing-box 进程；Windows 服务本身的启停由 `startService()` / `stopService()` 负责。
 - 自 2.0.0 起，`startVpn()` / `serviceReload()` 失败不再抛出异常；失败原因以 `ProxyStopped(errMessage: ...)` 形式经 `proxyStateStream` 发出。
-- 通过 `ProxyMode` 提供两种代理模式：`tun`（默认，虚拟网卡整机透明代理）与 `systemProxy`（基于注册表的系统代理）。mixed 端口首选 `8890`；若被占用（或落在 Windows 系统排除段），插件会依次回退到上次实际生效端口、固定候选端口，最后由操作系统分配空闲端口，并改写 `using_config.json`；系统代理与 Clash API 客户端都跟随实际生效端口。
+- 通过 `ProxyMode` 提供两种代理模式：`tun`（默认，虚拟网卡整机透明代理）与 `systemProxy`（基于注册表的系统代理：开启前备份原系统代理设置，在断开连接、连接中切回 `tun` 或启动崩溃自愈时自动写回，且不覆盖连接期间被其他软件接管的代理）。mixed 端口首选 `8890`；若被占用（或落在 Windows 系统排除段），插件会依次回退到上次实际生效端口、固定候选端口，最后由操作系统分配空闲端口，并改写 `using_config.json`；系统代理与 Clash API 客户端都跟随实际生效端口。
 - **双架构二进制（amd64 / arm64）**：插件同时打包两种架构的 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe`；`init()` 启动时探测机器的**原生**架构（基于 `GetNativeSystemInfo`）并只释放匹配的一套。应用侧保持 amd64 构建、零改动即可——在 arm64 设备（如骁龙笔记本）上，应用 UI 由 Windows 内置的 x64 模拟层运行，而内核与系统服务以原生 arm64 运行。注意双架构打包会相应增大发布体积。
 - **Helper 自动更新**：helper >= 0.3.0 时，安装或更新服务会把 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe` 部署到 `%ProgramData%\ClashSing\bin`，并在 `deployment.json` 中记录各文件的 sha256。`hasPendingHelperUpdate()` 将该清单与打包资产的摘要对比（同时检查遗留的 `.old` 与服务安装状态；旧版 helper 退回 `.old` + 服务运行中的兼容判定）。`restartService()`（UAC 提权）在部署过期时改走 `install`——部署、重新注册并启动服务，然后等待新清单生效；部署已是最新时则执行普通重启。任何失败（用户拒绝 UAC、超时、重启出错）时返回 `false` 而不抛异常，调用方可继续使用旧服务。
 
