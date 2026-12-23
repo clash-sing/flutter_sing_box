@@ -2,6 +2,8 @@
 
 ### Bug Fixes
 
+* Base64 订阅支持 `tuic://` 链接：此前这类节点被直接丢掉
+* Base64 订阅的 `trojan://` 链接按 `type` 参数生成传输层（`ws`、`grpc`、`http`、`httpupgrade`）：此前节点能导入，但没有传输层；`type=http` 的 `vless://` 链接同时补上 `path`
 * Clash 订阅里有分组没写出成员时，不再整份导入失败：`include-all`、`include-all-proxies` 补上订阅的全部节点，支持 `filter`、`exclude-filter`，顺序与 mihomo 一致；没有成员的分组（只用 `use` 引用 proxy-providers、`proxies` 为空）去掉，其余照常导入。proxy-providers 里的节点不下载，`exclude-type` 不处理
 * Clash 订阅支持 YAML 合并键（`<<: *公共字段`）：此前分组或节点把 `type` 等必填字段写在公共字段里时，整份导入失败
 * Windows：分组名按路径段编码后再交给 Clash API。此前整组测速把空格编码成 `+`，带空格的分组（如 `🚀 节点选择`）测速时内核找不到分组；分组名带 `#`、`?`、`/` 时选不上节点

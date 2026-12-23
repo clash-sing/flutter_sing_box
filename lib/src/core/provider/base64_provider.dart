@@ -64,6 +64,9 @@ class Base64Provider {
           case ClashProxyType.vless:
             outbound = _parseVless(uri, fallbackTag);
             break;
+          case ClashProxyType.tuic:
+            outbound = _parseTuic(uri, fallbackTag);
+            break;
           case ClashProxyType.vmess:
             // vmess://base64(JSON) 不是标准 URI（无 @host:port 结构），传原始行整行解码
             outbound = _parseVmess(line);
@@ -148,7 +151,7 @@ class Base64Provider {
   }
 
   /// alpn 查询参数为逗号分隔列表（官方 URI 规范），过滤空段；无有效值返回 null，
-  /// 由调用方按协议给默认值（hysteria v1 为 hysteria，hysteria2 为 h3）。
+  /// 由调用方按协议给默认值（hysteria v1 为 hysteria，hysteria2 与 tuic 为 h3）。
   static List<String>? _splitAlpnQuery(String? raw) {
     final list = raw?.split(',').where((e) => e.isNotEmpty).toList();
     return (list == null || list.isEmpty) ? null : list;
@@ -189,7 +192,37 @@ class Base64Provider {
           ..serverName = sni)
         ..transport = queryParams['obfs'] == 'websocket'
             ? V2RayTransport(type: OutboundTransportType.ws)
-            : null;
+            : _toV2RayTransport(queryParams);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// 解析 tuic://uuid:password@host:port（无官方规范，参数名兼容 v2rayN 与面板的写法）。
+  static Outbound? _parseTuic(Uri uri, String fallbackTag) {
+    try {
+      // v2rayN 把 uuid 与密码之间的冒号编码成 %3A，先解码再按第一个冒号切分
+      final userInfo = Uri.decodeComponent(uri.userInfo);
+      final i = userInfo.indexOf(':');
+      // 没有冒号的是 tuic v4 的 token，sing-box 只支持 v5
+      if (i <= 0) return null;
+
+      final q = uri.queryParameters;
+      final sni = q['sni'] ?? uri.host;
+      return TuicOutbound(tag: _tagOr(uri, fallbackTag))
+        ..server = uri.host
+        ..serverPort = uri.port
+        ..uuid = userInfo.substring(0, i)
+        ..password = userInfo.substring(i + 1)
+        ..congestionControl = q['congestion_control']
+        ..udpRelayMode = q['udp_relay_mode'] ?? q['udp-relay-mode']
+        ..tls = (OutboundTLSOptions()
+          ..alpn = _splitAlpnQuery(q['alpn']) ?? ['h3']
+          ..enabled = true
+          ..insecure =
+              q['insecure'] == '1' || q['allowInsecure'] == '1' || q['allow_insecure'] == '1'
+          ..disableSni = q['disable_sni'] == '1' || sni.isEmpty
+          ..serverName = sni);
     } catch (e) {
       return null;
     }
@@ -301,14 +334,14 @@ class Base64Provider {
         ..flow = q['flow']
         ..packetEncoding = q['packetEncoding']
         ..tls = tls
-        ..transport = _toVlessTransport(q);
+        ..transport = _toV2RayTransport(q);
     } catch (e) {
       return null;
     }
   }
 
-  /// 按 type 参数映射 vless 的 V2Ray 传输层；tcp（或缺省）返回 null。
-  static V2RayTransport? _toVlessTransport(Map<String, String> q) {
+  /// 按 type 参数映射 vless / trojan 的 V2Ray 传输层；tcp（或缺省）返回 null。
+  static V2RayTransport? _toV2RayTransport(Map<String, String> q) {
     switch (q['type'] ?? 'tcp') {
       case 'ws':
         return V2RayTransport(type: OutboundTransportType.ws)
@@ -323,7 +356,9 @@ class Base64Provider {
           ..path = q['path']
           ..host = q['host'];
       case 'http':
-        return V2RayTransport(type: OutboundTransportType.http)..host = q['host'];
+        return V2RayTransport(type: OutboundTransportType.http)
+          ..path = q['path']
+          ..host = q['host'];
       default:
         return null;
     }
