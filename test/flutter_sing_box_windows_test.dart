@@ -248,6 +248,24 @@ void main() {
       expect(stopped.errMessage, contains('代理内核已停止运行'));
     });
 
+    // 非 Windows 的测试主机上默认实现不读写注册表，这里只验证清理被触发；
+    // 写回原值由 system_proxy_service_test.dart 覆盖。
+    test('连接中从系统代理切到 TUN（重载后直接 started）：触发系统代理的清理', () async {
+      await setUpClashStub();
+      final platform = FlutterSingBoxWindows();
+      setUpPlatform(platform);
+      CsSettingsStorage().proxyMode = ProxyMode.systemProxy;
+      platform.emitProxyState(ProxyState.started);
+      await until(() => CsSettingsStorage().systemProxyActive);
+
+      CsSettingsStorage().proxyMode = ProxyMode.tun;
+      platform.emitProxyState(ProxyState.starting);
+      platform.emitProxyState(ProxyState.started);
+      await until(() => !CsSettingsStorage().systemProxyActive);
+      expect(CsSettingsStorage().systemProxyBackup, isNull);
+      platform.emitProxyState(ProxyState.stopped);
+    }, skip: Platform.isWindows ? '会改写这台机器真实的系统代理' : false);
+
     test('stopped 后轮询终止，不再探测', () async {
       await setUpClashStub();
       final platform = FlutterSingBoxWindows();
@@ -476,5 +494,55 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  group('FlutterSingBoxWindows.urlTest', () {
+    setUp(CsSettingsStorage.mockInit);
+
+    test('和 Android 一样发出整组测速就返回，不等内核测完', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+      var received = false;
+      server.listen((request) async {
+        // 只认整组测速请求；别的请求（例如其它测试残留的 GET /configs 重试）不算数
+        if (request.method != 'GET' || request.uri.path != '/group/auto/delay') {
+          request.response.statusCode = HttpStatus.notFound;
+          await request.response.close();
+          return;
+        }
+        received = true;
+        // 内核测完整组才回答，可能要几分钟
+        await Future<void>.delayed(const Duration(seconds: 6));
+        request.response.write('{}');
+        await request.response.close();
+      });
+
+      await FlutterSingBoxWindows().urlTest(groupTag: 'auto').timeout(const Duration(seconds: 2));
+      await until(() => received);
+    });
+
+    test('测速请求失败（例如测速途中断开连接）不报给调用方', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+      var answered = false;
+      server.listen((request) async {
+        // 只认整组测速请求；别的请求（例如其它测试残留的 GET /configs 重试）不算数
+        if (request.method != 'GET' || request.uri.path != '/group/auto/delay') {
+          request.response.statusCode = HttpStatus.notFound;
+          await request.response.close();
+          return;
+        }
+        request.response.statusCode = HttpStatus.serviceUnavailable;
+        await request.response.close();
+        answered = true;
+      });
+
+      await FlutterSingBoxWindows().urlTest(groupTag: 'auto');
+      await until(() => answered);
+      // 失败的请求在后台结束：没有接住的话，测试会以未处理的异常失败
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
   });
 }
