@@ -72,7 +72,10 @@ class ClashHttpClient {
 
   /// 在分组中选中出站（`PUT /proxies/<groupTag>`）。
   Future<void> setOutbound({required String groupTag, required String outboundTag}) async {
-    final response = await dio.put('/proxies/$groupTag', data: {'name': outboundTag});
+    final response = await dio.put(
+      '/proxies/${Uri.encodeComponent(groupTag)}',
+      data: {'name': outboundTag},
+    );
     debugPrint('setOutbound response date: ${response.data}');
   }
 
@@ -113,10 +116,19 @@ class ClashHttpClient {
     return groups;
   }
 
-  /// 对分组整体测速（`GET /group/<groupTag>/delay`）。
+  /// 整组测速给内核的总时限。内核每批同时测 10 个节点、每个最多 15 秒，到总时限还没测到的
+  /// 节点拿不到这次的结果；Android 上的整组测速没有总时限，测完为止。10 分钟够 400 个节点。
+  static const Duration _groupTestTimeout = Duration(minutes: 10);
+
+  /// 对分组整体测速（`GET /group/<groupTag>/delay`）。内核测完整组才回答，所以这个请求
+  /// 的等待时间要比总时限长。
   Future<void> testGroup(String groupTag) async {
-    final params = 'timeout=5000&url=${Uri.encodeQueryComponent(CsSettingsStorage().getTestUrl())}';
-    final response = await dio.get('/group/${Uri.encodeQueryComponent(groupTag)}/delay?$params');
+    final params =
+        'timeout=${_groupTestTimeout.inMilliseconds}&url=${Uri.encodeQueryComponent(CsSettingsStorage().getTestUrl())}';
+    final response = await dio.get(
+      '/group/${Uri.encodeComponent(groupTag)}/delay?$params',
+      options: Options(receiveTimeout: _groupTestTimeout + const Duration(seconds: 5)),
+    );
     debugPrint('testGroup response date: ${response.data}');
   }
 

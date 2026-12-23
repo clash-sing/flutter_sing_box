@@ -191,4 +191,63 @@ void main() {
       expect(mode.currentMode, 'rule');
     });
   });
+
+  // 内核（Clash API）按路径段取分组名，用 url.PathUnescape 解码：不把 + 还原成空格；
+  // 路径里没编码的 #、?、/ 会截断地址或多出一段。分组名不含 % 时，Dart 的 Uri.pathSegments
+  // 解码结果与内核相同。
+  group('ClashHttpClient 分组接口', () {
+    Future<HttpServer> startServer(
+      void Function(HttpRequest request) onRequest, {
+      Duration delay = Duration.zero,
+    }) async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      CsSettingsStorage().setClashApiPort(server.port);
+      server.listen((request) async {
+        onRequest(request);
+        await request.drain<void>();
+        await Future<void>.delayed(delay);
+        request.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json
+          ..write('{}');
+        await request.response.close();
+      });
+      return server;
+    }
+
+    test('选节点：分组名里的空格、#、?、/ 原样到达内核', () async {
+      const groupTag = '🚀 节点选择 #1?/a';
+      late List<String> segments;
+      await startServer((request) => segments = request.uri.pathSegments);
+
+      await ClashHttpClient().setOutbound(groupTag: groupTag, outboundTag: 'node-a');
+
+      expect(segments, ['proxies', groupTag]);
+    });
+
+    test('整组测速：分组名里的空格不变成 +，原样到达内核', () async {
+      const groupTag = '🚀 节点选择';
+      late List<String> segments;
+      await startServer((request) => segments = request.uri.pathSegments);
+
+      await ClashHttpClient().testGroup(groupTag);
+
+      expect(segments, ['group', groupTag, 'delay']);
+    });
+
+    test('整组测速：内核测得久也等到结果，不在 5 秒时报错', () async {
+      late Map<String, String> query;
+      await startServer(
+        (request) => query = request.uri.queryParameters,
+        delay: const Duration(seconds: 6),
+      );
+
+      await ClashHttpClient().testGroup('auto');
+
+      // 内核每批同时测 10 个节点、每个最多 15 秒，到总时限还没测到的节点拿不到这次的结果。
+      // 总时限至少要够 400 个节点测完（40 批 × 15 秒）。
+      expect(int.parse(query['timeout']!), greaterThanOrEqualTo(40 * 15000));
+    }, timeout: const Timeout(Duration(seconds: 30)));
+  });
 }

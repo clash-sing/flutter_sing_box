@@ -310,6 +310,105 @@ void main() {
     });
   });
 
+  group('Base64Provider.provide - trojan 传输层', () {
+    TrojanOutbound parse(String query) =>
+        Base64Provider.provide(encodeSub(['trojan://pwd@t.com:443?sni=t.com&$query#t'])).first
+            as TrojanOutbound;
+
+    test('type=ws：path 与 Host 头', () {
+      final o = parse('type=ws&path=%2Fws&host=cdn.t.com');
+      expect(o.transport?.type, OutboundTransportType.ws);
+      expect(o.transport?.path, '/ws');
+      expect(o.transport?.headers?.toJson()['Host'], 'cdn.t.com');
+      expect(o.tls?.serverName, 't.com');
+    });
+
+    test('type=grpc：serviceName', () {
+      final o = parse('type=grpc&serviceName=gsvc');
+      expect(o.transport?.type, OutboundTransportType.grpc);
+      expect(o.transport?.serviceName, 'gsvc');
+    });
+
+    test('type=http（h2）与 httpupgrade：path 与 host', () {
+      final h2 = parse('type=http&path=%2Fh2&host=cdn.t.com');
+      expect(h2.transport?.type, OutboundTransportType.http);
+      expect(h2.transport?.path, '/h2');
+      expect(h2.transport?.host, 'cdn.t.com');
+      final hu = parse('type=httpupgrade&path=%2Fhu&host=cdn.t.com');
+      expect(hu.transport?.type, OutboundTransportType.httpupgrade);
+      expect(hu.transport?.path, '/hu');
+      expect(hu.transport?.host, 'cdn.t.com');
+    });
+
+    test('vless 的 type=http 同样带 path', () {
+      const link = 'vless://u@h2.com:443?security=tls&type=http&path=%2Fh2&host=cdn.h2.com#h2';
+      final o = Base64Provider.provide(encodeSub([link])).first as VlessOutbound;
+      expect(o.transport?.type, OutboundTransportType.http);
+      expect(o.transport?.path, '/h2');
+      expect(o.transport?.host, 'cdn.h2.com');
+    });
+
+    test('type=tcp 或不写时没有传输层；obfs=websocket 的旧写法照旧', () {
+      expect(parse('type=tcp').transport, isNull);
+      expect(parse('allowInsecure=0').transport, isNull);
+      expect(parse('obfs=websocket').transport?.type, OutboundTransportType.ws);
+    });
+  });
+
+  group('Base64Provider.provide - tuic', () {
+    const uuid = 'b831381d-6324-4d53-ad4f-8cda48b30811';
+
+    List<Outbound> parse(String userInfo, [String query = '']) =>
+        Base64Provider.provide(encodeSub(['tuic://$userInfo@u.com:8443$query#TU']));
+
+    test('面板下发的写法：uuid、密码、拥塞控制、udp-relay-mode、alpn', () {
+      final o =
+          parse(
+                '$uuid:p%40ss',
+                '?sni=s.com&alpn=h3,h3-29&congestion_control=bbr&udp-relay-mode=quic&insecure=1',
+              ).single
+              as TuicOutbound;
+      expect(o.tag, 'TU');
+      expect(o.server, 'u.com');
+      expect(o.serverPort, 8443);
+      expect(o.uuid, uuid);
+      expect(o.password, 'p@ss');
+      expect(o.congestionControl, 'bbr');
+      expect(o.udpRelayMode, 'quic');
+      expect(o.tls?.enabled, isTrue);
+      expect(o.tls?.serverName, 's.com');
+      expect(o.tls?.insecure, isTrue);
+      expect(o.tls?.alpn, ['h3', 'h3-29']);
+    });
+
+    test('v2rayN 的写法：userinfo 里的冒号编码成 %3A、allow_insecure', () {
+      final o =
+          parse('$uuid%3Ap%3Aw', '?udp_relay_mode=native&allow_insecure=1').single as TuicOutbound;
+      expect(o.uuid, uuid);
+      expect(o.password, 'p:w');
+      expect(o.udpRelayMode, 'native');
+      expect(o.tls?.insecure, isTrue);
+    });
+
+    test('只有必填项：SNI 回退 host，alpn 默认 h3，其余交给内核默认值', () {
+      final o = parse('$uuid:pw').single as TuicOutbound;
+      expect(o.tls?.serverName, 'u.com');
+      expect(o.tls?.insecure, isFalse);
+      expect(o.tls?.alpn, ['h3']);
+      expect(o.congestionControl, isNull);
+      expect(o.udpRelayMode, isNull);
+    });
+
+    test('disable_sni=1 关闭 SNI，不写时开启', () {
+      expect((parse('$uuid:pw', '?disable_sni=1').single as TuicOutbound).tls?.disableSni, isTrue);
+      expect((parse('$uuid:pw').single as TuicOutbound).tls?.disableSni, isFalse);
+    });
+
+    test('没有密码的 tuic v4 token 写法不生成节点（sing-box 只支持 v5）', () {
+      expect(parse('token'), isEmpty);
+    });
+  });
+
   group('Base64Provider.provide - anytls sni/insecure', () {
     test('官方格式：sni 与 insecure 均生效', () {
       const link = 'anytls://pwd@a.com:443?sni=real.example.com&insecure=1#at';

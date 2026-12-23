@@ -85,7 +85,7 @@ abstract final class AssetUtil {
       final File destFile = await _resolveDestFile(assetPath, destPath);
 
       // 内容一致则说明已写入，无需再写入
-      if (await _bytesEqualFile(bytes, destFile)) {
+      if (await _fileHasDigest(destFile, digest)) {
         return AssetCopyResult(ok: true, sha256: digest);
       }
 
@@ -167,11 +167,11 @@ abstract final class AssetUtil {
     }
   }
 
-  /// 比对 [bytes] 与目标文件 [target] 的 sha256 是否一致。
-  /// 目标不存在直接返回 false；存在则比 bytes 摘要与文件摘要。
-  static Future<bool> _bytesEqualFile(Uint8List bytes, File target) async {
+  /// 目标文件 [target] 的 sha256 是否等于 [digest]（资产字节已算好的摘要，不再算一遍）。
+  /// 目标不存在直接返回 false。
+  static Future<bool> _fileHasDigest(File target, String digest) async {
     if (!await target.exists()) return false;
-    return sha256.convert(bytes) == await _digestOf(target);
+    return (await _digestOf(target)).toString() == digest;
   }
 
   /// 流式计算文件 sha256 摘要，避免把整个文件读进内存。

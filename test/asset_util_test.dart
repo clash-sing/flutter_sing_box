@@ -1,7 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_sing_box/src/utils/asset_util.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -12,6 +13,8 @@ import 'package:path/path.dart' as p;
 /// （Windows 上作为系统服务宿主的 helper.exe）做重命名降级。这里用注入的
 /// writer / renamer 模拟文件锁定，避免依赖平台特定的文件占用行为。
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('AssetUtil.writeBytesWithRenameFallback', () {
     late Directory tmp;
     late File dest;
@@ -166,6 +169,64 @@ void main() {
       expect(res.ok, isTrue);
       expect(res.sha256, sha256.convert(bytes).toString());
       expect(await File(target).readAsBytes(), bytes);
+    });
+  });
+
+  group('AssetUtil.copyAssetToDirectoryWithDigest（目标传目录，和 Windows init 的调用一致）', () {
+    const assetPath = 'assets/windows/amd64/sing-box.exe';
+    final assetBytes = Uint8List.fromList(List<int>.generate(4096, (i) => i % 251));
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late Directory tmp;
+    late File target;
+
+    setUp(() async {
+      tmp = await Directory.systemTemp.createTemp('asset_copy_test_');
+      target = File(p.join(tmp.path, 'sing-box.exe'));
+      messenger.setMockMessageHandler('flutter/assets', (ByteData? message) async {
+        final key = utf8.decode(
+          message!.buffer.asUint8List(message.offsetInBytes, message.lengthInBytes),
+        );
+        if (key == 'AssetManifest.bin') {
+          return const StandardMessageCodec().encodeMessage(<String, Object>{
+            assetPath: <Object>[
+              <String, Object>{'asset': assetPath},
+            ],
+          });
+        }
+        if (key == assetPath) return ByteData.sublistView(assetBytes);
+        return null;
+      });
+    });
+
+    tearDown(() async {
+      messenger.setMockMessageHandler('flutter/assets', null);
+      if (await tmp.exists()) await tmp.delete(recursive: true);
+    });
+
+    test('目标不存在 → 写入并返回资产的 sha256', () async {
+      final res = await AssetUtil.copyAssetToDirectoryWithDigest(assetPath, tmp.path);
+      expect(res.ok, isTrue);
+      expect(res.sha256, sha256.convert(assetBytes).toString());
+      expect(await target.readAsBytes(), assetBytes);
+    });
+
+    test('目标内容已一致 → 不重写文件，照样返回 sha256', () async {
+      await target.writeAsBytes(assetBytes);
+      // 改成一个很早的时间：重写会把它刷新成现在，和文件系统的时间精度无关
+      final before = DateTime(2000);
+      await target.setLastModified(before);
+      final res = await AssetUtil.copyAssetToDirectoryWithDigest(assetPath, tmp.path);
+      expect(res.ok, isTrue);
+      expect(res.sha256, sha256.convert(assetBytes).toString());
+      expect(await target.lastModified(), before);
+    });
+
+    test('目标内容不同 → 覆盖为资产内容', () async {
+      await target.writeAsBytes([9, 9, 9]);
+      final res = await AssetUtil.copyAssetToDirectoryWithDigest(assetPath, tmp.path);
+      expect(res.ok, isTrue);
+      expect(res.sha256, sha256.convert(assetBytes).toString());
+      expect(await target.readAsBytes(), assetBytes);
     });
   });
 }

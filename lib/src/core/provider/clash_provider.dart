@@ -10,9 +10,48 @@ import 'node_tags.dart';
 
 /// Converts a Clash-format subscription into a list of [Outbound]s.
 class ClashProvider {
+  /// 把订阅读成 Clash 配置。写了 `include-all` 或 `include-all-proxies` 的分组在 `proxies` 里
+  /// 补上订阅的节点：和 mihomo 一样按名字排序，`filter` 筛补上的节点，`exclude-filter` 筛全部
+  /// 成员。proxy-providers 里的节点要另外下载，不在内。
+  static Map<String, dynamic> _read(YamlMap yamlMap) {
+    final clash = yamlMap.toMap();
+    final groups = clash['proxy-groups'], proxies = clash['proxies'];
+    if (groups is! List || proxies is! List) return clash;
+    final nodes = [
+      for (final proxy in proxies)
+        if (proxy case {'name': final String name}) name,
+    ]..sort();
+    for (final group in groups) {
+      if (group is! Map) continue;
+      if (group['include-all'] != true && group['include-all-proxies'] != true) continue;
+      final written = group['proxies'];
+      final filter = _nameFilter(group['filter']), exclude = _nameFilter(group['exclude-filter']);
+      group['proxies'] = {
+        if (written is List) ...written,
+        ...filter == null ? nodes : nodes.where(filter),
+      }.where((name) => !(exclude?.call('$name') ?? false)).toList();
+    }
+    return clash;
+  }
+
+  /// 分组的 `filter`、`exclude-filter`：反引号分隔的正则，匹配任意一个就算；没写时返回 null。
+  /// Dart 的正则没有 `(?i)`，有它时整条不分大小写。读不懂的正则什么都不匹配。
+  static bool Function(String name)? _nameFilter(Object? value) {
+    if (value is! String || value.isEmpty) return null;
+    final patterns = <RegExp>[];
+    for (final text in value.split('`')) {
+      try {
+        patterns.add(RegExp(text.replaceAll('(?i)', ''), caseSensitive: !text.contains('(?i)')));
+      } on FormatException catch (e) {
+        debugPrint('分组的筛选条件跳过：$e');
+      }
+    }
+    return (name) => patterns.any((pattern) => pattern.hasMatch(name));
+  }
+
   /// Builds a list of [Outbound]s from the Clash-format [yamlMap].
   static (List<Outbound>, DNS?) provide(YamlMap yamlMap) {
-    final Map<String, dynamic> clashMap = yamlMap.toMap();
+    final Map<String, dynamic> clashMap = _read(yamlMap);
     final clash = Clash.fromJson(clashMap);
     DNS? dns;
     if (clash.dns?.nameserverPolicy != null) {
@@ -60,11 +99,12 @@ class ClashProvider {
     }
     _uniquifyTags(clash.proxyGroups, outbounds);
     for (var element in clash.proxyGroups.reversed) {
-      final outbound = element.toOutbound();
+      // 没有成员的组不转换：内核拒收（missing tags）
+      final outbound = element.proxies.isEmpty ? null : element.toOutbound();
       if (outbound != null) {
         outbounds.insert(0, outbound);
       } else {
-        debugPrint('${element.name} is not support');
+        debugPrint('跳过分组 ${element.name}：没有成员，或类型 ${element.type} 不支持');
       }
     }
     return (outbounds, dns);

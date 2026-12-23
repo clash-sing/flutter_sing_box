@@ -51,7 +51,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   }
 
   /// 初始化：释放 sing-box.exe / libcronet.dll / clash_sing_helper.exe 到应用目录，
-  /// 并清除上次异常退出遗留的系统代理（崩溃自愈）。
+  /// 并把上次异常退出时留下的系统代理写回开启前的设置（崩溃自愈）。
   @override
   Future<void> init() async {
     debugPrint('flutter_sing_box 插件初始化 Windows 平台 startTime = ${DateTime.now()}');
@@ -107,7 +107,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       queryStatus: queryServiceStatus,
       restoreViaHttp: () => HelperHttpClient().status(),
     );
-    // 崩溃自愈: 若上次异常退出遗留了系统代理,且 sing-box 当前未运行,则清除
+    // 崩溃自愈: 若上次异常退出遗留了系统代理,且 sing-box 当前未运行,则写回开启前的设置
     if (CsSettingsStorage().systemProxyActive) {
       final status = await queryServiceStatus();
       if (status != WindowsServiceStatus.running) {
@@ -446,9 +446,16 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   Future<void> setGroupExpand({required String groupTag, required bool isExpand}) async {}
 
   /// 经 Clash API 对 [groupTag] 分组执行 URL 测速。
+  ///
+  /// 和 Android 一样发出就返回，结果经 [groupStream] 送出。内核测完整组才回答请求，可能要
+  /// 几分钟；这期间断开连接或重载配置，请求会以连接错误结束，这不是测速结果，只记日志。
   @override
   Future<void> urlTest({required String groupTag}) async {
-    await ClashHttpClient().testGroup(groupTag);
+    unawaited(
+      ClashHttpClient().testGroup(groupTag).catchError((Object error) {
+        debugPrint('urlTest($groupTag) failed: $error');
+      }),
+    );
   }
 
   ProxyState _lastProxyState = ProxyState.stopped;
@@ -475,6 +482,9 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       // 系统代理模式：sing-box 已起，设系统代理
       if (CsSettingsStorage().proxyMode == ProxyMode.systemProxy) {
         unawaited(SystemProxyService().enable());
+      } else if (CsSettingsStorage().systemProxyActive) {
+        // 连接中切到 TUN：重载只经过 starting → started，不会走到下面 stopped 的清理
+        unawaited(SystemProxyService().disable());
       }
     } else {
       // 任何离开 started 的状态（启动中/停止中/已停止）都终止存活轮询
