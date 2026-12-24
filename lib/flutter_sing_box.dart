@@ -122,7 +122,9 @@ class FlutterSingBox {
     return FlutterSingBoxPlatform.instance.restartService();
   }
 
-  /// 客户端连接状态的更新流。
+  /// 客户端连接状态的更新流，内核每秒推送一次。
+  ///
+  /// Android 上没有人监听时不连接内核的状态推送：界面看不见时取消监听可以省电。
   Stream<ClientStatus> get connectedStatusStream =>
       FlutterSingBoxPlatform.instance.connectedStatusStream;
 
