@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'flutter_sing_box'
-  s.version          = '0.0.1'
+  s.version          = '4.3.0'
   s.summary          = 'A Flutter plugin project for sing-box.'
   s.description      = <<-DESC
 A Flutter plugin project for sing-box.

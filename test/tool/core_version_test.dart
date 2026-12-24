@@ -78,7 +78,10 @@ dependencies {
         parseLibboxVersionFromSwiftPackage('let libboxVersion = "1.15.0-beta.1"'),
         '1.15.0-beta.1',
       );
-      expect(() => parseLibboxVersionFromSwiftPackage('let other = "1.0.0"'), throwsFormatException);
+      expect(
+        () => parseLibboxVersionFromSwiftPackage('let other = "1.0.0"'),
+        throwsFormatException,
+      );
       expect(
         () => parseLibboxVersionFromSwiftPackage(
           'let libboxVersion = "1.14.9"\nlet libboxVersion = "1.14.10"',
@@ -92,7 +95,8 @@ dependencies {
       expect(parseLibboxVersionFromPodspec("libbox_version = '1.15.0-beta.1'"), '1.15.0-beta.1');
       expect(() => parseLibboxVersionFromPodspec("s.version = '4.2.3'"), throwsFormatException);
       expect(
-        () => parseLibboxVersionFromPodspec("libbox_version = '1.14.9'\nlibbox_version = '1.14.10'"),
+        () =>
+            parseLibboxVersionFromPodspec("libbox_version = '1.14.9'\nlibbox_version = '1.14.10'"),
         throwsFormatException,
       );
     });

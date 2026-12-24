@@ -1,8 +1,19 @@
-## Unreleased
+## 4.3.0
+
+### Features
+
+* **macOS 原生支持（NetworkExtension + SwiftPM）**：在 `pubspec.yaml` 注册 `macos` 平台并实现原生插件（`FlutterSingBoxPlugin`、`SingBoxTunnelManager`、`SingBoxConnector`、`AppGroupConfig` 与 `ClientModels`）。基于 `NETunnelProviderManager` 管理隧道生命周期（`startVpn` / `stopVpn` / `serviceReload` 及双通道错误上报），通过 SwiftPM 引入 `singbox-libbox/libbox-apple` `1.14.10`（支持 `LIBBOX_LOCAL_PACKAGE_PATH` 本地覆盖），并经 `<AppGroup>/command.sock` 驱动 5 条 EventChannel
+* **Apple 共享存储与端口同步**：`MethodChannelFlutterSingBox.init()` 在 Apple 平台优先查询 `getSharedDirectory` 并通过 `CoreStorage.setStorageDirectoryOverride` 将根目录切换至 App Group 共享容器，同时通过 `CoreStorage.migrateProfilesIfNeeded` 自动迁移旧 `Documents/profiles/profile_*.json`；支持同步 `PacketTunnel` 写入的 `effective_ports.json` 至 `CsSettingsStorage`
+* **代理状态流缓存与重放**：`MethodChannelFlutterSingBox.proxyStateStream` 改为带最近状态缓存的广播流，新订阅者立即收到当前状态，避免二次订阅（如桌面退出停代理）挂起
+* **iOS / macOS Swift Package Manager 目录支持**：新增 `macos/flutter_sing_box/Package.swift`（及兜底 `macos/flutter_sing_box.podspec`）与 `ios/flutter_sing_box/Package.swift`，迁移 iOS 源码与 `PrivacyInfo.xcprivacy` 至 `ios/flutter_sing_box/Sources/flutter_sing_box/` 并迁移 `example/ios` 工程至 SwiftPM（注：iOS 原生端当前仍为模板骨架，尚未接入 `Libbox` 与 `NetworkExtension`）
 
 ### Performance
 
 * Android：没有人监听 `connectedStatusStream` 时，不再连接内核的状态推送。此前服务启动后就一直连着，内核每秒推送一次流量状态，App 在后台或关屏时也要接收和处理。取消监听就断开，重新监听就连上；一直监听的 App 行为不变
+
+### Dependencies
+
+* Android `build.gradle.kts` 中 `libbox` Maven 坐标由 `com.github.singbox-android:libbox:1.14.10` 调整为 `com.github.singbox-libbox:libbox-android:1.14.10`（版本保持 `1.14.10`）；同步扩展 `tool/src/core_version.dart` 与 `test/singbox_version_sync_test.dart`，强制校验 macOS `Package.swift` / `podspec` 与 Android / Windows / schema 版本一致
 
 ## 4.2.3
 

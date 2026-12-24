@@ -61,7 +61,7 @@ def _pubspec_version(text):
 
 
 def _libbox_version(text):
-    m = re.search(r"libbox:([\d.]+)", text)
+    m = re.search(r"libbox(?:-android)?:([\d.]+)", text)
     return m[1] if m else None
 
 
