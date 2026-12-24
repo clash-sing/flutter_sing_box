@@ -67,7 +67,7 @@ try {
 }
 ```
 
-> 自 2.0.0 起，Windows 上的启动失败不再从该 Future 抛出——改为通过 `proxyStateStream` 报告（见下文[监听代理状态](#监听代理状态)）。
+> 自 2.0.0 起，Windows 上的启动失败不再从该 Future 抛出——改为通过 `proxyStateStream` 报告（见下文[监听代理状态](#监听代理状态)）。macOS 遵循同一约定：`startVpn()` 将「不支持」的原因经 `proxyStateStream` 下发（见 [macOS 平台说明](#macos-平台说明)）。
 
 #### 停止 VPN
 
@@ -106,7 +106,7 @@ FlutterSingBox().proxyStateStream.listen((state) {
 });
 ```
 
-`ProxyStopped.errMessage` 非 null 表示服务异常停止（启动失败、内核崩溃等）——在 Android 与 Windows 上，它都是启动失败的唯一事实来源。
+`ProxyStopped.errMessage` 非 null 表示服务异常停止（启动失败、内核崩溃等）——在 Android、Windows 与 macOS 上，它都是启动失败的唯一事实来源。
 
 ### Windows 平台说明
 
@@ -118,6 +118,15 @@ FlutterSingBox().proxyStateStream.listen((state) {
 - 通过 `ProxyMode` 提供两种代理模式：`tun`（默认，虚拟网卡整机透明代理）与 `systemProxy`（基于注册表的系统代理：开启前备份原系统代理设置，在断开连接、连接中切回 `tun` 或启动崩溃自愈时自动写回，且不覆盖连接期间被其他软件接管的代理）。mixed 端口首选 `8890`；若被占用（或落在 Windows 系统排除段），插件会依次回退到上次实际生效端口、固定候选端口，最后由操作系统分配空闲端口，并改写 `using_config.json`；系统代理与 Clash API 客户端都跟随实际生效端口。
 - **双架构二进制（amd64 / arm64）**：插件同时打包两种架构的 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe`；`init()` 启动时探测机器的**原生**架构（基于 `GetNativeSystemInfo`）并只释放匹配的一套。应用侧保持 amd64 构建、零改动即可——在 arm64 设备（如骁龙笔记本）上，应用 UI 由 Windows 内置的 x64 模拟层运行，而内核与系统服务以原生 arm64 运行。注意双架构打包会相应增大发布体积。
 - **Helper 自动更新**：helper >= 0.3.0 时，安装或更新服务会把 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe` 部署到 `%ProgramData%\ClashSing\bin`，并在 `deployment.json` 中记录各文件的 sha256。`hasPendingHelperUpdate()` 将该清单与打包资产的摘要对比（同时检查遗留的 `.old` 与服务安装状态；旧版 helper 退回 `.old` + 服务运行中的兼容判定）。`restartService()`（UAC 提权）在部署过期时改走 `install`——部署、重新注册并启动服务，然后等待新清单生效；部署已是最新时则执行普通重启。任何失败（用户拒绝 UAC、超时、重启出错）时返回 `false` 而不抛异常，调用方可继续使用旧服务。
+
+### macOS 平台说明
+
+macOS 当前提供的是 **Dart-only 兼容层**：所有插件 API 都可安全调用，但**尚无代理与内核能力**（无 TUN、无系统代理、无 NetworkExtension）。
+
+- `startVpn()` 不会启动内核。它会依次经 `proxyStateStream` 下发 `ProxyStarting` 与带 `errMessage` 的 `ProxyStopped`——不要 `await` 它并期待抛异常；UI 必须监听 `proxyStateStream` 才能展示原因。
+- `getSingBoxVersion()` 返回 `'unsupported'`；`queryServiceStatus()` 返回 `WindowsServiceStatus.unsupported`；服务安装类 API 返回非 Windows 默认值。
+- `connectedStatusStream` / `groupStream` / `clashModeStream` / `logStream` 为空广播流；`proxyStateStream` 为广播流，每个新订阅者都会收到当前状态重放。
+- `init()` 可安全调用，会释放内置规则集，与 Android/Windows 的初始化语义一致。
 
 ### Android 32 位（armeabi-v7a）构建
 

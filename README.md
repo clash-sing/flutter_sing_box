@@ -67,7 +67,7 @@ try {
 }
 ```
 
-> Since 2.0.0, startup failures on Windows are no longer thrown from this future — they are reported via `proxyStateStream` instead (see [Listen to Proxy State](#listen-to-proxy-state) below).
+> Since 2.0.0, startup failures on Windows are no longer thrown from this future — they are reported via `proxyStateStream` instead (see [Listen to Proxy State](#listen-to-proxy-state) below). macOS follows the same contract: `startVpn()` reports the "not supported" reason on `proxyStateStream` (see [macOS Notes](#macos-notes)).
 
 #### Stop VPN
 
@@ -106,7 +106,7 @@ FlutterSingBox().proxyStateStream.listen((state) {
 });
 ```
 
-`ProxyStopped.errMessage` is non-null when the service stopped abnormally (start failure, core crash) — on both Android and Windows, this is the single source of truth for startup failures.
+`ProxyStopped.errMessage` is non-null when the service stopped abnormally (start failure, core crash) — on Android, Windows and macOS, this is the single source of truth for startup failures.
 
 ### Windows Notes
 
@@ -118,6 +118,15 @@ On Windows, sing-box runs as a system service (`clash_sing_service`) instead of 
 - Two proxy modes are available via `ProxyMode`: `tun` (default, system-wide transparent proxying) and `systemProxy` (registry-based system proxy; backs up existing proxy settings before enabling and restores them on disconnect, when switching to `tun`, or during startup crash recovery, without overwriting a proxy taken over by another app while connected). The preferred mixed port is `8890`; if it is occupied (or falls in a Windows excluded port range), the plugin falls back to the last effective port, a fixed candidate list, and finally an OS-assigned free port, rewriting `using_config.json`. The system proxy and Clash API clients follow the actual effective port.
 - **Dual-architecture binaries (amd64 / arm64)**: the plugin bundles `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe` for both architectures; at startup `init()` detects the machine's **native** architecture (via `GetNativeSystemInfo`) and extracts only the matching set. Your app keeps building as amd64 with zero changes — on arm64 devices (e.g. Snapdragon laptops) the app UI runs under Windows' built-in x64 emulation while the core and the system service run natively as arm64. Note that bundling both architectures increases the packaged size accordingly.
 - **Helper self-update**: with helper >= 0.3.0, installing or updating the service deploys `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe` to `%ProgramData%\ClashSing\bin` and records their sha256 in `deployment.json`. `hasPendingHelperUpdate()` compares that manifest with the bundled asset digests (plus leftover `.old` files and the service's installed state; older helpers fall back to the legacy `.old` + running check). `restartService()` (UAC-elevated) routes to an `install` when the deployment is stale — deploying, re-registering and starting the service, then waiting for the new manifest to take effect — and otherwise performs a normal restart. It returns `false` on any failure (UAC declined, timeout, restart error) instead of throwing, so callers can keep using the old service.
+
+### macOS Notes
+
+macOS currently ships a **Dart-only compatibility layer**: every plugin API answers safely, but there is **no proxy or kernel yet** (no TUN, no system proxy, no NetworkExtension).
+
+- `startVpn()` does not start a core. It emits `ProxyStarting` followed by `ProxyStopped(errMessage: ...)` on `proxyStateStream` — do not `await` it expecting a thrown exception. A UI must listen to `proxyStateStream` to show the reason.
+- `getSingBoxVersion()` returns `'unsupported'`; `queryServiceStatus()` returns `WindowsServiceStatus.unsupported`; the service-installation APIs return non-Windows defaults.
+- `connectedStatusStream` / `groupStream` / `clashModeStream` / `logStream` are empty broadcast streams. `proxyStateStream` is a broadcast stream that replays the current state to every new subscriber.
+- `init()` is safe to call and extracts the bundled rule sets, matching the Android/Windows initialization semantics.
 
 ### Android 32-bit (armeabi-v7a) Builds
 

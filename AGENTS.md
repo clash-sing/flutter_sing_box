@@ -4,12 +4,12 @@ This file provides guidance to AI coding agents (e.g. Claude Code) when working 
 
 ## Project Overview
 
-Flutter plugin wrapping [sing-box](https://github.com/SagerNet/sing-box) for VPN proxy functionality. Android and Windows are production-ready; iOS is planned — `pubspec.yaml` already declares the `ios` platform (sharing the MethodChannel `dartPluginClass`), but the native side (`ios/Classes/FlutterSingBoxPlugin.swift`) is only the Flutter plugin scaffold stub (macOS/Linux not started).
+Flutter plugin wrapping [sing-box](https://github.com/SagerNet/sing-box) for VPN proxy functionality. Android, Windows, and macOS are production-ready. macOS uses native `NETunnelProviderManager` + `Libbox.xcframework` (distributed via SwiftPM from `https://github.com/singbox-libbox/libbox-apple.git`) over App Group shared storage and `command.sock`. iOS is planned — `pubspec.yaml` already declares the `ios` platform (sharing the MethodChannel `dartPluginClass`), but the native side (`ios/Classes/FlutterSingBoxPlugin.swift`) is only the Flutter plugin scaffold stub (Linux not started).
 
 - **Plugin package**: `com.clashsing.flutter_sing_box`
 - **Dart SDK**: ^3.12.0, **Flutter**: >=3.44.0
 - **License**: GPL-3.0
-- Android/iOS use the native method-channel implementation; Windows is implemented **entirely in Dart** on top of bundled external binaries (see Windows Side below)
+- Android/macOS/iOS use the native method-channel implementation (`MethodChannelFlutterSingBox`); Windows is implemented **entirely in Dart** on top of bundled external binaries (see Windows Side below).
 
 ## Build & Development Commands
 
@@ -39,6 +39,15 @@ flutter test --plain-name "用例名称"
 - Android native (Kotlin) unit tests run through the example app: `cd example/android && ./gradlew testDebugUnitTest` (see `android/AGENTS.md`, including the known-failing template test documented there).
 - CI / 发版拆分为两个 workflow：PR 合入 `main` 触发 `.github/workflows/ci.yml`，并行跑 `build`（`flutter analyze --fatal-infos` + `flutter test`）与 `subcheck`（对比当前 `main` 与合入后结果）；推 `v*` tag 触发 `.github/workflows/release.yml`（与 PR 检查 job 不同名，避免误推 tag 污染 PR 必选检查），先经 `verify-tag` 校验 tag 指向的提交位于 `main` 主线（`--first-parent`）且与 `pubspec.yaml` 版本一致，再并行跑 `release-build` 与 `release-subcheck`（对比上一个 `v*` tag），通过后执行 `publish`（pub.dev，走官方 dart-lang workflow）→ `release`（从 `CHANGELOG.md` 提取本版本 `## x.y.z` 段落创建 GitHub Release，缺段落则回退自动生成）。发版动作即：更新 `pubspec.yaml` 版本号 + `CHANGELOG.md` 新段落 → 本机跑 subcheck 对比 → PR 合入 `main` → 切到最新 `main` 推 `v*` tag。
 
+### macOS 本地测试环境（Swiftly + Xcode 27）
+
+- 现象：本机 `flutter test` 的 `test/tool/gen_models_e2e_test.dart` 报 `KernelKit requires -fdefine_target_os_macros`。
+- 原因：该测试子进程执行 `dart run tool/gen_models.dart`，Dart 的 native build hook 会编译 `path_provider_foundation → objective_c` 的 Objective-C 源码；hook 不读 `CC`，回退到 PATH 上的 `clang`。若 Swiftly 全局默认是 Swift 5.7.3，其自带的 clang 13 太旧，无法编译 Xcode 27 SDK。
+- 修复：`swiftly use xcode --global-default`（一次性；Xcode 版本以 `xcode-select -p` 为准）。只想影响单条命令时用 `swiftly run <cmd> +xcode`。
+- 需要固定 Swift 5.7.3 的仓库（如 `sing-box-for-apple`）用仓库内 `.swift-version` 隔离，不受全局默认影响。
+- 回退：`swiftly use 5.7.3 --global-default`。切换后已打开的终端可能需要 `hash -r` 或重开。
+- 注意：在插件仓库根放 `.swift-version = xcode` **不能**替代上述修复——build hook 在 pub-cache 的包目录下执行，读不到仓库根的 `.swift-version`。
+
 ### 订阅样本回归门（`tool/subcheck/`）
 
 - 一组**全构造**的订阅样本（Clash YAML / Base64 链接表 / 原生 sing-box JSON，覆盖 ss（含 2022/obfs/v2ray-plugin）/trojan/vmess/vless（含 REALITY）/hysteria1/hysteria2/tuic/anytls 与 tcp/ws/grpc/h2 传输），每个样本走 `SingBoxConfigProvider.provide()`——App 导入订阅的真实转换路径——产物用对应内核版本的 `sing-box check` 校验，并静态检查分组、`route.final`、路由规则与 DNS detour 有没有引用不存在的出站。
@@ -51,7 +60,7 @@ flutter test --plain-name "用例名称"
 ```
 FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
   → FlutterSingBoxPlatform (platform interface)
-      → MethodChannelFlutterSingBox            ← Android/iOS: MethodChannel → Kotlin/Swift
+      → MethodChannelFlutterSingBox            ← Android/macOS/iOS: MethodChannel → Kotlin/Swift
       → FlutterSingBoxWindows                  ← Windows: pure-Dart implementation,
          (lib/flutter_sing_box_windows.dart)     registered via registerWith()
 ```
@@ -96,8 +105,14 @@ FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
 
 ### Native Side (Android)
 
-- Kotlin, min SDK 26, sing-box libbox **1.14.9** (jitpack `com.github.singbox-android:libbox`) — keep this version in sync when upgrading sing-box（1.14.4 起 `PlatformInterface` 移除了 `useProcFS()`，legacy Android 的连接属主查找改为 `findConnectionOwner` 内按 `SDK_INT >= Q` 分支、`< Q` 走 `Libbox.findConnectionOwner` procfs 搜索）
+- Kotlin, min SDK 26, sing-box libbox **1.14.10** (jitpack `com.github.singbox-android:libbox`) — keep this version in sync when upgrading sing-box（`test/singbox_version_sync_test.dart` 强制校验 Android `build.gradle.kts` / macOS `Package.swift` / macOS `podspec` / Windows `sing-box.exe` / 单文件 schema / `gen/` 模型多方同步；1.14.4 起 `PlatformInterface` 移除了 `useProcFS()`，legacy Android 的连接属主查找改为 `findConnectionOwner` 内按 `SDK_INT >= Q` 分支、`< Q` 走 `Libbox.findConnectionOwner` procfs 搜索）
 - **Read `android/AGENTS.md` before touching `android/`** — it documents the two-package layout (plugin layer + vendored sing-box-for-android service layer), the `:remote` process model, AIDL vs libbox CommandClient channels, and known gotchas.
+
+### Native Side (macOS)
+
+- Swift 5.9, macOS deployment target **13.0**, SwiftPM package at `macos/flutter_sing_box/Package.swift` depending on `https://github.com/singbox-libbox/libbox-apple.git` (`exact: libboxVersion`, supports local override via `LIBBOX_LOCAL_PACKAGE_PATH`); zero binary `.xcframework` files are checked into git or published to pub.dev.
+- **Host-side responsibilities**: `FlutterSingBoxPlugin` + `SingBoxTunnelManager` manage `NETunnelProviderManager` lifecycle (`startVpn` / `stopVpn` / `serviceReload` via `sendProviderMessage` / `NEVPNStatusDidChange` + dual-channel error reporting via `<AppGroup>/last_tunnel_error.json` and `fetchLastDisconnectError()`); `SingBoxConnector` dials `<AppGroup>/command.sock` via `LibboxCommandClient` to feed the 5 Flutter EventChannels (`connected_status_event` / `group_event` / `clash_mode_event` / `log_event` / `proxy_state_event`).
+- **App Group storage**: On Apple platforms, `MethodChannelFlutterSingBox.init()` queries `getSharedDirectory` first, overrides `CoreStorage` root to the App Group container (falling back to Documents if unsigned), migrates legacy `Documents/profiles/profile_*.json` once, and then extracts built-in rule-sets so both host App and `PacketTunnel` extension share the same directory.
 
 ### Windows Side
 
