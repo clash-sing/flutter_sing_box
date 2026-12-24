@@ -13,7 +13,7 @@
 
 ### Dependencies
 
-* Android `build.gradle.kts` 中 `libbox` Maven 坐标由 `com.github.singbox-android:libbox:1.14.10` 调整为 `com.github.singbox-libbox:libbox-android:1.14.10`（版本保持 `1.14.10`）；同步扩展 `tool/src/core_version.dart` 与 `test/singbox_version_sync_test.dart`，强制校验 macOS `Package.swift` / `podspec` 与 Android / Windows / schema 版本一致
+* 同步扩展 `tool/src/core_version.dart` 与 `test/singbox_version_sync_test.dart`，强制校验 macOS `Package.swift` / `podspec` 与 Android / Windows / schema 版本一致
 
 ## 4.2.3
 
