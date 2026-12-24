@@ -15,6 +15,7 @@ final class SingBoxTunnelManager {
     private var hadActiveAttempt = false
     private var wasConnected = false
     private var isUserInitiatedStop = false
+    private var startGeneration: UInt64 = 0
 
     init(connector: SingBoxConnector, sharedDirectoryURL: URL) {
         self.connector = connector
@@ -57,24 +58,36 @@ final class SingBoxTunnelManager {
     /// 启动 VPN 隧道；首次调用会自动创建并保存系统 VPN 配置。
     func startVpn(completion: @escaping (Error?) -> Void) {
         clearLastTunnelErrorFile()
-        ensureConfiguredManager { [weak self] result in
+        queue.async { [weak self] in
             guard let self else { return }
-            switch result {
-            case .failure(let error):
-                completion(self.normalizeStartError(error))
-            case .success(let manager):
+            self.startGeneration &+= 1
+            let attemptGen = self.startGeneration
+            self.isUserInitiatedStop = false
+
+            self.ensureConfiguredManager { [weak self] result in
+                guard let self else { return }
                 self.queue.async {
-                    self.isUserInitiatedStop = false
-                    self.manager = manager
-                }
-                do {
-                    let options: [String: NSObject] = [
-                        "appGroup": AppGroupConfig.appGroupIdentifier as NSObject,
-                    ]
-                    try manager.connection.startVPNTunnel(options: options)
-                    completion(nil)
-                } catch {
-                    completion(self.normalizeStartError(error))
+                    // 偏好异步加载/保存期间若用户已取消或发起了新一轮连接，立即放弃本次启动，
+                    // 防止回调回来后把已取消的隧道又重新拉起。
+                    guard !self.isUserInitiatedStop, self.startGeneration == attemptGen else {
+                        completion(nil)
+                        return
+                    }
+                    switch result {
+                    case .failure(let error):
+                        completion(self.normalizeStartError(error))
+                    case .success(let manager):
+                        self.manager = manager
+                        do {
+                            let options: [String: NSObject] = [
+                                "appGroup": AppGroupConfig.appGroupIdentifier as NSObject,
+                            ]
+                            try manager.connection.startVPNTunnel(options: options)
+                            completion(nil)
+                        } catch {
+                            completion(self.normalizeStartError(error))
+                        }
+                    }
                 }
             }
         }
@@ -84,8 +97,10 @@ final class SingBoxTunnelManager {
     func stopVpn(completion: @escaping (Error?) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
+            self.startGeneration &+= 1
             self.isUserInitiatedStop = true
             if let manager = self.manager {
+                self.abortIfStarting(manager.connection)
                 manager.connection.stopVPNTunnel()
                 completion(nil)
                 return
@@ -93,12 +108,27 @@ final class SingBoxTunnelManager {
             self.loadExistingManager { [weak self] _ in
                 guard let self else { return }
                 self.queue.async {
+                    self.startGeneration &+= 1
                     self.isUserInitiatedStop = true
-                    self.manager?.connection.stopVPNTunnel()
+                    if let connection = self.manager?.connection {
+                        self.abortIfStarting(connection)
+                        connection.stopVPNTunnel()
+                    }
                     completion(nil)
                 }
             }
         }
+    }
+
+    /// 隧道仍在启动阶段被用户取消时，先向扩展发一条非阻塞 `"abort"` 消息，
+    /// 让扩展在 `setTunnelNetworkSettings` / `NWPathMonitor` 等待前快速短路退出。
+    private func abortIfStarting(_ connection: NEVPNConnection) {
+        guard connection.status == .connecting || connection.status == .reasserting,
+              let session = connection as? NETunnelProviderSession,
+              let message = "abort".data(using: .utf8) else {
+            return
+        }
+        try? session.sendProviderMessage(message, responseHandler: nil)
     }
 
     /// 通过 `NETunnelProviderSession.sendProviderMessage` 触发扩展内配置原地热重载。
