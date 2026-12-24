@@ -88,6 +88,26 @@ void main() {
       }
     });
 
+    test('macOS Package.swift 与 podspec 声明的 Libbox 版本与 Android libbox 一致', () {
+      const packagePath = 'macos/flutter_sing_box/Package.swift';
+      final packageFile = File(packagePath);
+      expect(packageFile.existsSync(), isTrue, reason: '缺少 $packagePath');
+      expect(
+        parseLibboxVersionFromSwiftPackage(packageFile.readAsStringSync()),
+        libboxVer,
+        reason: '$packagePath 中的 libboxVersion 与 Android libbox ($libboxVer) 不一致。',
+      );
+
+      const podspecPath = 'macos/flutter_sing_box.podspec';
+      final podspecFile = File(podspecPath);
+      expect(podspecFile.existsSync(), isTrue, reason: '缺少 $podspecPath');
+      expect(
+        parseLibboxVersionFromPodspec(podspecFile.readAsStringSync()),
+        libboxVer,
+        reason: '$podspecPath 中的 libbox_version 与 Android libbox ($libboxVer) 不一致。',
+      );
+    });
+
     test('gen/ 已提交模型代码与当前版本 schema 生成结果完全一致', () {
       const fixHint = '请运行 dart run tool/gen_models.dart && dart run build_runner build';
       final schemaPath = schemaRelativePathForVersion(libboxVer);

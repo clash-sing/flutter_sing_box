@@ -5,7 +5,7 @@
 
 English | [中文简体](https://github.com/clash-sing/flutter_sing_box/blob/main/README_CN.md)
 
-A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), the universal proxy platform, bundling the sing-box `1.14.10` core on Android (arm64-v8a, armeabi-v7a & x86_64) and Windows (amd64 & arm64).
+A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), the universal proxy platform, bundling the sing-box `1.14.10` core on Android (arm64-v8a, armeabi-v7a & x86_64) and Windows (amd64 & arm64), and integrating `libbox-apple` `1.14.10` via Swift Package Manager on macOS.
 
 ## 🚀 Projects Using This Plugin
 
@@ -22,7 +22,7 @@ A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), 
     - **Bundled Rule Sets & Private-IP Direct Routing**: Official `geoip-cn.srs` / `geosite-cn.srs` are bundled and extracted on `init()`; generated configurations reference the local copies via `initial_path` so the first connection no longer downloads rule sets synchronously (remote copies still update in the background), and route private IP destinations (`ip_is_private`) directly across all Clash modes (including Global mode) so LAN devices remain reachable.
 - **Subscription Fetching & Parsing**: Download remote subscriptions (or read local subscription files) and parse them into sing-box configurations — native JSON, Clash YAML and Base64 link lists. Nodes that sing-box would reject are pre-validated and skipped on import, with skipped items and reasons reported via `SubscriptionFetchResult.skippedOutbounds` (`SingBoxConfigProvider.provideWithSkipped`); if no usable proxy outbound remains after skipping, import fails with an explicit summary of the skipped nodes. Parsing is side-effect free: nothing is persisted, and profile storage belongs to the host app (`ProfileService.fetchAndParse`).
 - **Clash API Support**: Full support for the Clash-compatible API — manage proxies and groups, select outbounds, test latency, and stream real-time logs and traffic over WebSocket (with automatic reconnection).
-- **Real-time Monitoring**: Monitor logs, proxy state, groups, Clash mode, and connection status / traffic (uplink/downlink) via streams on both Android and Windows. The proxy lifecycle is exposed as a `ProxyState` sealed class, whose `ProxyStopped.errMessage` carries the reason of an abnormal stop (start failure, core crash, etc.).
+- **Real-time Monitoring**: Monitor logs, proxy state, groups, Clash mode, and connection status / traffic (uplink/downlink) via streams on Android, Windows, and macOS. The proxy lifecycle is exposed as a `ProxyState` sealed class, whose `ProxyStopped.errMessage` carries the reason of an abnormal stop (start failure, core crash, etc.).
 - **Multi-Protocol Support**: Inherits support for various protocols from sing-box, including Hysteria, TUIC, WireGuard, Shadowsocks, and more.
 
 ## Platform Support
@@ -31,7 +31,7 @@ A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), 
 | :--- |:-------:| :--- |
 | Android |    ✅    | Production Ready (arm64-v8a / armeabi-v7a / x86_64) |
 | Windows |    ✅    | Production Ready (amd64 / arm64) |
-| macOS |   🚧    | In Development |
+| macOS |    ✅    | Production Ready (SwiftPM / NetworkExtension) |
 | iOS |    ☐    | Planned |
 | Linux |    ☐    | Planned |
 
@@ -67,7 +67,7 @@ try {
 }
 ```
 
-> Since 2.0.0, startup failures on Windows are no longer thrown from this future — they are reported via `proxyStateStream` instead (see [Listen to Proxy State](#listen-to-proxy-state) below).
+> Since 2.0.0, startup failures on Windows are no longer thrown from this future — they are reported via `proxyStateStream` instead (see [Listen to Proxy State](#listen-to-proxy-state) below). macOS follows the same lifecycle/error-reporting pattern via `proxyStateStream` (see [macOS Notes](#macos-notes)).
 
 #### Stop VPN
 
@@ -83,7 +83,7 @@ FlutterSingBox().connectedStatusStream.listen((status) {
 });
 ```
 
-> Supported on both Android and Windows. On Windows, real-time rates and session totals are streamed via Clash API `/traffic` (`memory`, `goroutines` and connection counts remain `0`).
+> Supported on Android, Windows, and macOS. On Windows, real-time rates and session totals are streamed via Clash API `/traffic` (`memory`, `goroutines` and connection counts remain `0`).
 
 #### Listen to Proxy State
 
@@ -106,7 +106,7 @@ FlutterSingBox().proxyStateStream.listen((state) {
 });
 ```
 
-`ProxyStopped.errMessage` is non-null when the service stopped abnormally (start failure, core crash) — on both Android and Windows, this is the single source of truth for startup failures.
+`ProxyStopped.errMessage` is non-null when the service stopped abnormally (start failure, core crash) — on Android, Windows and macOS, this is the single source of truth for startup failures.
 
 ### Windows Notes
 
@@ -118,6 +118,15 @@ On Windows, sing-box runs as a system service (`clash_sing_service`) instead of 
 - Two proxy modes are available via `ProxyMode`: `tun` (default, system-wide transparent proxying) and `systemProxy` (registry-based system proxy; backs up existing proxy settings before enabling and restores them on disconnect, when switching to `tun`, or during startup crash recovery, without overwriting a proxy taken over by another app while connected). The preferred mixed port is `8890`; if it is occupied (or falls in a Windows excluded port range), the plugin falls back to the last effective port, a fixed candidate list, and finally an OS-assigned free port, rewriting `using_config.json`. The system proxy and Clash API clients follow the actual effective port.
 - **Dual-architecture binaries (amd64 / arm64)**: the plugin bundles `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe` for both architectures; at startup `init()` detects the machine's **native** architecture (via `GetNativeSystemInfo`) and extracts only the matching set. Your app keeps building as amd64 with zero changes — on arm64 devices (e.g. Snapdragon laptops) the app UI runs under Windows' built-in x64 emulation while the core and the system service run natively as arm64. Note that bundling both architectures increases the packaged size accordingly.
 - **Helper self-update**: with helper >= 0.3.0, installing or updating the service deploys `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe` to `%ProgramData%\ClashSing\bin` and records their sha256 in `deployment.json`. `hasPendingHelperUpdate()` compares that manifest with the bundled asset digests (plus leftover `.old` files and the service's installed state; older helpers fall back to the legacy `.old` + running check). `restartService()` (UAC-elevated) routes to an `install` when the deployment is stale — deploying, re-registering and starting the service, then waiting for the new manifest to take effect — and otherwise performs a normal restart. It returns `false` on any failure (UAC declined, timeout, restart error) instead of throwing, so callers can keep using the old service.
+
+### macOS Notes
+
+macOS uses native `NETunnelProviderManager` + `Libbox.xcframework` (macOS deployment target **13.0**), distributed via Swift Package Manager from `https://github.com/singbox-libbox/libbox-apple.git` (`exact: 1.14.10`, supporting local overrides via `LIBBOX_LOCAL_PACKAGE_PATH`). No binary `.xcframework` files are checked into git or published to pub.dev.
+
+- **Host & extension lifecycle**: `FlutterSingBoxPlugin` and `SingBoxTunnelManager` manage VPN configuration and lifecycle (`startVpn` / `stopVpn` / `serviceReload` via `sendProviderMessage` / `NEVPNStatusDidChange`) with dual-channel error reporting (`<AppGroup>/last_tunnel_error.json` and `fetchLastDisconnectError()`).
+- **Real-time streams**: `SingBoxConnector` connects to `<AppGroup>/command.sock` via `LibboxCommandClient` to feed all 5 EventChannels (`connected_status_event` / `group_event` / `clash_mode_event` / `log_event` / `proxy_state_event`). `proxyStateStream` is a broadcast stream that replays the latest state to every new subscriber.
+- **App Group shared storage**: On Apple platforms, `init()` queries `getSharedDirectory` first, overrides `CoreStorage` root to the App Group container (falling back to Documents if unsigned), migrates legacy `Documents/profiles/profile_*.json` once, and extracts built-in rule sets so both the host app and the `PacketTunnel` extension share the same directory.
+- **Effective ports sync**: After `init()`, `serviceReload()`, or entering `ProxyStarted`, the plugin syncs `<AppGroup>/effective_ports.json` (written by `PacketTunnel`) into `CsSettingsStorage`.
 
 ### Android 32-bit (armeabi-v7a) Builds
 

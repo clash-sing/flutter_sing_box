@@ -42,11 +42,11 @@ class SingBoxConnector(binaryMessenger: BinaryMessenger) {
         private const val EVENT_CHANNEL_PROXY_STATE = "proxy_state_event"
     }
 
-    private var statusClient: CommandClient? = null
+    internal var statusClient: CommandClient? = null
     internal var groupClient: CommandClient? = null
     internal var clashModeClient: CommandClient? = null
-    private var logClient: CommandClient? = null
-    private var coroutineScope: CoroutineScope? = null
+    internal var logClient: CommandClient? = null
+    internal var coroutineScope: CoroutineScope? = null
 
     @Volatile
     private var statusSink: EventChannel.EventSink? = null
@@ -64,14 +64,21 @@ class SingBoxConnector(binaryMessenger: BinaryMessenger) {
 
     private var serviceConnection: ServiceConnection? = null
 
-    private var proxyStatus: Status? = null
+    @Volatile
+    internal var proxyStatus: Status? = null
 
     private var clientGroups: List<ClientGroup>? = null
 
     init {
         EventChannel(binaryMessenger, EVENT_CHANNEL_CONNECTED_STATUS).setStreamHandler(object : EventChannel.StreamHandler {
-            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) { statusSink = events }
-            override fun onCancel(arguments: Any?) { statusSink = null }
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                statusSink = events
+                coroutineScope?.launch(Dispatchers.Default) { syncStatusClient() }
+            }
+            override fun onCancel(arguments: Any?) {
+                statusSink = null
+                coroutineScope?.launch(Dispatchers.Default) { syncStatusClient() }
+            }
         })
         EventChannel(binaryMessenger, EVENT_CHANNEL_GROUP).setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
@@ -133,8 +140,23 @@ class SingBoxConnector(binaryMessenger: BinaryMessenger) {
         }
     }
 
-    private fun connectClient() {
-        statusClient?.connect()
+    /**
+     * 状态连接只在服务已启动、并且 Dart 在监听时开着：内核每秒推送一次流量，界面看不见时也推，
+     * 界面进程关屏后的 CPU 几乎都花在这里。App 取消监听就断开，重新监听就连上。
+     *
+     * 监听和服务状态变化从不同的线程过来，每次都按最新的两个值决定，最后一次说了算。
+     */
+    @Synchronized
+    private fun syncStatusClient() {
+        if (statusSink != null && proxyStatus == Status.Started) {
+            statusClient?.connect()
+        } else {
+            statusClient?.disconnect()
+        }
+    }
+
+    internal fun connectClient() {
+        syncStatusClient()
         groupClient?.connect()
         clashModeClient?.connect()
         logClient?.connect()

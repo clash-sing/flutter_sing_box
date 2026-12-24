@@ -20,7 +20,15 @@ final RegExp _schemaFileNamePattern = RegExp(
 );
 
 final RegExp _libboxDependencyPattern = RegExp(
-  r'com\.github\.singbox-android:libbox:([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)',
+  r'com\.github\.(?:singbox-libbox:libbox-android|singbox-android:libbox):([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)',
+);
+
+final RegExp _swiftLibboxVersionPattern = RegExp(
+  r'let\s+libboxVersion(?:\s*:\s*Version)?\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)"',
+);
+
+final RegExp _podspecLibboxVersionPattern = RegExp(
+  r"libbox_version\s*=\s*'([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)'",
 );
 
 /// Go 标准 `runtime/debug.BuildInfo` 中主模块行前缀。
@@ -55,7 +63,7 @@ String parseLibboxVersionFromGradle(String gradleContent) {
       .toSet();
   if (versions.isEmpty) {
     throw const FormatException(
-      '未在 build.gradle.kts 中找到 com.github.singbox-android:libbox:<version> 依赖声明',
+      '未在 build.gradle.kts 中找到 com.github.singbox-libbox:libbox-android:<version> 依赖声明',
     );
   }
   if (versions.length > 1) {
@@ -69,6 +77,32 @@ String parseLibboxVersionFromGradle(String gradleContent) {
 String readLibboxVersion({String gradlePath = 'android/build.gradle.kts'}) {
   final content = File(gradlePath).readAsStringSync();
   return parseLibboxVersionFromGradle(content);
+}
+
+/// 从 `macos/flutter_sing_box/Package.swift` 中解析 `libboxVersion`。
+String parseLibboxVersionFromSwiftPackage(String content) {
+  final versions = _swiftLibboxVersionPattern.allMatches(content).map((m) => m.group(1)!).toSet();
+  if (versions.isEmpty) {
+    throw const FormatException('未在 Package.swift 中找到 let libboxVersion = "<version>" 声明');
+  }
+  if (versions.length > 1) {
+    final sorted = versions.toList()..sort();
+    throw FormatException('Package.swift 中存在多个不同的 libboxVersion：${sorted.join(', ')}');
+  }
+  return versions.single;
+}
+
+/// 从 `macos/flutter_sing_box.podspec` 中解析 `libbox_version`。
+String parseLibboxVersionFromPodspec(String content) {
+  final versions = _podspecLibboxVersionPattern.allMatches(content).map((m) => m.group(1)!).toSet();
+  if (versions.isEmpty) {
+    throw const FormatException("未在 podspec 中找到 libbox_version = '<version>' 声明");
+  }
+  if (versions.length > 1) {
+    final sorted = versions.toList()..sort();
+    throw FormatException('podspec 中存在多个不同的 libbox_version：${sorted.join(', ')}');
+  }
+  return versions.single;
 }
 
 /// 从 Go 编译的 `sing-box` 二进制原始字节中提取主模块版本号。

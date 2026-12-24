@@ -5,7 +5,7 @@
 
 [English](https://github.com/clash-sing/flutter_sing_box/blob/main/README.md) | 中文简体
 
-一个基于 [sing-box](https://github.com/SagerNet/sing-box) 的强大 Flutter 插件，sing-box 是一个通用的代理平台。本插件在 Android（arm64-v8a、armeabi-v7a、x86_64）与 Windows（amd64 与 arm64）平台内置 sing-box `1.14.10` 内核。
+一个基于 [sing-box](https://github.com/SagerNet/sing-box) 的强大 Flutter 插件，sing-box 是一个通用的代理平台。本插件在 Android（arm64-v8a、armeabi-v7a、x86_64）与 Windows（amd64 与 arm64）平台内置 sing-box `1.14.10` 内核，并在 macOS 平台通过 Swift Package Manager 集成 `libbox-apple` `1.14.10`。
 
 ## 🚀 使用此插件的项目
 
@@ -22,7 +22,7 @@
   - **内置规则集与私有地址直连**: 打包官方 `geoip-cn.srs` / `geosite-cn.srs`，`init()` 时释放到存储根目录；生成的配置通过 `initial_path` 优先引用本地副本，首次连接不再同步下载规则集（远程副本仍按 `update_interval` 在后台更新），并在所有 Clash 模式（含全局模式）下对私有 IP 目的地址（`ip_is_private`）保持直连以正常访问局域网设备。
 - **订阅获取与解析**: 下载远程订阅（或读取本地订阅文件）并解析为 sing-box 配置——支持原生 JSON、Clash YAML 与 Base64 链接列表。导入时自动预检并跳过内核会拒收的坏节点，通过 `SubscriptionFetchResult.skippedOutbounds`（及 `SingBoxConfigProvider.provideWithSkipped`）返回被跳过的节点与原因；若跳过后无可用代理节点则直接报错并列出原因。解析无副作用：不落盘不落库，订阅档案的持久化由宿主 App 自行负责（`ProfileService.fetchAndParse`）。
 - **Clash API 支持**: 全面支持兼容 Clash 的 API——管理代理与策略组、切换出站节点、测试延迟，并提供基于 WebSocket 的实时日志流与流量流（断线自动重连）。
-- **实时监控**: 在 Android 与 Windows 上通过流（Stream）实时监控日志、代理状态、分组、Clash 模式以及连接状态与流量（上传/下载）。代理生命周期以 `ProxyState` 密封类暴露，其 `ProxyStopped.errMessage` 携带异常停止（启动失败、内核崩溃等）的原因。
+- **实时监控**: 在 Android、Windows 与 macOS 上通过流（Stream）实时监控日志、代理状态、分组、Clash 模式以及连接状态与流量（上传/下载）。代理生命周期以 `ProxyState` 密封类暴露，其 `ProxyStopped.errMessage` 携带异常停止（启动失败、内核崩溃等）的原因。
 - **多协议支持**: 继承 sing-box 对各种协议的支持，包括 Hysteria, TUIC, WireGuard, Shadowsocks 等。
 
 ## 平台支持
@@ -31,7 +31,7 @@
 | :--- |:-------:| :--- |
 | Android |    ✅    | 生产就绪（arm64-v8a / armeabi-v7a / x86_64） |
 | Windows |    ✅    | 生产就绪（amd64 / arm64） |
-| macOS |   🚧    | 开发中 |
+| macOS |    ✅    | 生产就绪（SwiftPM / NetworkExtension） |
 | iOS |    ☐    | 计划中 |
 | Linux |    ☐    | 计划中 |
 
@@ -67,7 +67,7 @@ try {
 }
 ```
 
-> 自 2.0.0 起，Windows 上的启动失败不再从该 Future 抛出——改为通过 `proxyStateStream` 报告（见下文[监听代理状态](#监听代理状态)）。
+> 自 2.0.0 起，Windows 上的启动失败不再从该 Future 抛出——改为通过 `proxyStateStream` 报告（见下文[监听代理状态](#监听代理状态)）。macOS 的生命周期与异常停止上报同样经由 `proxyStateStream` 下发（见 [macOS 平台说明](#macos-平台说明)）。
 
 #### 停止 VPN
 
@@ -83,7 +83,7 @@ FlutterSingBox().connectedStatusStream.listen((status) {
 });
 ```
 
-> Android 与 Windows 均已支持。Windows 端通过 Clash API `/traffic` 推送实时速率与会话累计流量（`memory`、`goroutines` 与连接数字段固定为 `0`）。
+> Android、Windows 与 macOS 均已支持。Windows 端通过 Clash API `/traffic` 推送实时速率与会话累计流量（`memory`、`goroutines` 与连接数字段固定为 `0`）。
 
 #### 监听代理状态
 
@@ -106,7 +106,7 @@ FlutterSingBox().proxyStateStream.listen((state) {
 });
 ```
 
-`ProxyStopped.errMessage` 非 null 表示服务异常停止（启动失败、内核崩溃等）——在 Android 与 Windows 上，它都是启动失败的唯一事实来源。
+`ProxyStopped.errMessage` 非 null 表示服务异常停止（启动失败、内核崩溃等）——在 Android、Windows 与 macOS 上，它都是启动失败的唯一事实来源。
 
 ### Windows 平台说明
 
@@ -118,6 +118,15 @@ FlutterSingBox().proxyStateStream.listen((state) {
 - 通过 `ProxyMode` 提供两种代理模式：`tun`（默认，虚拟网卡整机透明代理）与 `systemProxy`（基于注册表的系统代理：开启前备份原系统代理设置，在断开连接、连接中切回 `tun` 或启动崩溃自愈时自动写回，且不覆盖连接期间被其他软件接管的代理）。mixed 端口首选 `8890`；若被占用（或落在 Windows 系统排除段），插件会依次回退到上次实际生效端口、固定候选端口，最后由操作系统分配空闲端口，并改写 `using_config.json`；系统代理与 Clash API 客户端都跟随实际生效端口。
 - **双架构二进制（amd64 / arm64）**：插件同时打包两种架构的 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe`；`init()` 启动时探测机器的**原生**架构（基于 `GetNativeSystemInfo`）并只释放匹配的一套。应用侧保持 amd64 构建、零改动即可——在 arm64 设备（如骁龙笔记本）上，应用 UI 由 Windows 内置的 x64 模拟层运行，而内核与系统服务以原生 arm64 运行。注意双架构打包会相应增大发布体积。
 - **Helper 自动更新**：helper >= 0.3.0 时，安装或更新服务会把 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe` 部署到 `%ProgramData%\ClashSing\bin`，并在 `deployment.json` 中记录各文件的 sha256。`hasPendingHelperUpdate()` 将该清单与打包资产的摘要对比（同时检查遗留的 `.old` 与服务安装状态；旧版 helper 退回 `.old` + 服务运行中的兼容判定）。`restartService()`（UAC 提权）在部署过期时改走 `install`——部署、重新注册并启动服务，然后等待新清单生效；部署已是最新时则执行普通重启。任何失败（用户拒绝 UAC、超时、重启出错）时返回 `false` 而不抛异常，调用方可继续使用旧服务。
+
+### macOS 平台说明
+
+macOS 端使用原生 `NETunnelProviderManager` + `Libbox.xcframework`（最低部署目标 **macOS 13.0**），通过 Swift Package Manager 从 `https://github.com/singbox-libbox/libbox-apple.git`（`exact: 1.14.10`，支持通过环境变量 `LIBBOX_LOCAL_PACKAGE_PATH` 指向本地包）引入依赖；仓库与 pub.dev 包内不包含二进制 `.xcframework`。
+
+- **宿主与扩展生命周期**：`FlutterSingBoxPlugin` 与 `SingBoxTunnelManager` 管理 VPN 配置与生命周期（`startVpn` / `stopVpn` / 经 `sendProviderMessage` 的 `serviceReload` / `NEVPNStatusDidChange`），并通过 `<AppGroup>/last_tunnel_error.json` 与 `fetchLastDisconnectError()` 双通道上报错误。
+- **实时状态流**：`SingBoxConnector` 通过 `LibboxCommandClient` 连接 `<AppGroup>/command.sock`，向 5 条 EventChannel（`connected_status_event` / `group_event` / `clash_mode_event` / `log_event` / `proxy_state_event`）推送数据。`proxyStateStream` 为广播流，每个新订阅者都会收到当前状态重放。
+- **App Group 共享存储**：Apple 平台上 `init()` 优先查询 `getSharedDirectory`，将 `CoreStorage` 根目录覆写为 App Group 共享容器（未签名时回退到 Documents），自动一次性迁移旧 `Documents/profiles/profile_*.json`，随后释放内置规则集，确保主 App 与 `PacketTunnel` 扩展共享同一目录。
+- **实际端口同步**：在 `init()`、`serviceReload()` 或状态进入 `ProxyStarted` 时，插件会读取 `PacketTunnel` 写入的 `<AppGroup>/effective_ports.json` 并同步至 `CsSettingsStorage`。
 
 ### Android 32 位（armeabi-v7a）构建
 

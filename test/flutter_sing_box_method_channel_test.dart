@@ -1,6 +1,9 @@
+import 'dart:io' as io;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 /// EventChannel 模拟辅助：响应 listen/cancel，并提供向客户端推送事件的能力。
 class _FakeEventChannelHost {
@@ -32,7 +35,7 @@ class _FakeEventChannelHost {
     await _deliver(_codec.encodeSuccessEnvelope(event));
   }
 
-  /// 模拟原生侧 error 事件（对应 Kotlin 侧 EventSink.error(code, message, null)）。
+  /// 模拟原生侧 error 事件（对应原生侧 EventSink.error(code, message, null)）。
   Future<void> emitError(String code, String? message) async {
     await _deliver(_codec.encodeErrorEnvelope(code: code, message: message));
   }
@@ -58,32 +61,167 @@ void main() {
     proxyStateHost.unregister();
   });
 
+  setUp(() {
+    CoreStorage.mockInit();
+    CsSettingsStorage.mockInit();
+  });
+
   group('proxyStateStream', () {
-    test('success 事件按状态名解析', () async {
-      final platform = MethodChannelFlutterSingBox();
+    test('未收到原生事件时 first 立即返回初始 stopped 状态', () async {
+      final platform = MethodChannelFlutterSingBox(isApple: false);
+      expect(await platform.proxyStateStream.first, ProxyState.stopped);
+    });
+
+    test('success 事件按状态名解析，且二次订阅立即重放最近状态', () async {
+      final platform = MethodChannelFlutterSingBox(isApple: false);
       final events = <ProxyState>[];
       final sub = platform.proxyStateStream.listen(events.add);
       await Future<void>.delayed(Duration.zero);
 
       await proxyStateHost.emitSuccess('Started');
       await Future<void>.delayed(Duration.zero);
-      await sub.cancel();
 
-      expect(events, [ProxyState.started]);
+      // 模拟 ExitProxyService 在已有活跃订阅后调用 proxyStateStream.first
+      expect(await platform.proxyStateStream.first, ProxyState.started);
+
+      await sub.cancel();
+      expect(events, [ProxyState.stopped, ProxyState.started]);
     });
 
     test('error 事件的 message 透传为 stopped 的 errMessage', () async {
-      final platform = MethodChannelFlutterSingBox();
+      final platform = MethodChannelFlutterSingBox(isApple: false);
       final events = <ProxyState>[];
       final sub = platform.proxyStateStream.listen(events.add);
       await Future<void>.delayed(Duration.zero);
 
-      // 对应 Android 原生侧 onServiceAlert: error(code: "Stopped", message: 错误信息)
       await proxyStateHost.emitError('Stopped', '启动失败');
       await Future<void>.delayed(Duration.zero);
       await sub.cancel();
 
-      expect(events.single, const ProxyStopped(errMessage: '启动失败'));
+      expect(events, [ProxyState.stopped, const ProxyStopped(errMessage: '启动失败')]);
+    });
+  });
+
+  group('init 与 Apple App Group 交接顺序', () {
+    const channel = MethodChannel('flutter_sing_box_method');
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+    });
+
+    test('Apple 平台先注入 App Group 路径并迁移旧档案，再释放规则集，最后调用原生 init', () async {
+      final legacyDir = await io.Directory.systemTemp.createTemp('fsb_legacy_');
+      final sharedDir = await io.Directory.systemTemp.createTemp('fsb_app_group_');
+      addTearDown(() async {
+        await legacyDir.delete(recursive: true);
+        await sharedDir.delete(recursive: true);
+      });
+      final legacyProfiles = io.Directory(p.join(legacyDir.path, 'profiles'))..createSync();
+      io.File(p.join(legacyProfiles.path, 'profile_1.json')).writeAsStringSync('{"ok":true}');
+
+      final callLog = <String>[];
+      String? storageDirWhenExtracting;
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (MethodCall call) async {
+          callLog.add(call.method);
+          if (call.method == 'getSharedDirectory') return sharedDir.path;
+          return null;
+        },
+      );
+
+      final platform = MethodChannelFlutterSingBox(
+        isApple: true,
+        legacyDocumentsResolver: () async => legacyDir,
+        ruleSetExtractor: () async {
+          callLog.add('extractRuleSets');
+          storageDirWhenExtracting = (await CoreStorage().getStorageDirectory()).path;
+          return true;
+        },
+      );
+
+      await platform.init();
+
+      expect(callLog, ['getSharedDirectory', 'extractRuleSets', 'init']);
+      expect(storageDirWhenExtracting, sharedDir.path);
+      expect(io.File(p.join(sharedDir.path, 'profiles', 'profile_1.json')).existsSync(), isTrue);
+    });
+
+    test('无签名环境 getSharedDirectory 返回 null 时优雅降级不中断 init', () async {
+      final callLog = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (MethodCall call) async {
+          callLog.add(call.method);
+          if (call.method == 'getSharedDirectory') return null;
+          return null;
+        },
+      );
+
+      final platform = MethodChannelFlutterSingBox(
+        isApple: true,
+        ruleSetExtractor: () async {
+          callLog.add('extractRuleSets');
+          return true;
+        },
+      );
+
+      await platform.init();
+
+      expect(callLog, ['getSharedDirectory', 'extractRuleSets', 'init']);
+    });
+
+    test('非 Windows helper 接口返回 false 而非抛 UnimplementedError', () async {
+      final platform = MethodChannelFlutterSingBox(isApple: true);
+      expect(await platform.hasPendingHelperUpdate(), isFalse);
+      expect(await platform.restartService(), isFalse);
+    });
+
+    test('Apple 平台在 init / Started 事件 / serviceReload 时同步 effective_ports.json', () async {
+      final sharedDir = await io.Directory.systemTemp.createTemp('fsb_ports_');
+      addTearDown(() async => sharedDir.delete(recursive: true));
+
+      final portsFile = io.File(p.join(sharedDir.path, 'effective_ports.json'));
+      portsFile.writeAsStringSync('{"mixed":7890,"clashApi":9091}');
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (MethodCall call) async {
+          if (call.method == 'getSharedDirectory') return sharedDir.path;
+          return null;
+        },
+      );
+
+      final platform = MethodChannelFlutterSingBox(
+        isApple: true,
+        legacyDocumentsResolver: () async => sharedDir,
+        ruleSetExtractor: () async => true,
+      );
+
+      await platform.init();
+      expect(CsSettingsStorage().effectiveMixedPort, 7890);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9091);
+
+      // 模拟 PacketTunnel 启动时端口回退到新值并推送 Started
+      portsFile.writeAsStringSync('{"mixed":8891,"clashApi":9092}');
+      final events = <ProxyState>[];
+      final sub = platform.proxyStateStream.listen(events.add);
+      await Future<void>.delayed(Duration.zero);
+      await proxyStateHost.emitSuccess('Started');
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
+      expect(CsSettingsStorage().effectiveMixedPort, 8891);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9092);
+
+      // 模拟 serviceReload 后扩展更新了端口
+      portsFile.writeAsStringSync('{"mixed":8892,"clashApi":9097}');
+      await platform.serviceReload();
+      expect(CsSettingsStorage().effectiveMixedPort, 8892);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9097);
     });
   });
 }

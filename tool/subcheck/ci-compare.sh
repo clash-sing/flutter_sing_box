@@ -22,7 +22,7 @@ esac
 # 下载某个提交对应版本的 sing-box 到 tools/subcheck.py 找内核的位置（.cache/sing-box/v<版本>/sing-box）
 fetch_kernel() {
   local ref="$1" ver dest name
-  ver="$(git -C "$repo" show "${ref}:android/build.gradle.kts" | grep -oE 'libbox:[0-9][0-9.]*' | head -n 1 | cut -d: -f2 || true)"
+  ver="$(git -C "$repo" show "${ref}:android/build.gradle.kts" | grep -oE 'libbox(-android)?:[0-9][0-9.]*' | head -n 1 | cut -d: -f2 || true)"
   if [[ -z "$ver" ]]; then
     echo "读不出 ${ref} 的 libbox 版本（android/build.gradle.kts）" >&2
     exit 1
