@@ -20,7 +20,7 @@ final RegExp _schemaFileNamePattern = RegExp(
 );
 
 final RegExp _libboxDependencyPattern = RegExp(
-  r'com\.github\.singbox-android:libbox:([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)',
+  r'com\.github\.(?:singbox-libbox:libbox-android|singbox-android:libbox):([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)',
 );
 
 final RegExp _swiftLibboxVersionPattern = RegExp(
@@ -63,7 +63,7 @@ String parseLibboxVersionFromGradle(String gradleContent) {
       .toSet();
   if (versions.isEmpty) {
     throw const FormatException(
-      '未在 build.gradle.kts 中找到 com.github.singbox-android:libbox:<version> 依赖声明',
+      '未在 build.gradle.kts 中找到 com.github.singbox-libbox:libbox-android:<version> 依赖声明',
     );
   }
   if (versions.length > 1) {

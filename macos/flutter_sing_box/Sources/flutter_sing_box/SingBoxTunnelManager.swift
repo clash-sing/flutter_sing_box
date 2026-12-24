@@ -13,6 +13,7 @@ final class SingBoxTunnelManager {
     private var statusObserver: NSObjectProtocol?
     private var lastStatus: NEVPNStatus = .invalid
     private var hadActiveAttempt = false
+    private var wasConnected = false
     private var isUserInitiatedStop = false
 
     init(connector: SingBoxConnector, sharedDirectoryURL: URL) {
@@ -200,21 +201,30 @@ final class SingBoxTunnelManager {
         lastStatus = newStatus
 
         switch newStatus {
-        case .connecting, .reasserting:
+        case .connecting:
+            hadActiveAttempt = true
+            wasConnected = false
+            connector.emitProxyState("Starting")
+        case .reasserting:
             hadActiveAttempt = true
             connector.emitProxyState("Starting")
         case .connected:
             hadActiveAttempt = true
+            wasConnected = true
             isUserInitiatedStop = false
             connector.emitProxyState("Started")
             connector.connect()
         case .disconnecting:
-            // 保留 hadActiveAttempt：扩展启动失败时会依次经历 connecting → disconnecting → disconnected
-            connector.emitProxyState("Stopping")
+            // 保留 hadActiveAttempt：扩展启动失败时会依次经历 connecting → disconnecting → disconnected。
+            // 仅已建立连接或用户主动取消时才向外发送 "Stopping"，避免启动失败被误判为「断开出错」。
+            if wasConnected || isUserInitiatedStop {
+                connector.emitProxyState("Stopping")
+            }
         case .disconnected, .invalid:
             connector.disconnect()
             let shouldReportError = emitErrorOnDisconnect && hadActiveAttempt && !isUserInitiatedStop
             hadActiveAttempt = false
+            wasConnected = false
             isUserInitiatedStop = false
             if shouldReportError {
                 reportDisconnectReason(connection: connection)

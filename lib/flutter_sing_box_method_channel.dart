@@ -16,9 +16,11 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
     bool? isApple,
     Future<bool> Function()? ruleSetExtractor,
     Future<io.Directory> Function()? legacyDocumentsResolver,
+    @visibleForTesting String? appleSharedDirectoryOverride,
   }) : _isApple = isApple ?? (io.Platform.isMacOS || io.Platform.isIOS),
        _ruleSetExtractor = ruleSetExtractor ?? (() => RuleSetAssets.ensureExtracted()),
-       _legacyDocumentsResolver = legacyDocumentsResolver ?? getApplicationDocumentsDirectory;
+       _legacyDocumentsResolver = legacyDocumentsResolver ?? getApplicationDocumentsDirectory,
+       _appleSharedDir = appleSharedDirectoryOverride;
 
   /// 注册本实现为平台默认实例（由 dart_plugin_registrant 调用）。
   static void registerWith() {
@@ -28,6 +30,7 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
   final bool _isApple;
   final Future<bool> Function() _ruleSetExtractor;
   final Future<io.Directory> Function() _legacyDocumentsResolver;
+  String? _appleSharedDir;
 
   /// 与原生平台通信的 method channel。
   @visibleForTesting
@@ -45,6 +48,7 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
         final String? sharedDir = await methodChannel.invokeMethod<String>('getSharedDirectory');
         if (sharedDir != null && sharedDir.trim().isNotEmpty) {
           final targetPath = sharedDir.trim();
+          _appleSharedDir = targetPath;
           io.Directory? legacyDir;
           try {
             legacyDir = await _legacyDocumentsResolver();
@@ -68,7 +72,8 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
     } catch (e) {
       debugPrint('释放内置规则集失败(忽略): $e');
     }
-    return await methodChannel.invokeMethod('init');
+    await methodChannel.invokeMethod('init');
+    _syncAppleEffectivePorts();
   }
 
   /// 启动 VPN 服务（转发原生）。
@@ -86,7 +91,29 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
   /// 重载服务配置（转发原生）。
   @override
   Future<void> serviceReload() async {
-    return await methodChannel.invokeMethod('serviceReload');
+    await methodChannel.invokeMethod('serviceReload');
+    _syncAppleEffectivePorts();
+  }
+
+  /// 同步 Apple `PacketTunnel` 扩展写入的 `<AppGroup>/effective_ports.json` 到 [CsSettingsStorage]，
+  /// 供桌面设置页展示「实际生效端口」及节点测速读取 Clash API 实际端口。
+  void _syncAppleEffectivePorts() {
+    if (!_isApple) return;
+    final dirPath = _appleSharedDir;
+    if (dirPath == null || dirPath.isEmpty) return;
+    try {
+      final file = io.File('$dirPath${io.Platform.pathSeparator}effective_ports.json');
+      if (!file.existsSync()) return;
+      final Object? decoded = jsonDecode(file.readAsStringSync());
+      if (decoded is! Map<String, dynamic>) return;
+      final Object? mixed = decoded['mixed'];
+      final Object? clashApi = decoded['clashApi'];
+      final storage = CsSettingsStorage();
+      storage.effectiveMixedPort = mixed is int ? mixed : null;
+      storage.effectiveClashApiPort = clashApi is int ? clashApi : null;
+    } catch (e) {
+      debugPrint('同步 Apple effective_ports.json 失败(忽略): $e');
+    }
   }
 
   /// 设置 Clash 模式（转发原生）。
@@ -227,6 +254,9 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
       (data) {
         debugPrint('proxyStateStream handleData: $data');
         final state = ProxyState.fromName(data.toString());
+        if (state is ProxyStarted) {
+          _syncAppleEffectivePorts();
+        }
         _lastProxyState = state;
         _proxyStateBroadcast?.add(state);
       },

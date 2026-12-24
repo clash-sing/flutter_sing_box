@@ -27,20 +27,27 @@ void main() {
   });
 
   group('parseLibboxVersionFromGradle', () {
-    test('正常提取正式版与预发布版 libbox 版本号', () {
+    test('正常提取正式版、预发布版及历史坐标的 libbox 版本号', () {
       const stableGradle = '''
+dependencies {
+    implementation("com.github.singbox-libbox:libbox-android:1.14.10")
+}
+''';
+      expect(parseLibboxVersionFromGradle(stableGradle), '1.14.10');
+
+      const preReleaseGradle = '''
+dependencies {
+    implementation("com.github.singbox-libbox:libbox-android:1.15.0-beta.1")
+}
+''';
+      expect(parseLibboxVersionFromGradle(preReleaseGradle), '1.15.0-beta.1');
+
+      const legacyGradle = '''
 dependencies {
     implementation("com.github.singbox-android:libbox:1.14.9")
 }
 ''';
-      expect(parseLibboxVersionFromGradle(stableGradle), '1.14.9');
-
-      const preReleaseGradle = '''
-dependencies {
-    implementation("com.github.singbox-android:libbox:1.15.0-beta.1")
-}
-''';
-      expect(parseLibboxVersionFromGradle(preReleaseGradle), '1.15.0-beta.1');
+      expect(parseLibboxVersionFromGradle(legacyGradle), '1.14.9');
     });
 
     test('缺少 libbox 声明时抛出 FormatException', () {
@@ -53,11 +60,41 @@ dependencies {
     test('存在多个不同 libbox 版本时抛出 FormatException', () {
       const conflictGradle = '''
 dependencies {
-    implementation("com.github.singbox-android:libbox:1.14.4")
-    implementation("com.github.singbox-android:libbox:1.14.9")
+    implementation("com.github.singbox-libbox:libbox-android:1.14.4")
+    implementation("com.github.singbox-libbox:libbox-android:1.14.10")
 }
 ''';
       expect(() => parseLibboxVersionFromGradle(conflictGradle), throwsFormatException);
+    });
+  });
+
+  group('parseLibboxVersionFromSwiftPackage 与 parseLibboxVersionFromPodspec', () {
+    test('正常提取 Package.swift 中的 libboxVersion，缺失或冲突时抛 FormatException', () {
+      expect(
+        parseLibboxVersionFromSwiftPackage('let libboxVersion: Version = "1.14.10"'),
+        '1.14.10',
+      );
+      expect(
+        parseLibboxVersionFromSwiftPackage('let libboxVersion = "1.15.0-beta.1"'),
+        '1.15.0-beta.1',
+      );
+      expect(() => parseLibboxVersionFromSwiftPackage('let other = "1.0.0"'), throwsFormatException);
+      expect(
+        () => parseLibboxVersionFromSwiftPackage(
+          'let libboxVersion = "1.14.9"\nlet libboxVersion = "1.14.10"',
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('正常提取 podspec 中的 libbox_version，缺失或冲突时抛 FormatException', () {
+      expect(parseLibboxVersionFromPodspec("libbox_version = '1.14.10'"), '1.14.10');
+      expect(parseLibboxVersionFromPodspec("libbox_version = '1.15.0-beta.1'"), '1.15.0-beta.1');
+      expect(() => parseLibboxVersionFromPodspec("s.version = '4.2.3'"), throwsFormatException);
+      expect(
+        () => parseLibboxVersionFromPodspec("libbox_version = '1.14.9'\nlibbox_version = '1.14.10'"),
+        throwsFormatException,
+      );
     });
   });
 

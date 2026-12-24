@@ -61,7 +61,10 @@ void main() {
     proxyStateHost.unregister();
   });
 
-  setUp(CoreStorage.mockInit);
+  setUp(() {
+    CoreStorage.mockInit();
+    CsSettingsStorage.mockInit();
+  });
 
   group('proxyStateStream', () {
     test('未收到原生事件时 first 立即返回初始 stopped 状态', () async {
@@ -176,6 +179,49 @@ void main() {
       final platform = MethodChannelFlutterSingBox(isApple: true);
       expect(await platform.hasPendingHelperUpdate(), isFalse);
       expect(await platform.restartService(), isFalse);
+    });
+
+    test('Apple 平台在 init / Started 事件 / serviceReload 时同步 effective_ports.json', () async {
+      final sharedDir = await io.Directory.systemTemp.createTemp('fsb_ports_');
+      addTearDown(() async => sharedDir.delete(recursive: true));
+
+      final portsFile = io.File(p.join(sharedDir.path, 'effective_ports.json'));
+      portsFile.writeAsStringSync('{"mixed":7890,"clashApi":9091}');
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (MethodCall call) async {
+          if (call.method == 'getSharedDirectory') return sharedDir.path;
+          return null;
+        },
+      );
+
+      final platform = MethodChannelFlutterSingBox(
+        isApple: true,
+        legacyDocumentsResolver: () async => sharedDir,
+        ruleSetExtractor: () async => true,
+      );
+
+      await platform.init();
+      expect(CsSettingsStorage().effectiveMixedPort, 7890);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9091);
+
+      // 模拟 PacketTunnel 启动时端口回退到新值并推送 Started
+      portsFile.writeAsStringSync('{"mixed":8891,"clashApi":9092}');
+      final events = <ProxyState>[];
+      final sub = platform.proxyStateStream.listen(events.add);
+      await Future<void>.delayed(Duration.zero);
+      await proxyStateHost.emitSuccess('Started');
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
+      expect(CsSettingsStorage().effectiveMixedPort, 8891);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9092);
+
+      // 模拟 serviceReload 后扩展更新了端口
+      portsFile.writeAsStringSync('{"mixed":8892,"clashApi":9097}');
+      await platform.serviceReload();
+      expect(CsSettingsStorage().effectiveMixedPort, 8892);
+      expect(CsSettingsStorage().effectiveClashApiPort, 9097);
     });
   });
 }
