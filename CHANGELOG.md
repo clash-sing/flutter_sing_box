@@ -1,3 +1,9 @@
+## Unreleased
+
+### Performance
+
+* Android：没有人监听 `connectedStatusStream` 时，不再连接内核的状态推送。此前服务启动后就一直连着，内核每秒推送一次流量状态，App 在后台或关屏时也要接收和处理。取消监听就断开，重新监听就连上；一直监听的 App 行为不变
+
 ## 4.2.3
 
 ### Fixes
