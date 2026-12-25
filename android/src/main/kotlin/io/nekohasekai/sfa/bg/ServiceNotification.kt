@@ -84,6 +84,9 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     /** 「已换到 …」显示到什么时候（开机后的毫秒数）。 */
     private var noticeUntil = 0L
 
+    /** 订阅名。 */
+    private var profileName = "sing-box"
+
     private val notificationBuilder by lazy {
         NotificationCompat.Builder(service, notificationChannel).setShowWhen(false).setOngoing(true)
             .setContentTitle("Clash Sing").setOnlyAlertOnce(true)
@@ -102,7 +105,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
 
     /**
      * 按钮：断开；App 给了文字、连上以后再加一颗换节点——能直接换时是「下一个节点」，不能时是「选节点」
-     * （打开 App），标题旁边写现在用的节点。直连模式不经过节点，这两样都没有。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
+     * （打开 App），标题换成现在用的节点。直连模式不经过节点，标题是订阅名，也没有第二颗按钮。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
      */
     private fun syncActions() {
         val raw = SettingsManager.notificationLabels
@@ -113,7 +116,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
         actionsKey = key
         val texts = NotificationLabels.parse(raw)
         labels = texts
-        notificationBuilder.setSubText(node?.let { texts?.nodeName(it) })
+        setTitle(node?.let { texts?.nodeName(it) })
         notificationBuilder.clearActions()
         notificationBuilder.addAction(
             0,
@@ -129,6 +132,11 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
                 .putExtra(EXTRA_CHOOSE_NODE, true)
             notificationBuilder.addAction(0, texts.chooseNode, PendingIntent.getActivity(service, 1, open, flags))
         }
+    }
+
+    /** 有节点时标题写节点、副标题写订阅名：副标题在有的系统上不显示，只放次要的。 */
+    private fun setTitle(node: String?) {
+        notificationBuilder.setContentTitle(node ?: profileName).setSubText(profileName.takeIf { node != null })
     }
 
     private fun broadcast(action: String): PendingIntent =
@@ -161,11 +169,12 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             else -> null
         }
         synchronized(this) {
+            profileName = lastProfileName.takeIf { it.isNotBlank() } ?: "sing-box"
+            actionsKey = null
             syncActions()
             service.startForeground(
                 notificationId,
                 notificationBuilder
-                    .setContentTitle(lastProfileName.takeIf { it.isNotBlank() } ?: "sing-box")
                     .setContentText(content ?: service.getString(contentTextId)).build(),
             )
         }
@@ -219,9 +228,10 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             if (!receiverRegistered) return
             val texts = labels ?: return
             noticeUntil = SystemClock.elapsedRealtime() + SWITCHED_NOTICE_MS
+            setTitle(texts.nodeName(switched))
             PluginManager.notification.notify(
                 notificationId,
-                notificationBuilder.setSubText(texts.nodeName(switched)).setContentText(texts.switched(switched)).build(),
+                notificationBuilder.setContentText(texts.switched(switched)).build(),
             )
         }
     }

@@ -19,12 +19,13 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** 断开以后，内核的回调不能把前台通知又发出来。 */
+/** 断开以后，内核的回调不能把前台通知又发出来；节点名写在标题上。 */
 internal class ServiceNotificationTest {
 
     /** 通知栏上依次发生的事。 */
     private val events = Collections.synchronizedList(mutableListOf<String>())
     private val service = Mockito.mock(Service::class.java)
+    private val builder = Mockito.mock(NotificationCompat.Builder::class.java, Mockito.RETURNS_SELF)
     private val notification = notification()
 
     @AfterTest
@@ -58,6 +59,15 @@ internal class ServiceNotificationTest {
         assertEquals(listOf("去掉", "去掉"), events)
     }
 
+    // 副标题在有的系统上不显示，节点名不能只写在那里
+    @Test
+    fun updateGroups_afterSwitch_putsNodeInTitle_andProfileInSubText() {
+        withClock({}) { notification.updateGroups(mutableListOf()) }
+
+        Mockito.verify(builder).setContentTitle("node-b")
+        Mockito.verify(builder).setSubText("example")
+    }
+
     private fun withClock(onRead: () -> Unit, block: () -> Unit) {
         Mockito.mockStatic(SystemClock::class.java).use { clock ->
             clock.`when`<Long> { SystemClock.elapsedRealtime() }.thenAnswer {
@@ -77,7 +87,6 @@ internal class ServiceNotificationTest {
         Mockito.doAnswer { events += "去掉" }.`when`(service).stopForeground(anyBoolean())
         val switcher = Mockito.mock(NodeSwitcher::class.java)
         Mockito.`when`(switcher.updateGroup(any())).thenReturn("node-b")
-        val builder = Mockito.mock(NotificationCompat.Builder::class.java, Mockito.RETURNS_SELF)
         return Mockito.mock(ServiceNotification::class.java, Mockito.CALLS_REAL_METHODS).apply {
             set("service", service)
             set("commandClient", Mockito.mock(CommandClient::class.java))
@@ -87,6 +96,7 @@ internal class ServiceNotificationTest {
             set("labels", NotificationLabels("Stop", "Next", "Choose", "Switched to {node}", "Starting", "Started", "Status"))
             set("notificationBuilder\$delegate", lazyOf(builder))
             set("receiverRegistered", true)
+            set("profileName", "example")
         }
     }
 
