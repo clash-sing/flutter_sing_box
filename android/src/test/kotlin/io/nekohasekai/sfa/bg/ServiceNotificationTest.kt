@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import com.clashsing.flutter_sing_box.R
 import com.clashsing.flutter_sing_box.cs.NodeSwitcher
 import com.clashsing.flutter_sing_box.cs.PluginManager
 import com.clashsing.flutter_sing_box.cs.models.ClientGroup
@@ -138,6 +139,13 @@ internal class ServiceNotificationTest {
         Mockito.verify(builder).setSubText("example")
     }
 
+    // 连接中服务不接受停止的请求：按钮放在那里点了没有反应
+    @Test
+    fun whileStarting_noButtons_untilStarted() {
+        assertEquals(emptyList(), buttons { notification.show("example", R.string.status_starting) }, "连接中")
+        assertEquals(listOf("Stop"), buttons { notification.show("example", R.string.status_started) }, "连上以后")
+    }
+
     // 分组比模式先到或后到，标题都要写直连
     @Test
     fun directMode_isInTitle_evenBeforeGroupsArrive() {
@@ -189,21 +197,24 @@ internal class ServiceNotificationTest {
     }
 
     /** 重写一次按钮，返回写上去的文字。只替换这条路径用到的 Android 和 MMKV 方法。 */
-    private fun buttons(): List<Any?> {
+    private fun buttons(
+        update: () -> Unit = {
+            ServiceNotification::class.java.getDeclaredMethod("syncActions")
+                .apply { isAccessible = true }.invoke(notification)
+        },
+    ): List<Any?> {
         val pending = Mockito.mock(PendingIntent::class.java)
         val returnsSelf = Mockito.withSettings().defaultAnswer(Mockito.RETURNS_SELF)
         Mockito.clearInvocations(builder)
         Mockito.mockStatic(MMKV::class.java) { mmkv }.use {
             Mockito.mockStatic(PendingIntent::class.java) { pending }.use {
                 Mockito.mockConstruction(Intent::class.java, returnsSelf).use {
-                    Mockito.mockSingleton(PluginManager).use {
-                        ServiceNotification::class.java.getDeclaredMethod("syncActions")
-                            .apply { isAccessible = true }.invoke(notification)
-                    }
+                    Mockito.mockSingleton(PluginManager).use { update() }
                 }
             }
         }
-        return Mockito.mockingDetails(builder).invocations
+        val calls = Mockito.mockingDetails(builder).invocations.toList()
+        return calls.drop(calls.indexOfLast { it.method.name == "clearActions" } + 1)
             .filter { it.method.name == "addAction" }.map { it.arguments[1] }
     }
 

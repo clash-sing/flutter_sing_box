@@ -176,6 +176,8 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             profileName = lastProfileName.takeIf { it.isNotBlank() } ?: "sing-box"
             actionsKey = null
             syncActions()
+            // 连接中服务不接受停止的请求（见 BoxService.stopService），先不放按钮，连上以后再加
+            if (contentTextId == R.string.status_starting) notificationBuilder.clearActions()
             service.startForeground(
                 notificationId,
                 notificationBuilder
