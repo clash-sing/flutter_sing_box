@@ -105,7 +105,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
 
     /**
      * 按钮：断开；App 给了文字、连上以后再加一颗换节点——能直接换时是「下一个节点」，不能时是「选节点」
-     * （打开 App），标题换成现在走的节点。直连模式不经过节点，标题写直连，也没有第二颗按钮；默认出站不是分组的订阅标题也是订阅名。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
+     * （打开 App），标题换成现在走的节点。直连模式不经过节点，标题写直连，也没有第二颗按钮；其它模式下，默认出站不是分组的订阅标题写订阅名。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
      */
     private fun syncActions() {
         val raw = SettingsManager.notificationLabels
