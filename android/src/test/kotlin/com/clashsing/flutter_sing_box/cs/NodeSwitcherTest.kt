@@ -3,7 +3,9 @@ package com.clashsing.flutter_sing_box.cs
 import com.clashsing.flutter_sing_box.cs.models.ClientGroup
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** 通知栏「下一个节点」：换到默认组里的哪个节点，换成以后报哪个名字。 */
 internal class NodeSwitcherTest {
@@ -101,5 +103,18 @@ internal class NodeSwitcherTest {
         switcher.updateMode("Rule")
         switcher.updateGroup(group("", *mixed))
         assertNull(switcher.current)
+    }
+
+    // 默认出站是直连或单个节点的订阅没有默认组，但还能打开 App 选别的分组
+    @Test
+    fun canChoose_onceGroupsArrive_evenWithoutDefaultGroup_butNotInDirectMode() {
+        assertFalse(switcher.canChoose, "分组还没到")
+        switcher.updateGroup(null)
+        assertTrue(switcher.canChoose, "没有默认组")
+        switcher.updateMode("Direct")
+        assertFalse(switcher.canChoose, "直连不经过节点")
+        switcher.updateMode("Rule")
+        switcher.reset()
+        assertFalse(switcher.canChoose, "断开以后")
     }
 }

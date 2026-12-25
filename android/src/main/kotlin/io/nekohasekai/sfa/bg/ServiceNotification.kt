@@ -105,12 +105,12 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
 
     /**
      * 按钮：断开；App 给了文字、连上以后再加一颗换节点——能直接换时是「下一个节点」，不能时是「选节点」
-     * （打开 App），标题换成现在用的节点。直连模式不经过节点，标题是订阅名，也没有第二颗按钮。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
+     * （打开 App），标题换成现在用的节点。直连模式不经过节点，标题是订阅名，也没有第二颗按钮；默认出站不是分组的订阅标题也是订阅名。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
      */
     private fun syncActions() {
         val raw = SettingsManager.notificationLabels
         val node = if (raw != null && receiverRegistered) switcher.current else null
-        val canSwitch = if (node != null) switcher.next != null else null
+        val canSwitch = if (raw != null && receiverRegistered && switcher.canChoose) switcher.next != null else null
         val key = Triple(raw, canSwitch, node)
         if (key == actionsKey) return
         actionsKey = key
@@ -223,9 +223,10 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
 
     override fun updateGroups(newGroups: MutableList<OutboundGroup>) {
         val tag = defaultGroup()
-        val switched = switcher.updateGroup(newGroups.firstOrNull { it.tag == tag }?.let(::ClientGroup)) ?: return
+        val group = newGroups.firstOrNull { it.tag == tag }?.let(::ClientGroup)
         synchronized(this) {
             if (!receiverRegistered) return
+            val switched = switcher.updateGroup(group) ?: return
             val texts = labels ?: return
             noticeUntil = SystemClock.elapsedRealtime() + SWITCHED_NOTICE_MS
             setTitle(texts.nodeName(switched))
@@ -259,7 +260,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             val registered = receiverRegistered
             receiverRegistered = false
             // 服务可能不销毁、接着连别的订阅：不清掉的话，新分组到达之前标题写的是旧节点
-            switcher.updateGroup(null)
+            switcher.reset()
             ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
             if (registered) service.unregisterReceiver(this)
         }

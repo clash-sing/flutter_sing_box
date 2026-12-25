@@ -20,6 +20,7 @@ import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 /** 断开以后，内核的回调不能把前台通知又发出来；节点名写在标题上。 */
@@ -81,6 +82,16 @@ internal class ServiceNotificationTest {
 
         assertNull(switcher.current, "断开以后还留着上一份订阅的节点")
         assertNull(switcher.updateGroup(group("node-b")), "断开以后还留着没换完的请求")
+    }
+
+    // 断开的同时回调可能已经在执行，不能把上一份订阅的分组写回来
+    @Test
+    fun updateGroups_afterClose_doesNotReachSwitcher() {
+        val switcher = switcherOnNodeA()
+        notification.close()
+        withClock({}) { notification.updateGroups(mutableListOf()) }
+
+        assertFalse(switcher.canChoose, "断开以后又收下了分组")
     }
 
     // 亮屏后还是同一份订阅，标题要接着写这个节点

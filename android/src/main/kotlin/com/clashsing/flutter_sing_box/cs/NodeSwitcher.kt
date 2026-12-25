@@ -16,6 +16,7 @@ internal class NodeSwitcher(private val notNodeWords: () -> List<String>) {
     }
 
     private var group: ClientGroup? = null
+    private var groupsArrived = false
     private var direct = false
 
     /** 点了「下一个节点」、内核还没换过去：从哪个节点换到哪个。 */
@@ -25,6 +26,18 @@ internal class NodeSwitcher(private val notNodeWords: () -> List<String>) {
     @get:Synchronized
     val current: String?
         get() = group?.selected?.takeIf { it.isNotEmpty() && !direct }
+
+    /** 分组到了，也不是直连模式：打开 App 能选节点。默认出站不是分组的订阅没有 [current]，也能选。 */
+    @get:Synchronized
+    val canChoose: Boolean
+        get() = groupsArrived && !direct
+
+    /** 断开以后忘掉这份订阅的分组。 */
+    @Synchronized
+    fun reset() {
+        updateGroup(null)
+        groupsArrived = false
+    }
 
     /**
      * 下一个节点。没有可换的时候是 null：正在用的不是默认组里直接选中的节点，只有一个节点，
@@ -41,10 +54,11 @@ internal class NodeSwitcher(private val notNodeWords: () -> List<String>) {
             return if (index < 0 || nodes.size < 2) null else nodes[(index + 1) % nodes.size]
         }
 
-    /** 更新默认组。刚按 [request] 换好时返回换到的节点，只返回一次；在别处换的不算。 */
+    /** 更新默认组，订阅没有默认组时是 null。刚按 [request] 换好时返回换到的节点，只返回一次；在别处换的不算。 */
     @Synchronized
     fun updateGroup(newGroup: ClientGroup?): String? {
         group = newGroup
+        groupsArrived = true
         val (from, to) = switching ?: return null
         val selected = newGroup?.selected
         if (selected == from) return null
