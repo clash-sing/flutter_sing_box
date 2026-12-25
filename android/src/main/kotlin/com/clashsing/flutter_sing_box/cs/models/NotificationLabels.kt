@@ -12,13 +12,17 @@ internal data class NotificationLabels(
     val nextNode: String,
     val chooseNode: String,
     val switchedTo: String,
+    val starting: String,
+    val started: String,
+    val channel: String,
     val hiddenInNodeName: List<String> = emptyList(),
 ) {
     /** 换好节点以后的提示。 */
-    fun switched(node: String): String {
-        val name = hiddenInNodeName.fold(node) { name, hidden -> name.replace(hidden, "") }.trim()
-        return switchedTo.replace("{node}", name)
-    }
+    fun switched(node: String): String = switchedTo.replace("{node}", nodeName(node))
+
+    /** 通知上写的节点名，去掉 [hiddenInNodeName]。 */
+    fun nodeName(node: String): String =
+        hiddenInNodeName.fold(node) { name, hidden -> name.replace(hidden, "") }.trim()
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true }

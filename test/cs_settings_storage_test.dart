@@ -65,6 +65,9 @@ void main() {
           nextNode: '换一个',
           chooseNode: '选节点',
           switchedTo: '已换到 {node}',
+          starting: '连接中',
+          started: '已连接',
+          channel: '连接状态',
           hiddenInNodeName: ['X'],
         ),
       );
@@ -73,12 +76,23 @@ void main() {
         'nextNode': '换一个',
         'chooseNode': '选节点',
         'switchedTo': '已换到 {node}',
+        'starting': '连接中',
+        'started': '已连接',
+        'channel': '连接状态',
         'hiddenInNodeName': ['X'],
       });
     });
 
     test('设为 null 后清掉', () {
-      const labels = NotificationLabels(stop: 'a', nextNode: 'b', chooseNode: 'c', switchedTo: 'd');
+      const labels = NotificationLabels(
+        stop: 'a',
+        nextNode: 'b',
+        chooseNode: 'c',
+        switchedTo: 'd',
+        starting: 'e',
+        started: 'f',
+        channel: 'g',
+      );
       CsSettingsStorage().setNotificationLabels(labels);
       CsSettingsStorage().setNotificationLabels(null);
       expect(CsSettingsStorage.storage.getString('notification_labels'), isNull);

@@ -69,13 +69,14 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             listOf(CommandClient.ConnectionType.Groups, CommandClient.ConnectionType.ClashMode),
             this,
         )
-    private val switcher = NodeSwitcher(ProfileManager::getDefaultGroup)
+    private val switcher = NodeSwitcher()
+    private val defaultGroup: () -> String? = ProfileManager::getDefaultGroup
 
     @Volatile
     private var receiverRegistered = false
 
-    /** 通知上现在的按钮是按什么排的（文字的原文，能不能直接换）；没变时不重排。 */
-    private var actionsKey: Pair<String?, Boolean?>? = null
+    /** 通知上现在的按钮和节点名是按什么写的（文字的原文，能不能直接换，节点）；没变时不重写。 */
+    private var actionsKey: Triple<String?, Boolean?, String?>? = null
     private var labels: NotificationLabels? = null
 
     /** 「已换到 …」显示到什么时候（开机后的毫秒数）。 */
@@ -99,16 +100,18 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
 
     /**
      * 按钮：断开；App 给了文字、连上以后再加一颗换节点——能直接换时是「换一个」，不能时是「选节点」
-     * （打开 App）。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
+     * （打开 App），标题旁边写现在用的节点。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
      */
     private fun syncActions() {
         val raw = SettingsManager.notificationLabels
         val canSwitch = if (raw != null && receiverRegistered) switcher.next != null else null
-        val key = raw to canSwitch
+        val node = if (canSwitch != null) switcher.current else null
+        val key = Triple(raw, canSwitch, node)
         if (key == actionsKey) return
         actionsKey = key
         val texts = NotificationLabels.parse(raw)
         labels = texts
+        notificationBuilder.setSubText(node?.let { texts?.nodeName(it) })
         notificationBuilder.clearActions()
         notificationBuilder.addAction(
             0,
@@ -140,14 +143,20 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     }
 
     fun show(lastProfileName: String, @StringRes contentTextId: Int) {
+        val texts = NotificationLabels.parse(SettingsManager.notificationLabels)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             PluginManager.notification.createNotificationChannel(
                 NotificationChannel(
                     notificationChannel,
-                    "Service Notifications",
+                    texts?.channel ?: "Service Notifications",
                     NotificationManager.IMPORTANCE_LOW,
                 ),
             )
+        }
+        val content = when (contentTextId) {
+            R.string.status_starting -> texts?.starting
+            R.string.status_started -> texts?.started
+            else -> null
         }
         synchronized(this) {
             syncActions()
@@ -155,7 +164,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
                 notificationId,
                 notificationBuilder
                     .setContentTitle(lastProfileName.takeIf { it.isNotBlank() } ?: "sing-box")
-                    .setContentText(service.getString(contentTextId)).build(),
+                    .setContentText(content ?: service.getString(contentTextId)).build(),
             )
         }
     }
@@ -202,12 +211,16 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     }
 
     override fun updateGroups(newGroups: MutableList<OutboundGroup>) {
-        val switched = switcher.updateGroups(newGroups.map(::ClientGroup)) ?: return
+        val tag = defaultGroup()
+        val switched = switcher.updateGroup(newGroups.firstOrNull { it.tag == tag }?.let(::ClientGroup)) ?: return
         synchronized(this) {
             if (!receiverRegistered) return
-            val text = labels?.switched(switched) ?: return
+            val texts = labels ?: return
             noticeUntil = SystemClock.elapsedRealtime() + SWITCHED_NOTICE_MS
-            PluginManager.notification.notify(notificationId, notificationBuilder.setContentText(text).build())
+            PluginManager.notification.notify(
+                notificationId,
+                notificationBuilder.setSubText(texts.nodeName(switched)).setContentText(texts.switched(switched)).build(),
+            )
         }
     }
 

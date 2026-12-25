@@ -7,6 +7,9 @@ class NotificationLabels {
     required this.nextNode,
     required this.chooseNode,
     required this.switchedTo,
+    required this.starting,
+    required this.started,
+    required this.channel,
     this.hiddenInNodeName = const [],
   });
 
@@ -23,7 +26,14 @@ class NotificationLabels {
   /// 换好以后的提示，`{node}` 换成节点名。
   final String switchedTo;
 
-  /// 提示里的节点名不显示的文字。
+  /// 正在启动、已启动（还没有网速可写时）的正文。
+  final String starting;
+  final String started;
+
+  /// 系统通知设置里这一类通知的名字。
+  final String channel;
+
+  /// 节点名里不显示的文字。
   final List<String> hiddenInNodeName;
 
   Map<String, dynamic> toJson() => {
@@ -31,6 +41,9 @@ class NotificationLabels {
     'nextNode': nextNode,
     'chooseNode': chooseNode,
     'switchedTo': switchedTo,
+    'starting': starting,
+    'started': started,
+    'channel': channel,
     'hiddenInNodeName': hiddenInNodeName,
   };
 }

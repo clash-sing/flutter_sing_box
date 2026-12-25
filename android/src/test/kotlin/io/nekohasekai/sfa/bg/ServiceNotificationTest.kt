@@ -12,7 +12,6 @@ import io.nekohasekai.sfa.utils.CommandClient
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyInt
-import org.mockito.ArgumentMatchers.anyList
 import org.mockito.Mockito
 import java.util.Collections
 import kotlin.concurrent.thread
@@ -77,14 +76,15 @@ internal class ServiceNotificationTest {
         Mockito.doAnswer { events += "发布" }.`when`(manager).notify(anyInt(), any())
         Mockito.doAnswer { events += "去掉" }.`when`(service).stopForeground(anyBoolean())
         val switcher = Mockito.mock(NodeSwitcher::class.java)
-        Mockito.`when`(switcher.updateGroups(anyList())).thenReturn("node-b")
+        Mockito.`when`(switcher.updateGroup(any())).thenReturn("node-b")
         val builder = Mockito.mock(NotificationCompat.Builder::class.java, Mockito.RETURNS_SELF)
         return Mockito.mock(ServiceNotification::class.java, Mockito.CALLS_REAL_METHODS).apply {
             set("service", service)
             set("commandClient", Mockito.mock(CommandClient::class.java))
             set("nodeClient", Mockito.mock(CommandClient::class.java))
             set("switcher", switcher)
-            set("labels", NotificationLabels("Stop", "Next", "Choose", "Switched to {node}"))
+            set("defaultGroup", { "proxy" })
+            set("labels", NotificationLabels("Stop", "Next", "Choose", "Switched to {node}", "Starting", "Started", "Status"))
             set("notificationBuilder\$delegate", lazyOf(builder))
             set("receiverRegistered", true)
         }
