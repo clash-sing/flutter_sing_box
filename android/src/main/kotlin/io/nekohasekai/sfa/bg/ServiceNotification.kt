@@ -194,6 +194,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
         val content =
             Libbox.formatBytes(status.uplink) + "/s ↑\t" + Libbox.formatBytes(status.downlink) + "/s ↓"
         synchronized(this) {
+            if (!receiverRegistered) return
             syncActions()
             if (SystemClock.elapsedRealtime() >= noticeUntil) notificationBuilder.setContentText(content)
             PluginManager.notification.notify(notificationId, notificationBuilder.build())
@@ -228,10 +229,12 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
 
     fun close() {
         disconnect()
-        ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        if (receiverRegistered) {
-            service.unregisterReceiver(this)
+        // 断开连接时，回调可能已经在执行。和回调用同一把锁：去掉通知以后，回调不会再把它发出来
+        synchronized(this) {
+            val registered = receiverRegistered
             receiverRegistered = false
+            ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            if (registered) service.unregisterReceiver(this)
         }
     }
 }
