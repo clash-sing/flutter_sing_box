@@ -20,8 +20,9 @@ class NotificationLabels {
   /// 换到默认组的下一个节点。
   final String nextNode;
 
-  /// 没有下一个可换时（正在用自动选择、只有一个节点、直连模式）代替 [nextNode]：打开 App，
+  /// 没有下一个可换时（正在用自动选择、只有一个节点）代替 [nextNode]：打开 App，
   /// 启动 intent 带 Boolean extra `com.clashsing.flutter_sing_box.CHOOSE_NODE`。
+  /// 直连模式时没有这颗按钮。
   final String chooseNode;
 
   /// 换好以后的提示，`{node}` 换成节点名。
