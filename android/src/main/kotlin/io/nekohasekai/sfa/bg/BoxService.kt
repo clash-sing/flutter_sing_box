@@ -439,7 +439,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 PendingIntent.getActivity(
                     service,
                     0,
-                    PluginManager.launchIntent.apply {
+                    Intent(PluginManager.launchIntent).apply {
                         setAction(Action.OPEN_URL).setData(Uri.parse(notification.openURL))
                         setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                     },
