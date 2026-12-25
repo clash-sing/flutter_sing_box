@@ -169,6 +169,8 @@ class CsSettingsStorage {
 
   /// Android 通知栏的文字。写入后通知栏多一颗换节点的按钮，运行中改了会自动跟上；
   /// null（默认）时只有「Stop」。换节点还要用 `CoreStorage.setDefaultGroup` 给出默认代理组。
+  ///
+  /// 要在连接之前写好：连上以后才第一次写入时，先显示「选节点」，下一次亮屏或重新连接后才能直接换。
   void setNotificationLabels(NotificationLabels? labels) {
     if (labels == null) {
       storage.removeValue(_Keys.notificationLabels);
