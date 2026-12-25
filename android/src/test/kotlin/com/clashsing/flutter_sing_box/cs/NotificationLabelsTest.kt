@@ -11,12 +11,13 @@ internal class NotificationLabelsTest {
     @Test
     fun parsesWhatDartWrites() {
         val labels = NotificationLabels.parse(
-            """{"stop":"断开","nextNode":"换一个","chooseNode":"选节点","switchedTo":"已换到 {node}","hiddenInNodeName":["🇹🇼"],"starting":"连接中","started":"已连接","channel":"连接状态"}""",
+            """{"stop":"断开","nextNode":"下一个节点","chooseNode":"选节点","switchedTo":"已换到 {node}","hiddenInNodeName":["🇹🇼"],"starting":"连接中","started":"已连接","channel":"连接状态","notNodeWords":["剩余流量"]}""",
         )!!
         assertEquals("断开", labels.stop)
         assertEquals("已换到 node-a", labels.switched("node-a"))
         assertEquals("已换到 node-a", labels.switched("🇹🇼 node-a"))
         assertEquals("node-a", labels.nodeName("🇹🇼 node-a"))
+        assertEquals(listOf("剩余流量"), labels.notNodeWords)
         assertEquals(listOf("连接中", "已连接", "连接状态"), listOf(labels.starting, labels.started, labels.channel))
     }
 

@@ -14,7 +14,7 @@ object ProfileManager {
         return mmkv.decodeString(Keys.SELECTED_PROFILE_NAME)
     }
 
-    // Dart 侧经 CoreStorage.setDefaultGroup 写入的交接键,通知栏「换一个」在这个组里换
+    // Dart 侧经 CoreStorage.setDefaultGroup 写入的交接键,通知栏「下一个节点」在这个组里换
     fun getDefaultGroup(): String? {
         return mmkv.decodeString(Keys.DEFAULT_GROUP)
     }

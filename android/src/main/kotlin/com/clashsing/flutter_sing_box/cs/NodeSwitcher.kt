@@ -3,12 +3,13 @@ package com.clashsing.flutter_sing_box.cs
 import com.clashsing.flutter_sing_box.cs.models.ClientGroup
 
 /**
- * 通知栏「换一个」：默认组里按订阅顺序的下一个节点。
+ * 通知栏「下一个节点」：默认组里按订阅顺序的下一个节点。
  *
- * 只在真实节点里换，跳过自动选择、子分组、直连和拒绝，到最后以后回到第一个。
+ * 只在真实节点里换，跳过自动选择、子分组、直连和拒绝，也跳过名字里带 [notNodeWords] 的
+ * （订阅里写剩余流量、到期时间的条目），到最后以后回到第一个。
  * 分组和模式由内核推送过来，方法在不同的线程上调用。
  */
-internal class NodeSwitcher {
+internal class NodeSwitcher(private val notNodeWords: () -> List<String>) {
 
     private companion object {
         val NOT_NODES = setOf("selector", "urltest", "direct", "block")
@@ -17,7 +18,7 @@ internal class NodeSwitcher {
     private var group: ClientGroup? = null
     private var direct = false
 
-    /** 点了「换一个」、内核还没换过去：从哪个节点换到哪个。 */
+    /** 点了「下一个节点」、内核还没换过去：从哪个节点换到哪个。 */
     private var switching: Pair<String, String>? = null
 
     /** 默认组现在选中的：节点，或者自动选择那一组。直连模式不经过节点，是 null。 */
@@ -33,7 +34,9 @@ internal class NodeSwitcher {
     val next: String?
         get() {
             val current = group?.takeIf { it.selectable && !direct } ?: return null
+            val words = notNodeWords()
             val nodes = current.items.filter { it.type !in NOT_NODES }.map { it.tag }
+                .filter { tag -> words.none { tag.contains(it, ignoreCase = true) } }
             val index = nodes.indexOf(current.selected)
             return if (index < 0 || nodes.size < 2) null else nodes[(index + 1) % nodes.size]
         }

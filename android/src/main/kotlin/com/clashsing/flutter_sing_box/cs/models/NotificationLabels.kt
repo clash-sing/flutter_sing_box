@@ -16,6 +16,7 @@ internal data class NotificationLabels(
     val started: String,
     val channel: String,
     val hiddenInNodeName: List<String> = emptyList(),
+    val notNodeWords: List<String> = emptyList(),
 ) {
     /** 换好节点以后的提示。 */
     fun switched(node: String): String = switchedTo.replace("{node}", nodeName(node))

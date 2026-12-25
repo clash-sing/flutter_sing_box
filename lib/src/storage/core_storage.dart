@@ -106,7 +106,7 @@ class CoreStorage {
     storage.setString(_Keys.selectedProfileName, name);
   }
 
-  /// 写交接键：默认代理组的 tag（Android 通知栏的「换一个」在这个组里换，见 [NotificationLabels]）。
+  /// 写交接键：默认代理组的 tag（Android 通知栏的「下一个节点」在这个组里换，见 [NotificationLabels]）。
   void setDefaultGroup(String tag) {
     storage.setString(_Keys.defaultGroup, tag);
   }

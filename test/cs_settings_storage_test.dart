@@ -62,24 +62,26 @@ void main() {
       CsSettingsStorage().setNotificationLabels(
         const NotificationLabels(
           stop: '断开',
-          nextNode: '换一个',
+          nextNode: '下一个节点',
           chooseNode: '选节点',
           switchedTo: '已换到 {node}',
           starting: '连接中',
           started: '已连接',
           channel: '连接状态',
           hiddenInNodeName: ['X'],
+          notNodeWords: ['Y'],
         ),
       );
       expect(jsonDecode(CsSettingsStorage.storage.getString('notification_labels')!), {
         'stop': '断开',
-        'nextNode': '换一个',
+        'nextNode': '下一个节点',
         'chooseNode': '选节点',
         'switchedTo': '已换到 {node}',
         'starting': '连接中',
         'started': '已连接',
         'channel': '连接状态',
         'hiddenInNodeName': ['X'],
+        'notNodeWords': ['Y'],
       });
     });
 

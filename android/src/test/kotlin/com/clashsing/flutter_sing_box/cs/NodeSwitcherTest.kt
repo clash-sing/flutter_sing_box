@@ -5,10 +5,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** 通知栏「换一个」：换到默认组里的哪个节点，换成以后报哪个名字。 */
+/** 通知栏「下一个节点」：换到默认组里的哪个节点，换成以后报哪个名字。 */
 internal class NodeSwitcherTest {
 
-    private val switcher = NodeSwitcher()
+    private val switcher = NodeSwitcher { listOf("剩余流量", "Expire") }
 
     private fun group(selected: String, vararg items: Pair<String, String>, selectable: Boolean = true) =
         ClientGroup(
@@ -51,6 +51,15 @@ internal class NodeSwitcherTest {
         assertNull(switcher.next)
         switcher.updateGroup(null)
         assertNull(switcher.next)
+    }
+
+    @Test
+    fun next_skipsInfoEntries_byName() {
+        val items = arrayOf("剩余流量：87 GB" to "vmess", "EXPIRE 示例" to "vmess", "node-a" to "vmess", "node-b" to "vmess")
+        switcher.updateGroup(group("node-b", *items))
+        assertEquals("node-a", switcher.next)
+        switcher.updateGroup(group("node-a", *items.take(3).toTypedArray()))
+        assertNull(switcher.next, "跳过以后只剩一个")
     }
 
     @Test

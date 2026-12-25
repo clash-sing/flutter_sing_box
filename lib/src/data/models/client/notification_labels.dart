@@ -11,6 +11,7 @@ class NotificationLabels {
     required this.started,
     required this.channel,
     this.hiddenInNodeName = const [],
+    this.notNodeWords = const [],
   });
 
   /// 断开。
@@ -36,6 +37,9 @@ class NotificationLabels {
   /// 节点名里不显示的文字。
   final List<String> hiddenInNodeName;
 
+  /// 名字里带这些字的条目不算节点，[nextNode] 跳过它们（不分大小写）。
+  final List<String> notNodeWords;
+
   Map<String, dynamic> toJson() => {
     'stop': stop,
     'nextNode': nextNode,
@@ -45,5 +49,6 @@ class NotificationLabels {
     'started': started,
     'channel': channel,
     'hiddenInNodeName': hiddenInNodeName,
+    'notNodeWords': notNodeWords,
   };
 }

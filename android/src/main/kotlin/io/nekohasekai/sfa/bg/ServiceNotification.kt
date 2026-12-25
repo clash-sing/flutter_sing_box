@@ -69,7 +69,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             listOf(CommandClient.ConnectionType.Groups, CommandClient.ConnectionType.ClashMode),
             this,
         )
-    private val switcher = NodeSwitcher()
+    private val switcher = NodeSwitcher { labels?.notNodeWords.orEmpty() }
     private val defaultGroup: () -> String? = ProfileManager::getDefaultGroup
 
     @Volatile
@@ -77,6 +77,8 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
 
     /** 通知上现在的按钮和节点名是按什么写的（文字的原文，能不能直接换，节点）；没变时不重写。 */
     private var actionsKey: Triple<String?, Boolean?, String?>? = null
+
+    @Volatile
     private var labels: NotificationLabels? = null
 
     /** 「已换到 …」显示到什么时候（开机后的毫秒数）。 */
@@ -99,13 +101,13 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     }
 
     /**
-     * 按钮：断开；App 给了文字、连上以后再加一颗换节点——能直接换时是「换一个」，不能时是「选节点」
-     * （打开 App），标题旁边写现在用的节点。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
+     * 按钮：断开；App 给了文字、连上以后再加一颗换节点——能直接换时是「下一个节点」，不能时是「选节点」
+     * （打开 App），标题旁边写现在用的节点。直连模式不经过节点，这两样都没有。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
      */
     private fun syncActions() {
         val raw = SettingsManager.notificationLabels
-        val canSwitch = if (raw != null && receiverRegistered) switcher.next != null else null
-        val node = if (canSwitch != null) switcher.current else null
+        val node = if (raw != null && receiverRegistered) switcher.current else null
+        val canSwitch = if (node != null) switcher.next != null else null
         val key = Triple(raw, canSwitch, node)
         if (key == actionsKey) return
         actionsKey = key
@@ -132,7 +134,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     private fun broadcast(action: String): PendingIntent =
         PendingIntent.getBroadcast(service, 0, Intent(action).setPackage(service.packageName), flags)
 
-    /** 点了「换一个」。换好以后内核会推送新的分组，见 [updateGroups]。 */
+    /** 点了「下一个节点」。换好以后内核会推送新的分组，见 [updateGroups]。 */
     @OptIn(DelicateCoroutinesApi::class)
     fun switchNode() {
         val (group, node) = switcher.request() ?: return
