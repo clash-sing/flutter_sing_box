@@ -1,6 +1,7 @@
 package io.nekohasekai.sfa.bg
 
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import com.clashsing.flutter_sing_box.cs.NodeSwitcher
 import com.clashsing.flutter_sing_box.cs.PluginManager
 import com.clashsing.flutter_sing_box.cs.models.ClientGroup
 import com.clashsing.flutter_sing_box.cs.models.NotificationLabels
+import com.tencent.mmkv.MMKV
 import io.nekohasekai.sfa.utils.CommandClient
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyBoolean
@@ -104,6 +106,45 @@ internal class ServiceNotificationTest {
         notification.onReceive(service, intent)
 
         assertEquals("node-a", switcher.current, "关屏清掉了当前节点")
+    }
+
+    // 默认出站是直连或单个节点的订阅没有默认组，也要能打开 App 选节点
+    @Test
+    fun withoutDefaultGroup_offersChoose_onceGroupsArrive_butNotInDirectMode() {
+        val switcher = NodeSwitcher { emptyList() }
+        notification.set("switcher", switcher)
+
+        assertEquals(listOf("Stop"), buttons(), "分组还没到")
+
+        switcher.updateGroup(null)
+        assertEquals(listOf("Stop", "Choose"), buttons(), "没有默认组时少了「选节点」")
+        Mockito.verify(builder).setContentTitle("example")
+        Mockito.verify(builder).setSubText(null)
+
+        switcher.updateMode("Direct")
+        assertEquals(listOf("Stop"), buttons(), "直连不经过节点")
+    }
+
+    /** 重写一次按钮，返回写上去的文字。只替换这条路径用到的 Android 和 MMKV 方法。 */
+    private fun buttons(): List<Any?> {
+        val mmkv = Mockito.mock(MMKV::class.java)
+        val raw = """{"stop":"Stop","nextNode":"Next","chooseNode":"Choose","switchedTo":"","starting":"","started":"","channel":""}"""
+        Mockito.`when`(mmkv.decodeString(any())).thenReturn(raw)
+        val pending = Mockito.mock(PendingIntent::class.java)
+        val returnsSelf = Mockito.withSettings().defaultAnswer(Mockito.RETURNS_SELF)
+        Mockito.clearInvocations(builder)
+        Mockito.mockStatic(MMKV::class.java) { mmkv }.use {
+            Mockito.mockStatic(PendingIntent::class.java) { pending }.use {
+                Mockito.mockConstruction(Intent::class.java, returnsSelf).use {
+                    Mockito.mockSingleton(PluginManager).use {
+                        ServiceNotification::class.java.getDeclaredMethod("syncActions")
+                            .apply { isAccessible = true }.invoke(notification)
+                    }
+                }
+            }
+        }
+        return Mockito.mockingDetails(builder).invocations
+            .filter { it.method.name == "addAction" }.map { it.arguments[1] }
     }
 
     private fun switcherOnNodeA() = NodeSwitcher { emptyList() }.also {

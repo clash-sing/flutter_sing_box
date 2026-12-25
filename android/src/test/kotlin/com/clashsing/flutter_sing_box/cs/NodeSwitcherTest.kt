@@ -114,6 +114,7 @@ internal class NodeSwitcherTest {
         switcher.updateMode("Direct")
         assertFalse(switcher.canChoose, "直连不经过节点")
         switcher.updateMode("Rule")
+        assertTrue(switcher.canChoose, "离开直连模式以后")
         switcher.reset()
         assertFalse(switcher.canChoose, "断开以后")
     }
