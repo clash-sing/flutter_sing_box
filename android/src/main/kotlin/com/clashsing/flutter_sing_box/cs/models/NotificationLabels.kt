@@ -15,6 +15,7 @@ internal data class NotificationLabels(
     val starting: String,
     val started: String,
     val channel: String,
+    val direct: String,
     val hiddenInNodeName: List<String> = emptyList(),
     val notNodeWords: List<String> = emptyList(),
 ) {

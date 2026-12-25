@@ -68,6 +68,7 @@ void main() {
           starting: '连接中',
           started: '已连接',
           channel: '连接状态',
+          direct: '直连，不经过节点',
           hiddenInNodeName: ['X'],
           notNodeWords: ['Y'],
         ),
@@ -80,6 +81,7 @@ void main() {
         'starting': '连接中',
         'started': '已连接',
         'channel': '连接状态',
+        'direct': '直连，不经过节点',
         'hiddenInNodeName': ['X'],
         'notNodeWords': ['Y'],
       });
@@ -94,6 +96,7 @@ void main() {
         starting: 'e',
         started: 'f',
         channel: 'g',
+        direct: 'h',
       );
       CsSettingsStorage().setNotificationLabels(labels);
       CsSettingsStorage().setNotificationLabels(null);

@@ -75,8 +75,8 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     @Volatile
     private var receiverRegistered = false
 
-    /** 通知上现在的按钮和节点名是按什么写的（文字的原文，能不能直接换，节点）；没变时不重写。 */
-    private var actionsKey: Triple<String?, Boolean?, String?>? = null
+    /** 通知上现在的按钮和标题是按什么写的（文字的原文，能不能直接换，节点，是不是直连）；没变时不重写。 */
+    private var actionsKey: List<Any?>? = null
 
     @Volatile
     private var labels: NotificationLabels? = null
@@ -105,18 +105,19 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
 
     /**
      * 按钮：断开；App 给了文字、连上以后再加一颗换节点——能直接换时是「下一个节点」，不能时是「选节点」
-     * （打开 App），标题换成现在用的节点。直连模式不经过节点，标题是订阅名，也没有第二颗按钮；默认出站不是分组的订阅标题也是订阅名。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
+     * （打开 App），标题换成现在走的节点。直连模式不经过节点，标题写直连，也没有第二颗按钮；默认出站不是分组的订阅标题也是订阅名。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
      */
     private fun syncActions() {
         val raw = SettingsManager.notificationLabels
         val node = if (raw != null && receiverRegistered) switcher.current else null
         val canSwitch = if (raw != null && receiverRegistered && switcher.canChoose) switcher.next != null else null
-        val key = Triple(raw, canSwitch, node)
+        val direct = raw != null && receiverRegistered && switcher.direct
+        val key = listOf(raw, canSwitch, node, direct)
         if (key == actionsKey) return
         actionsKey = key
         val texts = NotificationLabels.parse(raw)
         labels = texts
-        setTitle(node?.let { texts?.nodeName(it) })
+        setTitle(if (direct) texts?.direct else node?.let { texts?.nodeName(it) })
         notificationBuilder.clearActions()
         notificationBuilder.addAction(
             0,
@@ -134,9 +135,9 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
         }
     }
 
-    /** 有节点时标题写节点、副标题写订阅名：各家系统不保证显示副标题，只放次要的。 */
-    private fun setTitle(node: String?) {
-        notificationBuilder.setContentTitle(node ?: profileName).setSubText(profileName.takeIf { node != null })
+    /** 知道流量走哪里时标题写它（节点，或者直连）、副标题写订阅名：各家系统不保证显示副标题，只放次要的。 */
+    private fun setTitle(route: String?) {
+        notificationBuilder.setContentTitle(route ?: profileName).setSubText(profileName.takeIf { route != null })
     }
 
     private fun broadcast(action: String): PendingIntent =
@@ -181,7 +182,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     }
 
     suspend fun start() {
-        if (SettingsManager.dynamicNotification && checkPermission()) {
+        if (SettingsManager.dynamicNotification) {
             withContext(Dispatchers.Main) {
                 registerReceiver()
             }
@@ -189,7 +190,9 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
         }
     }
 
+    /** 屏幕关着（例如后台更新订阅以后重启服务）或者没有通知权限时不连，亮屏时再试。 */
     private fun connect() {
+        if (!PluginManager.powerManager.isInteractive || !checkPermission()) return
         commandClient.connect()
         if (SettingsManager.notificationLabels != null) nodeClient.connect()
     }
@@ -224,9 +227,10 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     override fun updateGroups(newGroups: MutableList<OutboundGroup>) {
         val tag = defaultGroup()
         val group = newGroups.firstOrNull { it.tag == tag }?.let(::ClientGroup)
+        val selections = newGroups.associate { it.tag to it.selected }
         synchronized(this) {
             if (!receiverRegistered) return
-            val switched = switcher.updateGroup(group) ?: return
+            val switched = switcher.updateGroup(group, selections) ?: return
             val texts = labels ?: return
             noticeUntil = SystemClock.elapsedRealtime() + SWITCHED_NOTICE_MS
             setTitle(texts.nodeName(switched))
