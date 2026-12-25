@@ -1,3 +1,14 @@
+## Unreleased
+
+### Features
+
+* Android 通知栏可以换节点：App 用 `CsSettingsStorage.setNotificationLabels` 写入按钮和提示的文字（`NotificationLabels`），用 `CoreStorage.setDefaultGroup` 写入默认组以后，通知上多一颗按钮——能直接换时是「下一个节点」，不能时是「选节点」（打开 App，启动 intent 带 `ServiceNotification.EXTRA_CHOOSE_NODE`）；标题写现在用的节点，副标题写订阅名；停止按钮、启动时的正文和通知类别名用 App 给的文字。没有写入文字的 App，通知内容不变
+
+### Fixes
+
+* Android：断开时，已经在执行的状态回调不再把通知重新发出来
+* Android：带链接的通知不再改动共用的启动 intent。此前链接写在这个共用的 intent 上，后面用到它的地方也会带上
+
 ## 4.3.0
 
 ### Features
