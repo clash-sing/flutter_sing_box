@@ -1,0 +1,222 @@
+package io.nekohasekai.sfa.bg
+
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import com.clashsing.flutter_sing_box.cs.NodeSwitcher
+import com.clashsing.flutter_sing_box.cs.PluginManager
+import com.clashsing.flutter_sing_box.cs.models.ClientGroup
+import com.clashsing.flutter_sing_box.cs.models.NotificationLabels
+import com.tencent.mmkv.MMKV
+import io.nekohasekai.sfa.utils.CommandClient
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyBoolean
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.Mockito
+import java.util.Collections
+import kotlin.concurrent.thread
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+
+/** 断开以后，内核的回调不能把前台通知又发出来；节点名写在标题上。 */
+internal class ServiceNotificationTest {
+
+    /** 通知栏上依次发生的事。 */
+    private val events = Collections.synchronizedList(mutableListOf<String>())
+    private val service = Mockito.mock(Service::class.java)
+    private val builder = Mockito.mock(NotificationCompat.Builder::class.java, Mockito.RETURNS_SELF)
+    private val notification = notification()
+
+    @AfterTest
+    fun tearDown() {
+        Mockito.reset(PluginManager.notification)
+        setAppContext(null)
+    }
+
+    @Test
+    fun close_whileCallbackIsPublishing_removesNotificationLast() {
+        var closer: Thread? = null
+        withClock({
+            // 回调已经过了检查、还没发布时断开。close 不等回调就会在这里执行完；会等的话，
+            // 到时间后回调先发布
+            if (closer == null) closer = thread { notification.close() }.also { it.join(1_000) }
+        }) {
+            notification.updateGroups(mutableListOf())
+        }
+        closer!!.join()
+
+        assertEquals(listOf("发布", "去掉"), events, "断开以后前台通知又出现")
+    }
+
+    @Test
+    fun close_again_onlyUnregistersOnce_andCallbacksStaySilent() {
+        notification.close()
+        notification.close()
+        withClock({}) { notification.updateGroups(mutableListOf()) }
+
+        Mockito.verify(service, Mockito.times(1)).unregisterReceiver(notification)
+        assertEquals(listOf("去掉", "去掉"), events)
+    }
+
+    // 各家系统不保证显示副标题，节点名不能只写在那里
+    @Test
+    fun updateGroups_afterSwitch_putsNodeInTitle_andProfileInSubText() {
+        withClock({}) { notification.updateGroups(mutableListOf()) }
+
+        Mockito.verify(builder).setContentTitle("node-b")
+        Mockito.verify(builder).setSubText("example")
+    }
+
+    // 断开后服务可能不销毁，再连别的订阅时用的还是这个对象
+    @Test
+    fun close_forgetsNodeAndPendingSwitch() {
+        val switcher = switcherOnNodeA()
+        switcher.request()
+
+        notification.close()
+
+        assertNull(switcher.current, "断开以后还留着上一份订阅的节点")
+        assertNull(switcher.updateGroup(group("node-b")), "断开以后还留着没换完的请求")
+    }
+
+    // 断开的同时回调可能已经在执行，不能把上一份订阅的分组写回来
+    @Test
+    fun updateGroups_afterClose_doesNotReachSwitcher() {
+        val switcher = switcherOnNodeA()
+        notification.close()
+        withClock({}) { notification.updateGroups(mutableListOf()) }
+
+        assertFalse(switcher.canChoose, "断开以后又收下了分组")
+    }
+
+    // 亮屏后还是同一份订阅，标题要接着写这个节点
+    @Test
+    fun screenOff_keepsCurrentNode() {
+        val switcher = switcherOnNodeA()
+        val intent = Mockito.mock(Intent::class.java)
+        Mockito.`when`(intent.action).thenReturn(Intent.ACTION_SCREEN_OFF)
+
+        notification.onReceive(service, intent)
+
+        assertEquals("node-a", switcher.current, "关屏清掉了当前节点")
+    }
+
+    // 默认出站是直连或单个节点的订阅没有默认组，也要能打开 App 选节点
+    @Test
+    fun withoutDefaultGroup_offersChoose_onceGroupsArrive_butNotInDirectMode() {
+        val switcher = NodeSwitcher { emptyList() }
+        notification.set("switcher", switcher)
+
+        assertEquals(listOf("Stop"), buttons(), "分组还没到")
+
+        switcher.updateGroup(null)
+        assertEquals(listOf("Stop", "Choose"), buttons(), "没有默认组时少了「选节点」")
+        Mockito.verify(builder).setContentTitle("example")
+        Mockito.verify(builder).setSubText(null)
+
+        switcher.updateMode("Direct")
+        assertEquals(listOf("Stop"), buttons(), "直连不经过节点")
+    }
+
+    /** 重写一次按钮，返回写上去的文字。只替换这条路径用到的 Android 和 MMKV 方法。 */
+    private fun buttons(): List<Any?> {
+        val mmkv = Mockito.mock(MMKV::class.java)
+        val raw = """{"stop":"Stop","nextNode":"Next","chooseNode":"Choose","switchedTo":"","starting":"","started":"","channel":""}"""
+        Mockito.`when`(mmkv.decodeString(any())).thenReturn(raw)
+        val pending = Mockito.mock(PendingIntent::class.java)
+        val returnsSelf = Mockito.withSettings().defaultAnswer(Mockito.RETURNS_SELF)
+        Mockito.clearInvocations(builder)
+        Mockito.mockStatic(MMKV::class.java) { mmkv }.use {
+            Mockito.mockStatic(PendingIntent::class.java) { pending }.use {
+                Mockito.mockConstruction(Intent::class.java, returnsSelf).use {
+                    Mockito.mockSingleton(PluginManager).use {
+                        ServiceNotification::class.java.getDeclaredMethod("syncActions")
+                            .apply { isAccessible = true }.invoke(notification)
+                    }
+                }
+            }
+        }
+        return Mockito.mockingDetails(builder).invocations
+            .filter { it.method.name == "addAction" }.map { it.arguments[1] }
+    }
+
+    private fun switcherOnNodeA() = NodeSwitcher { emptyList() }.also {
+        it.updateGroup(group("node-a"))
+        notification.set("switcher", it)
+        assertEquals("node-a", it.current)
+    }
+
+    private fun group(selected: String) = ClientGroup(
+        tag = "proxy",
+        type = "selector",
+        selectable = true,
+        selected = selected,
+        isExpand = false,
+        items = listOf("node-a", "node-b").map { ClientGroup.GroupItem(it, "vmess", 0, 0) },
+    )
+
+    private fun withClock(onRead: () -> Unit, block: () -> Unit) {
+        Mockito.mockStatic(SystemClock::class.java).use { clock ->
+            clock.`when`<Long> { SystemClock.elapsedRealtime() }.thenAnswer {
+                onRead()
+                0L
+            }
+            block()
+        }
+    }
+
+    // BroadcastReceiver 的构造方法在 JVM 单元测试里不可用，所以不走构造方法，直接写入字段。
+    // 流量回调的参数是 libbox 的类，加载它要原生库，这里只能用分组回调
+    private fun notification(): ServiceNotification {
+        setAppContext(mockContext())
+        val manager = PluginManager.notification
+        Mockito.doAnswer { events += "发布" }.`when`(manager).notify(anyInt(), any())
+        Mockito.doAnswer { events += "去掉" }.`when`(service).stopForeground(anyBoolean())
+        val switcher = Mockito.mock(NodeSwitcher::class.java)
+        Mockito.`when`(switcher.updateGroup(any())).thenReturn("node-b")
+        return Mockito.mock(ServiceNotification::class.java, Mockito.CALLS_REAL_METHODS).apply {
+            set("service", service)
+            set("commandClient", Mockito.mock(CommandClient::class.java))
+            set("nodeClient", Mockito.mock(CommandClient::class.java))
+            set("switcher", switcher)
+            set("defaultGroup", { "proxy" })
+            set("labels", NotificationLabels("Stop", "Next", "Choose", "Switched to {node}", "Starting", "Started", "Status"))
+            set("notificationBuilder\$delegate", lazyOf(builder))
+            set("receiverRegistered", true)
+            set("profileName", "example")
+        }
+    }
+
+    private fun ServiceNotification.set(field: String, value: Any) {
+        ServiceNotification::class.java.getDeclaredField(field).apply {
+            isAccessible = true
+            set(this@set, value)
+        }
+    }
+
+    private fun mockContext(): Context {
+        val manager = Mockito.mock(NotificationManager::class.java)
+        val context = Mockito.mock(Context::class.java)
+        Mockito.`when`(context.applicationContext).thenReturn(context)
+        Mockito.`when`(context.getSystemServiceName(NotificationManager::class.java))
+            .thenReturn(Context.NOTIFICATION_SERVICE)
+        Mockito.`when`(context.getSystemService(Context.NOTIFICATION_SERVICE)).thenReturn(manager)
+        return context
+    }
+
+    // 只把 Context 写进 PluginManager 的私有字段，见 DefaultNetworkMonitorTest。notification 也是
+    // lazy 属性，同一个 JVM 里一直是第一次取到的模拟对象，所以每条用例后清掉它的设置
+    private fun setAppContext(context: Context?) {
+        PluginManager::class.java.getDeclaredField("_appContext").apply {
+            isAccessible = true
+            set(null, context)
+        }
+    }
+}

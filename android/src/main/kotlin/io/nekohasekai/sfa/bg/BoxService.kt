@@ -94,6 +94,10 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                         stopService(isRestart = true)
                     }
 
+                    Action.SERVICE_NEXT_NODE -> {
+                        notification.switchNode()
+                    }
+
                     PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                             serviceUpdateIdleMode()
@@ -385,6 +389,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 IntentFilter().apply {
                     addAction(Action.SERVICE_CLOSE)
                     addAction(Action.SERVICE_RESTART)     // 修复 ‘serviceReload’
+                    addAction(Action.SERVICE_NEXT_NODE)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
                     }
@@ -434,7 +439,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 PendingIntent.getActivity(
                     service,
                     0,
-                    PluginManager.launchIntent.apply {
+                    Intent(PluginManager.launchIntent).apply {
                         setAction(Action.OPEN_URL).setData(Uri.parse(notification.openURL))
                         setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                     },

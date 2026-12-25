@@ -33,6 +33,10 @@ object SettingsManager {
         }
     }
 
+    /** 通知栏文字的原文（JSON，见 `NotificationLabels`），由 App 写入；没有写过时为 null。 */
+    val notificationLabels: String?
+        get() = mmkv.decodeString(Keys.NOTIFICATION_LABELS)
+
     val disableMemoryLimit = mmkv.decodeBool(Keys.DISABLE_MEMORY_LIMIT, false)
 
     var startedByUser: Boolean
@@ -93,6 +97,7 @@ object SettingsManager {
 
     object Keys {
         const val DYNAMIC_NOTIFICATION = "dynamic_notification"
+        const val NOTIFICATION_LABELS = "notification_labels"
         const val SERVICE_MODE = "service_mode"
         const val SELECTED_PROFILE = "selected_profile"
         const val DISABLE_MEMORY_LIMIT = "disable_memory_limit"
