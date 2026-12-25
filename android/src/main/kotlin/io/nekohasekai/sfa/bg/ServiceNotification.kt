@@ -104,6 +104,8 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
                 ),
             )
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            // Android 12 及以上会把没有按钮的前台服务通知推迟最多 10 秒才显示，连接中的通知没有按钮
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
     }
 
     /**
