@@ -49,6 +49,9 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
         val flags =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
 
+        /** 网速那一行。箭头在各自的数字前面，用固定的空格隔开：用制表符时，箭头离后一个数字更近。 */
+        fun trafficLine(uplink: String, downlink: String) = "↑ $uplink/s   ↓ $downlink/s"
+
         fun checkPermission(): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 return true
@@ -214,8 +217,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     }
 
     override fun updateStatus(status: StatusMessage) {
-        val content =
-            Libbox.formatBytes(status.uplink) + "/s ↑\t" + Libbox.formatBytes(status.downlink) + "/s ↓"
+        val content = trafficLine(Libbox.formatBytes(status.uplink), Libbox.formatBytes(status.downlink))
         synchronized(this) {
             if (!receiverRegistered) return
             syncActions()

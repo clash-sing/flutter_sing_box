@@ -155,6 +155,12 @@ internal class ServiceNotificationTest {
         Mockito.verify(builder).setContentTitle("example")
     }
 
+    // 流量回调的参数是 libbox 的类，这里用不了，只测写出来的那一行
+    @Test
+    fun trafficLine_putsArrowBeforeItsNumber() {
+        assertEquals("↑ 50 kB/s   ↓ 39 kB/s", ServiceNotification.trafficLine("50 kB", "39 kB"))
+    }
+
     // 后台更新订阅会重启服务，那时屏幕可能关着，也收不到新的关屏广播：不能一直每秒刷新通知
     @Test
     fun connect_waitsForScreenOn_andForPermission() {
