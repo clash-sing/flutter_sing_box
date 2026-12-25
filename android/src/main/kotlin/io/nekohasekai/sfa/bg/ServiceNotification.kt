@@ -258,6 +258,8 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
         synchronized(this) {
             val registered = receiverRegistered
             receiverRegistered = false
+            // 服务可能不销毁、接着连别的订阅：不清掉的话，新分组到达之前标题写的是旧节点
+            switcher.updateGroup(null)
             ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
             if (registered) service.unregisterReceiver(this)
         }

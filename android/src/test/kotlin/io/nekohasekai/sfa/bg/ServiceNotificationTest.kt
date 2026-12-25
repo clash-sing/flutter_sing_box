@@ -3,10 +3,12 @@ package io.nekohasekai.sfa.bg
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.content.Intent
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.clashsing.flutter_sing_box.cs.NodeSwitcher
 import com.clashsing.flutter_sing_box.cs.PluginManager
+import com.clashsing.flutter_sing_box.cs.models.ClientGroup
 import com.clashsing.flutter_sing_box.cs.models.NotificationLabels
 import io.nekohasekai.sfa.utils.CommandClient
 import org.mockito.ArgumentMatchers.any
@@ -18,6 +20,7 @@ import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /** 断开以后，内核的回调不能把前台通知又发出来；节点名写在标题上。 */
 internal class ServiceNotificationTest {
@@ -67,6 +70,45 @@ internal class ServiceNotificationTest {
         Mockito.verify(builder).setContentTitle("node-b")
         Mockito.verify(builder).setSubText("example")
     }
+
+    // 断开后服务可能不销毁，再连别的订阅时用的还是这个对象
+    @Test
+    fun close_forgetsNodeAndPendingSwitch() {
+        val switcher = switcherOnNodeA()
+        switcher.request()
+
+        notification.close()
+
+        assertNull(switcher.current, "断开以后还留着上一份订阅的节点")
+        assertNull(switcher.updateGroup(group("node-b")), "断开以后还留着没换完的请求")
+    }
+
+    // 亮屏后还是同一份订阅，标题要接着写这个节点
+    @Test
+    fun screenOff_keepsCurrentNode() {
+        val switcher = switcherOnNodeA()
+        val intent = Mockito.mock(Intent::class.java)
+        Mockito.`when`(intent.action).thenReturn(Intent.ACTION_SCREEN_OFF)
+
+        notification.onReceive(service, intent)
+
+        assertEquals("node-a", switcher.current, "关屏清掉了当前节点")
+    }
+
+    private fun switcherOnNodeA() = NodeSwitcher { emptyList() }.also {
+        it.updateGroup(group("node-a"))
+        notification.set("switcher", it)
+        assertEquals("node-a", it.current)
+    }
+
+    private fun group(selected: String) = ClientGroup(
+        tag = "proxy",
+        type = "selector",
+        selectable = true,
+        selected = selected,
+        isExpand = false,
+        items = listOf("node-a", "node-b").map { ClientGroup.GroupItem(it, "vmess", 0, 0) },
+    )
 
     private fun withClock(onRead: () -> Unit, block: () -> Unit) {
         Mockito.mockStatic(SystemClock::class.java).use { clock ->
