@@ -167,6 +167,16 @@ class CsSettingsStorage {
     }
   }
 
+  /// Android 通知栏的文字。写入后通知栏多一颗换节点的按钮，运行中改了会自动跟上；
+  /// null（默认）时只有「Stop」。换节点还要用 `CoreStorage.setDefaultGroup` 给出默认代理组。
+  void setNotificationLabels(NotificationLabels? labels) {
+    if (labels == null) {
+      storage.removeValue(_Keys.notificationLabels);
+    } else {
+      storage.setString(_Keys.notificationLabels, jsonEncode(labels.toJson()));
+    }
+  }
+
   /// 清空全部设置。
   void clear() {
     storage.clearAll();
@@ -183,6 +193,7 @@ class _Keys {
   static const String excludeAppList = "per_app_proxy_exclude_list";
   static const String clashApiPort = "clash_api_port";
   static const String testUrl = "test_url";
+  static const String notificationLabels = "notification_labels";
 
   static const String proxyMode = "proxy_mode";
   static const String mixedPort = "mixed_port";

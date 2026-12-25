@@ -9,14 +9,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.lifecycle.MutableLiveData
 import com.clashsing.flutter_sing_box.R
+import com.clashsing.flutter_sing_box.cs.NodeSwitcher
 import com.clashsing.flutter_sing_box.cs.PluginManager
+import com.clashsing.flutter_sing_box.cs.models.ClientGroup
+import com.clashsing.flutter_sing_box.cs.models.NotificationLabels
+import com.clashsing.flutter_sing_box.utils.ProfileManager
 import com.clashsing.flutter_sing_box.utils.SettingsManager
 import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.OutboundGroup
 import io.nekohasekai.libbox.StatusMessage
 import io.nekohasekai.sfa.constant.Action
 import io.nekohasekai.sfa.constant.Status
@@ -24,6 +31,7 @@ import io.nekohasekai.sfa.utils.CommandClient
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class ServiceNotification(private val status: MutableLiveData<Status>, private val service: Service) :
@@ -32,6 +40,12 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     companion object {
         private const val notificationId = 1
         private const val notificationChannel = "service"
+
+        /** 「已换到 …」显示多久，之后换回网速。 */
+        private const val SWITCHED_NOTICE_MS = 4_000L
+
+        /** 点通知栏「选节点」打开 App 时，启动 intent 带的 extra（Boolean）。 */
+        const val EXTRA_CHOOSE_NODE = "com.clashsing.flutter_sing_box.CHOOSE_NODE"
         val flags =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
 
@@ -46,7 +60,26 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     @OptIn(DelicateCoroutinesApi::class)
     private val commandClient =
         CommandClient(GlobalScope, CommandClient.ConnectionType.Status, this)
+
+    /** 换节点那一颗按钮要的分组和模式。和流量分开连：它出错不影响网速显示。App 没给文字时不连。 */
+    @OptIn(DelicateCoroutinesApi::class)
+    private val nodeClient =
+        CommandClient(
+            GlobalScope,
+            listOf(CommandClient.ConnectionType.Groups, CommandClient.ConnectionType.ClashMode),
+            this,
+        )
+    private val switcher = NodeSwitcher(ProfileManager::getDefaultGroup)
+
+    @Volatile
     private var receiverRegistered = false
+
+    /** 通知上现在的按钮是按什么排的（文字的原文，能不能直接换）；没变时不重排。 */
+    private var actionsKey: Pair<String?, Boolean?>? = null
+    private var labels: NotificationLabels? = null
+
+    /** 「已换到 …」显示到什么时候（开机后的毫秒数）。 */
+    private var noticeUntil = 0L
 
     private val notificationBuilder by lazy {
         NotificationCompat.Builder(service, notificationChannel).setShowWhen(false).setOngoing(true)
@@ -61,20 +94,49 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
                     flags,
                 ),
             )
-            .setPriority(NotificationCompat.PRIORITY_LOW).apply {
-                addAction(
-                    NotificationCompat.Action.Builder(
-                        0,
-                        service.getText(R.string.stop),
-                        PendingIntent.getBroadcast(
-                            service,
-                            0,
-                            Intent(Action.SERVICE_CLOSE).setPackage(service.packageName),
-                            flags,
-                        ),
-                    ).build(),
-                )
-            }
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+    }
+
+    /**
+     * 按钮：断开；App 给了文字、连上以后再加一颗换节点——能直接换时是「换一个」，不能时是「选节点」
+     * （打开 App）。文字每次重新读：App 里换了界面语言，下一次刷新就跟上。
+     */
+    private fun syncActions() {
+        val raw = SettingsManager.notificationLabels
+        val canSwitch = if (raw != null && receiverRegistered) switcher.next != null else null
+        val key = raw to canSwitch
+        if (key == actionsKey) return
+        actionsKey = key
+        val texts = NotificationLabels.parse(raw)
+        labels = texts
+        notificationBuilder.clearActions()
+        notificationBuilder.addAction(
+            0,
+            texts?.stop ?: service.getText(R.string.stop),
+            broadcast(Action.SERVICE_CLOSE),
+        )
+        if (texts == null || canSwitch == null) return
+        if (canSwitch) {
+            notificationBuilder.addAction(0, texts.nextNode, broadcast(Action.SERVICE_NEXT_NODE))
+        } else {
+            val open = Intent(PluginManager.launchIntent)
+                .setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .putExtra(EXTRA_CHOOSE_NODE, true)
+            notificationBuilder.addAction(0, texts.chooseNode, PendingIntent.getActivity(service, 1, open, flags))
+        }
+    }
+
+    private fun broadcast(action: String): PendingIntent =
+        PendingIntent.getBroadcast(service, 0, Intent(action).setPackage(service.packageName), flags)
+
+    /** 点了「换一个」。换好以后内核会推送新的分组，见 [updateGroups]。 */
+    @OptIn(DelicateCoroutinesApi::class)
+    fun switchNode() {
+        val (group, node) = switcher.request() ?: return
+        GlobalScope.launch(Dispatchers.IO) {
+            runCatching { Libbox.newStandaloneCommandClient().selectOutbound(group, node) }
+                .onFailure { Log.w("ServiceNotification", "换节点失败", it) }
+        }
     }
 
     fun show(lastProfileName: String, @StringRes contentTextId: Int) {
@@ -87,21 +149,34 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
                 ),
             )
         }
-        service.startForeground(
-            notificationId,
-            notificationBuilder
-                .setContentTitle(lastProfileName.takeIf { it.isNotBlank() } ?: "sing-box")
-                .setContentText(service.getString(contentTextId)).build(),
-        )
+        synchronized(this) {
+            syncActions()
+            service.startForeground(
+                notificationId,
+                notificationBuilder
+                    .setContentTitle(lastProfileName.takeIf { it.isNotBlank() } ?: "sing-box")
+                    .setContentText(service.getString(contentTextId)).build(),
+            )
+        }
     }
 
     suspend fun start() {
         if (SettingsManager.dynamicNotification && checkPermission()) {
-            commandClient.connect()
             withContext(Dispatchers.Main) {
                 registerReceiver()
             }
+            connect()
         }
+    }
+
+    private fun connect() {
+        commandClient.connect()
+        if (SettingsManager.notificationLabels != null) nodeClient.connect()
+    }
+
+    private fun disconnect() {
+        commandClient.disconnect()
+        nodeClient.disconnect()
     }
 
     private fun registerReceiver() {
@@ -118,26 +193,41 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     override fun updateStatus(status: StatusMessage) {
         val content =
             Libbox.formatBytes(status.uplink) + "/s ↑\t" + Libbox.formatBytes(status.downlink) + "/s ↓"
-        PluginManager.notification.notify(
-            notificationId,
-            notificationBuilder.setContentText(content).build(),
-        )
+        synchronized(this) {
+            syncActions()
+            if (SystemClock.elapsedRealtime() >= noticeUntil) notificationBuilder.setContentText(content)
+            PluginManager.notification.notify(notificationId, notificationBuilder.build())
+        }
     }
+
+    override fun updateGroups(newGroups: MutableList<OutboundGroup>) {
+        val switched = switcher.updateGroups(newGroups.map(::ClientGroup)) ?: return
+        synchronized(this) {
+            if (!receiverRegistered) return
+            val text = labels?.switched(switched) ?: return
+            noticeUntil = SystemClock.elapsedRealtime() + SWITCHED_NOTICE_MS
+            PluginManager.notification.notify(notificationId, notificationBuilder.setContentText(text).build())
+        }
+    }
+
+    override fun initializeClashMode(modeList: List<String>, currentMode: String) = switcher.updateMode(currentMode)
+
+    override fun updateClashMode(newMode: String) = switcher.updateMode(newMode)
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_SCREEN_ON -> {
-                commandClient.connect()
+                connect()
             }
 
             Intent.ACTION_SCREEN_OFF -> {
-                commandClient.disconnect()
+                disconnect()
             }
         }
     }
 
     fun close() {
-        commandClient.disconnect()
+        disconnect()
         ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
         if (receiverRegistered) {
             service.unregisterReceiver(this)

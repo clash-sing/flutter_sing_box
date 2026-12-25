@@ -1,0 +1,61 @@
+package com.clashsing.flutter_sing_box.cs
+
+import com.clashsing.flutter_sing_box.cs.models.ClientGroup
+
+/**
+ * 通知栏「换一个」：默认组里按订阅顺序的下一个节点。
+ *
+ * 只在真实节点里换，跳过自动选择、子分组、直连和拒绝，到最后以后回到第一个。
+ * 分组和模式由内核推送过来，方法在不同的线程上调用。
+ */
+internal class NodeSwitcher(private val defaultGroup: () -> String?) {
+
+    private companion object {
+        val NOT_NODES = setOf("selector", "urltest", "direct", "block")
+    }
+
+    private var group: ClientGroup? = null
+    private var direct = false
+
+    /** 点了「换一个」、内核还没换过去：从哪个节点换到哪个。 */
+    private var switching: Pair<String, String>? = null
+
+    /**
+     * 下一个节点。没有可换的时候是 null：正在用的不是默认组里直接选中的节点，只有一个节点，
+     * 或者是直连模式（换了也用不上）。
+     */
+    @get:Synchronized
+    val next: String?
+        get() {
+            val current = group?.takeIf { it.selectable && !direct } ?: return null
+            val nodes = current.items.filter { it.type !in NOT_NODES }.map { it.tag }
+            val index = nodes.indexOf(current.selected)
+            return if (index < 0 || nodes.size < 2) null else nodes[(index + 1) % nodes.size]
+        }
+
+    /** 更新分组。刚按 [request] 换好时返回换到的节点，只返回一次；在别处换的不算。 */
+    @Synchronized
+    fun updateGroups(groups: List<ClientGroup>): String? {
+        val tag = defaultGroup()
+        group = groups.firstOrNull { it.tag == tag }
+        val (from, to) = switching ?: return null
+        val selected = group?.selected
+        if (selected == from) return null
+        switching = null
+        return to.takeIf { it == selected }
+    }
+
+    @Synchronized
+    fun updateMode(mode: String) {
+        direct = mode.equals("direct", ignoreCase = true)
+    }
+
+    /** 开始换：返回（分组，要换到的节点），由调用方发给内核。 */
+    @Synchronized
+    fun request(): Pair<String, String>? {
+        val to = next ?: return null
+        val current = group ?: return null
+        switching = current.selected to to
+        return current.tag to to
+    }
+}

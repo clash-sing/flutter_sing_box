@@ -14,7 +14,8 @@ import 'package:path_provider/path_provider.dart';
 ///   （[getProfilePath]，`profiles/profile_<id>.json`）——存储根的选择同时被
 ///   Dart 侧与原生侧依赖，插件是这份契约的唯一持有者；
 /// - **交接通道**：`using_config`（[setUsingConfig]）与 `selected_profile_name`
-///   （[setSelectedProfileName]）两键，供原生侧定位当前生效配置。
+///   （[setSelectedProfileName]）两键，供原生侧定位当前生效配置；`default_group`
+///   （[setDefaultGroup]）供 Android 通知栏换节点。
 class CoreStorage {
   CoreStorage._internal();
   static final CoreStorage _instance = CoreStorage._internal();
@@ -105,6 +106,11 @@ class CoreStorage {
     storage.setString(_Keys.selectedProfileName, name);
   }
 
+  /// 写交接键：默认代理组的 tag（Android 通知栏的「换一个」在这个组里换，见 [NotificationLabels]）。
+  void setDefaultGroup(String tag) {
+    storage.setString(_Keys.defaultGroup, tag);
+  }
+
   String _getProfileKey(int id) {
     return "${_Keys.profilePrefix}$id";
   }
@@ -140,6 +146,7 @@ class CoreStorage {
 class _Keys {
   static const String profilePrefix = "profile_";
   static const String selectedProfileName = "selected_profile_name";
+  static const String defaultGroup = "default_group";
   static const String usingConfig = "using_config";
   static const String usingConfigFilename = "using_config.json";
 }

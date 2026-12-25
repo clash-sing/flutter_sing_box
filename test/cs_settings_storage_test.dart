@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -50,6 +52,36 @@ void main() {
       expect(s.effectiveClashApiPort, 9091);
       s.effectiveMixedPort = null;
       expect(s.effectiveMixedPort, isNull);
+    });
+  });
+
+  group('notificationLabels', () {
+    setUp(CsSettingsStorage.mockInit);
+
+    test('写进原生侧读的那个键（字段名和 Kotlin 侧一致）', () {
+      CsSettingsStorage().setNotificationLabels(
+        const NotificationLabels(
+          stop: '断开',
+          nextNode: '换一个',
+          chooseNode: '选节点',
+          switchedTo: '已换到 {node}',
+          hiddenInNodeName: ['X'],
+        ),
+      );
+      expect(jsonDecode(CsSettingsStorage.storage.getString('notification_labels')!), {
+        'stop': '断开',
+        'nextNode': '换一个',
+        'chooseNode': '选节点',
+        'switchedTo': '已换到 {node}',
+        'hiddenInNodeName': ['X'],
+      });
+    });
+
+    test('设为 null 后清掉', () {
+      const labels = NotificationLabels(stop: 'a', nextNode: 'b', chooseNode: 'c', switchedTo: 'd');
+      CsSettingsStorage().setNotificationLabels(labels);
+      CsSettingsStorage().setNotificationLabels(null);
+      expect(CsSettingsStorage.storage.getString('notification_labels'), isNull);
     });
   });
 }
