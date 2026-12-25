@@ -62,7 +62,7 @@ internal class ServiceNotificationTest {
         assertEquals(listOf("去掉", "去掉"), events)
     }
 
-    // 副标题在有的系统上不显示，节点名不能只写在那里
+    // 各家系统不保证显示副标题，节点名不能只写在那里
     @Test
     fun updateGroups_afterSwitch_putsNodeInTitle_andProfileInSubText() {
         withClock({}) { notification.updateGroups(mutableListOf()) }

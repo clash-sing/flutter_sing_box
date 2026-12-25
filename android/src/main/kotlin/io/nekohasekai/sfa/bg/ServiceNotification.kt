@@ -134,7 +134,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
         }
     }
 
-    /** 有节点时标题写节点、副标题写订阅名：副标题在有的系统上不显示，只放次要的。 */
+    /** 有节点时标题写节点、副标题写订阅名：各家系统不保证显示副标题，只放次要的。 */
     private fun setTitle(node: String?) {
         notificationBuilder.setContentTitle(node ?: profileName).setSubText(profileName.takeIf { node != null })
     }
