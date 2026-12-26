@@ -1,8 +1,9 @@
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_sing_box/src/windows/cng_sha256.dart';
 import 'package:path/path.dart' as p;
 
 /// 字节写入函数签名：把 [bytes] 写入 [dest]。便于单测注入模拟异常。
@@ -79,7 +80,7 @@ abstract final class AssetUtil {
         byteData.offsetInBytes,
         byteData.lengthInBytes,
       );
-      final String digest = sha256.convert(bytes).toString();
+      final String digest = await _sha256Of(Stream.value(bytes));
 
       // destPath 可能是目录（文件名取 basename）或完整文件路径
       final File destFile = await _resolveDestFile(assetPath, destPath);
@@ -104,7 +105,7 @@ abstract final class AssetUtil {
     Uint8List bytes,
     String destPath,
   ) async {
-    final String digest = sha256.convert(bytes).toString();
+    final String digest = await _sha256Of(Stream.value(bytes));
     try {
       final File dest = File(destPath);
       await dest.parent.create(recursive: true);
@@ -171,18 +172,13 @@ abstract final class AssetUtil {
   /// 目标不存在直接返回 false。
   static Future<bool> _fileHasDigest(File target, String digest) async {
     if (!await target.exists()) return false;
-    return (await _digestOf(target)).toString() == digest;
+    return await _sha256Of(target.openRead()) == digest;
   }
 
-  /// 流式计算文件 sha256 摘要，避免把整个文件读进内存。
-  static Future<Digest> _digestOf(File file) async {
-    final sink = _DigestSink();
-    final hasher = sha256.startChunkedConversion(sink);
-    await for (final chunk in file.openRead()) {
-      hasher.add(chunk);
-    }
-    hasher.close();
-    return sink.value!;
+  /// [chunks] 的 sha256（小写十六进制）。Windows 每次启动都要核对几十 MB 的内核文件，用系统自带的实现。
+  static Future<String> _sha256Of(Stream<List<int>> chunks) async {
+    if (Platform.isWindows) return cngSha256(chunks);
+    return (await crypto.sha256.bind(chunks).single).toString();
   }
 
   /// 解析最终的目标文件路径。
@@ -200,15 +196,4 @@ abstract final class AssetUtil {
     }
     return File(destPath);
   }
-}
-
-/// 接收 chunked 哈希输出的 Digest 的最小 Sink。
-class _DigestSink implements Sink<Digest> {
-  Digest? value;
-
-  @override
-  void add(Digest data) => value = data;
-
-  @override
-  void close() {}
 }
