@@ -56,9 +56,10 @@ void main() {
     test('默认 resolver 走真实 IsWow64Process2，返回合法架构', () {
       // 不注入 resolver，直接命中真实 win32 调用（仅 Windows 平台可跑；
       // 本开发/CI 机为 x64 应得 amd64，ARM64 机器上得 arm64 同样合法）。
+      // 看原始值：调用失败时 current() 也会得到 amd64，看不出来。
       expect(
-        WindowsArch.current(),
-        anyOf(WindowsArch.amd64, WindowsArch.arm64),
+        WindowsArch.resolver(),
+        anyOf(0x8664, 0xAA64),
         skip: !io.Platform.isWindows ? '真实 win32 调用仅 Windows 可执行' : false,
       );
     }, skip: !io.Platform.isWindows ? '真实 win32 调用仅 Windows 可执行' : false);

@@ -101,7 +101,7 @@ FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
 
 - `assets/configs/singbox_config_template.json` — 内置 sing-box 配置模板（全平台打包）。`SingBoxConfigProvider` 加载它作为基准，补全/修复用户原生 JSON 配置中缺失的字段（见 `_fixSingBoxConfig`），路径常量是 `FlutterSingBoxConstants.templateConfig`。
 - `assets/rulesets/` — 内置官方 `geoip-cn.srs` / `geosite-cn.srs`（合计约 89 KB，全平台打包）。`init()` 时由 `RuleSetAssets`（`src/utils/rule_set_assets.dart`）释放到存储根下的 `rule-sets/`；`SingBoxConfigProvider` 给模板里可识别的 SagerNet 官方 remote 规则集写入 `initial_path`，无缓存首启优先读本地文件，之后仍按 `update_interval` 后台更新。宿主 App 可用 `RuleSetAssets.applyInitialPaths()` 为缺少 `initial_path` 的存量档案补齐路径。
-- `assets/windows/` — 双架构二进制目录：`amd64/` 与 `arm64/` 各含 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe`，父目录仅 `LICENSE`（见 Windows Side）；pubspec 中父目录与两个架构子目录均需显式声明（目录资产非递归）并通过 `platforms: [windows]` 过滤，仅 Windows 构建时打包。运行时由 `WindowsArch`（`src/windows/windows_arch.dart`，基于 GetNativeSystemInfo 取真机架构）选择其一释放——x64 App 在 ARM64 机器上模拟运行时也正确选出 arm64。
+- `assets/windows/` — 双架构二进制目录：`amd64/` 与 `arm64/` 各含 `sing-box.exe` / `libcronet.dll` / `clash_sing_helper.exe`，父目录仅 `LICENSE`（见 Windows Side）；pubspec 中父目录与两个架构子目录均需显式声明（目录资产非递归）并通过 `platforms: [windows]` 过滤，仅 Windows 构建时打包。运行时由 `WindowsArch`（`src/windows/windows_arch.dart`，基于 IsWow64Process2 取真机架构；GetNativeSystemInfo 在模拟运行的 x64 进程里返回 AMD64，不能用）选择其一释放——x64 App 在 ARM64 机器上模拟运行时也正确选出 arm64。
 
 ### Native Side (Android)
 
