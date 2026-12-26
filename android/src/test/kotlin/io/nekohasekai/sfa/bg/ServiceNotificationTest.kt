@@ -5,8 +5,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import com.clashsing.flutter_sing_box.R
 import com.clashsing.flutter_sing_box.cs.NodeSwitcher
 import com.clashsing.flutter_sing_box.cs.PluginManager
 import com.clashsing.flutter_sing_box.cs.models.ClientGroup
@@ -16,6 +18,7 @@ import io.nekohasekai.sfa.utils.CommandClient
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyMap
 import org.mockito.Mockito
 import java.util.Collections
 import kotlin.concurrent.thread
@@ -27,6 +30,15 @@ import kotlin.test.assertNull
 
 /** 断开以后，内核的回调不能把前台通知又发出来；节点名写在标题上。 */
 internal class ServiceNotificationTest {
+
+    private companion object {
+        /** SettingsManager 是单例，第一次读设置时留住存储，所以整个类共用一份。 */
+        val mmkv: MMKV = Mockito.mock(MMKV::class.java).also {
+            Mockito.`when`(it.decodeString(any())).thenReturn(
+                """{"stop":"Stop","nextNode":"Next","chooseNode":"Choose","switchedTo":"","starting":"","started":"","channel":"","direct":"Direct, no proxy"}""",
+            )
+        }
+    }
 
     /** 通知栏上依次发生的事。 */
     private val events = Collections.synchronizedList(mutableListOf<String>())
@@ -123,27 +135,86 @@ internal class ServiceNotificationTest {
 
         switcher.updateMode("Direct")
         assertEquals(listOf("Stop"), buttons(), "直连不经过节点")
+        Mockito.verify(builder).setContentTitle("Direct, no proxy")
+        Mockito.verify(builder).setSubText("example")
+    }
+
+    // 连接中服务不接受停止的请求：按钮放在那里点了没有反应
+    @Test
+    fun whileStarting_noButtons_untilStarted() {
+        assertEquals(emptyList(), buttons { notification.show("example", R.string.status_starting) }, "连接中")
+        assertEquals(listOf("Stop"), buttons { notification.show("example", R.string.status_started) }, "连上以后")
+    }
+
+    // 分组比模式先到或后到，标题都要写直连
+    @Test
+    fun directMode_isInTitle_evenBeforeGroupsArrive() {
+        val switcher = NodeSwitcher { emptyList() }
+        notification.set("switcher", switcher)
+        buttons()
+        Mockito.verify(builder).setContentTitle("example")
+
+        switcher.updateMode("Direct")
+        buttons()
+        Mockito.verify(builder).setContentTitle("Direct, no proxy")
+
+        switcher.updateMode("Rule")
+        buttons()
+        Mockito.verify(builder).setContentTitle("example")
+    }
+
+    // 流量回调的参数是 libbox 的类，这里用不了，只测写出来的那一行
+    @Test
+    fun trafficLine_putsArrowBeforeItsNumber() {
+        assertEquals("↑ 50 kB/s   ↓ 39 kB/s", ServiceNotification.trafficLine("50 kB", "39 kB"))
+    }
+
+    // 后台更新订阅会重启服务，那时屏幕可能关着，也收不到新的关屏广播：不能一直每秒刷新通知
+    @Test
+    fun connect_waitsForScreenOn_andForPermission() {
+        assertEquals(0, connects(interactive = false, permitted = true), "屏幕关着")
+        assertEquals(0, connects(interactive = true, permitted = false), "没有通知权限")
+        assertEquals(1, connects(interactive = true, permitted = true))
+    }
+
+    /** 执行一次 connect，返回网速那条连接连了几次。 */
+    private fun connects(interactive: Boolean, permitted: Boolean): Int {
+        val client = Mockito.mock(CommandClient::class.java)
+        notification.set("commandClient", client)
+        val power = Mockito.mock(PowerManager::class.java)
+        Mockito.`when`(power.isInteractive).thenReturn(interactive)
+        Mockito.mockStatic(MMKV::class.java) { mmkv }.use {
+            Mockito.mockSingleton(PluginManager).use {
+                Mockito.`when`(PluginManager.powerManager).thenReturn(power)
+                Mockito.mockSingleton(ServiceNotification.Companion).use {
+                    Mockito.`when`(ServiceNotification.checkPermission()).thenReturn(permitted)
+                    ServiceNotification::class.java.getDeclaredMethod("connect")
+                        .apply { isAccessible = true }.invoke(notification)
+                }
+            }
+        }
+        return Mockito.mockingDetails(client).invocations.count { it.method.name == "connect" }
     }
 
     /** 重写一次按钮，返回写上去的文字。只替换这条路径用到的 Android 和 MMKV 方法。 */
-    private fun buttons(): List<Any?> {
-        val mmkv = Mockito.mock(MMKV::class.java)
-        val raw = """{"stop":"Stop","nextNode":"Next","chooseNode":"Choose","switchedTo":"","starting":"","started":"","channel":""}"""
-        Mockito.`when`(mmkv.decodeString(any())).thenReturn(raw)
+    private fun buttons(
+        update: () -> Unit = {
+            ServiceNotification::class.java.getDeclaredMethod("syncActions")
+                .apply { isAccessible = true }.invoke(notification)
+        },
+    ): List<Any?> {
         val pending = Mockito.mock(PendingIntent::class.java)
         val returnsSelf = Mockito.withSettings().defaultAnswer(Mockito.RETURNS_SELF)
         Mockito.clearInvocations(builder)
         Mockito.mockStatic(MMKV::class.java) { mmkv }.use {
             Mockito.mockStatic(PendingIntent::class.java) { pending }.use {
                 Mockito.mockConstruction(Intent::class.java, returnsSelf).use {
-                    Mockito.mockSingleton(PluginManager).use {
-                        ServiceNotification::class.java.getDeclaredMethod("syncActions")
-                            .apply { isAccessible = true }.invoke(notification)
-                    }
+                    Mockito.mockSingleton(PluginManager).use { update() }
                 }
             }
         }
-        return Mockito.mockingDetails(builder).invocations
+        val calls = Mockito.mockingDetails(builder).invocations.toList()
+        return calls.drop(calls.indexOfLast { it.method.name == "clearActions" } + 1)
             .filter { it.method.name == "addAction" }.map { it.arguments[1] }
     }
 
@@ -180,14 +251,14 @@ internal class ServiceNotificationTest {
         Mockito.doAnswer { events += "发布" }.`when`(manager).notify(anyInt(), any())
         Mockito.doAnswer { events += "去掉" }.`when`(service).stopForeground(anyBoolean())
         val switcher = Mockito.mock(NodeSwitcher::class.java)
-        Mockito.`when`(switcher.updateGroup(any())).thenReturn("node-b")
+        Mockito.`when`(switcher.updateGroup(any(), anyMap())).thenReturn("node-b")
         return Mockito.mock(ServiceNotification::class.java, Mockito.CALLS_REAL_METHODS).apply {
             set("service", service)
             set("commandClient", Mockito.mock(CommandClient::class.java))
             set("nodeClient", Mockito.mock(CommandClient::class.java))
             set("switcher", switcher)
             set("defaultGroup", { "proxy" })
-            set("labels", NotificationLabels("Stop", "Next", "Choose", "Switched to {node}", "Starting", "Started", "Status"))
+            set("labels", NotificationLabels("Stop", "Next", "Choose", "Switched to {node}", "Starting", "Started", "Status", "Direct, no proxy"))
             set("notificationBuilder\$delegate", lazyOf(builder))
             set("receiverRegistered", true)
             set("profileName", "example")

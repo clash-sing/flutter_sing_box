@@ -105,6 +105,25 @@ internal class NodeSwitcherTest {
         assertNull(switcher.current)
     }
 
+    // 用自动选择时要写出真正在走的节点，和 App 主页一致；还没测出结果时写组名
+    @Test
+    fun current_followsGroupsToTheNode_andNextStaysEmpty() {
+        val selected = mapOf("proxy" to "手动分组", "手动分组" to "auto", "auto" to "node-c")
+        switcher.updateGroup(group("手动分组", *mixed), selected)
+        assertEquals("node-c", switcher.current)
+        assertNull(switcher.next, "选中的是分组，不能替用户换掉")
+        switcher.updateGroup(group("auto", *mixed), mapOf("proxy" to "auto", "auto" to ""))
+        assertEquals("auto", switcher.current, "自动选择还没有结果")
+    }
+
+    @Test
+    fun reset_forgetsDirectMode() {
+        switcher.updateMode("Direct")
+        assertTrue(switcher.direct)
+        switcher.reset()
+        assertFalse(switcher.direct, "断开以后，下一份订阅的模式还没到")
+    }
+
     // 默认出站是直连或单个节点的订阅没有默认组，但还能打开 App 选别的分组
     @Test
     fun canChoose_onceGroupsArrive_evenWithoutDefaultGroup_butNotInDirectMode() {

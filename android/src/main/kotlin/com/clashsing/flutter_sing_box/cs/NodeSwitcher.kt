@@ -17,15 +17,25 @@ internal class NodeSwitcher(private val notNodeWords: () -> List<String>) {
 
     private var group: ClientGroup? = null
     private var groupsArrived = false
-    private var direct = false
+
+    /** 每个分组现在选中的是什么。 */
+    private var selections = emptyMap<String, String>()
+
+    /** 直连模式：不经过节点。 */
+    @get:Synchronized
+    var direct = false
+        private set
 
     /** 点了「下一个节点」、内核还没换过去：从哪个节点换到哪个。 */
     private var switching: Pair<String, String>? = null
 
-    /** 默认组现在选中的：节点，或者自动选择那一组。直连模式不经过节点，是 null。 */
+    /** 流量现在走的节点。默认组选中的是分组时顺着找下去；分组还没有结果时是分组名。直连模式不经过节点，是 null。 */
     @get:Synchronized
     val current: String?
-        get() = group?.selected?.takeIf { it.isNotEmpty() && !direct }
+        get() = group?.selected?.takeIf { it.isNotEmpty() && !direct }?.let { selected ->
+            // 内核不收互相包含的分组，层数不会超过分组数
+            generateSequence(selected) { selections[it]?.ifEmpty { null } }.take(selections.size + 1).last()
+        }
 
     /** 分组到了，也不是直连模式：打开 App 能选节点。默认出站不是分组的订阅没有 [current]，也能选。 */
     @get:Synchronized
@@ -37,6 +47,7 @@ internal class NodeSwitcher(private val notNodeWords: () -> List<String>) {
     fun reset() {
         updateGroup(null)
         groupsArrived = false
+        direct = false
     }
 
     /**
@@ -54,10 +65,11 @@ internal class NodeSwitcher(private val notNodeWords: () -> List<String>) {
             return if (index < 0 || nodes.size < 2) null else nodes[(index + 1) % nodes.size]
         }
 
-    /** 更新默认组，订阅没有默认组时是 null。刚按 [request] 换好时返回换到的节点，只返回一次；在别处换的不算。 */
+    /** 更新默认组，订阅没有默认组时是 null；[newSelections] 是每个分组现在选中的。刚按 [request] 换好时返回换到的节点，只返回一次；在别处换的不算。 */
     @Synchronized
-    fun updateGroup(newGroup: ClientGroup?): String? {
+    fun updateGroup(newGroup: ClientGroup?, newSelections: Map<String, String> = emptyMap()): String? {
         group = newGroup
+        selections = newSelections
         groupsArrived = true
         val (from, to) = switching ?: return null
         val selected = newGroup?.selected

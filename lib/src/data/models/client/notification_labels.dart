@@ -10,6 +10,7 @@ class NotificationLabels {
     required this.starting,
     required this.started,
     required this.channel,
+    required this.direct,
     this.hiddenInNodeName = const [],
     this.notNodeWords = const [],
   });
@@ -35,6 +36,9 @@ class NotificationLabels {
   /// 系统通知设置里这一类通知的名字。
   final String channel;
 
+  /// 直连模式时的标题，这时不经过节点。
+  final String direct;
+
   /// 节点名里不显示的文字。
   final List<String> hiddenInNodeName;
 
@@ -49,6 +53,7 @@ class NotificationLabels {
     'starting': starting,
     'started': started,
     'channel': channel,
+    'direct': direct,
     'hiddenInNodeName': hiddenInNodeName,
     'notNodeWords': notNodeWords,
   };

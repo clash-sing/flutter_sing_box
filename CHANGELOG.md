@@ -2,12 +2,15 @@
 
 ### Features
 
-* Android 通知栏可以换节点：App 用 `CsSettingsStorage.setNotificationLabels` 写入按钮和提示的文字（`NotificationLabels`），用 `CoreStorage.setDefaultGroup` 写入默认组以后，通知上多一颗按钮——能直接换时是「下一个节点」，不能时是「选节点」（打开 App，启动 intent 带 `ServiceNotification.EXTRA_CHOOSE_NODE`）；标题写现在用的节点，副标题写订阅名；停止按钮、启动时的正文和通知类别名用 App 给的文字。没有写入文字的 App，通知内容不变
+* Android 通知栏可以换节点：App 用 `CsSettingsStorage.setNotificationLabels` 写入按钮和提示的文字（`NotificationLabels`），用 `CoreStorage.setDefaultGroup` 写入默认组以后，通知上多一颗按钮——能直接换时是「下一个节点」，不能时是「选节点」（打开 App，启动 intent 带 `ServiceNotification.EXTRA_CHOOSE_NODE`）；标题写流量现在走的节点（用自动选择时是它选中的那一个），直连模式写 App 给的「直连」文字，副标题写订阅名；停止按钮、启动时的正文和通知类别名用 App 给的文字。没有写入文字的 App，标题和按钮不变
 
 ### Fixes
 
 * Android：断开时，已经在执行的状态回调不再把通知重新发出来
+* Android：连接中的通知不再放停止按钮，连上以后才有。连接中服务不接受停止的请求，此前点了没有反应
+* Android：通知里网速的箭头写在各自的数字前面（「↑ 50 kB/s   ↓ 39 kB/s」）。此前用制表符隔开，箭头离后一个数字更近，容易把下载看成上传
 * Android：带链接的通知不再改动共用的启动 intent。此前链接写在这个共用的 intent 上，后面用到它的地方也会带上
+* Android：屏幕关着时重启服务（例如后台更新订阅以后），网速通知不再每秒刷新，亮屏后恢复；连上以后才打开通知权限的，下一次亮屏就有网速，不用重新连接
 
 ## 4.3.0
 
