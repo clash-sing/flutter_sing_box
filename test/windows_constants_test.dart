@@ -14,14 +14,14 @@ void main() {
 
   group('WindowsConstants asset 路径', () {
     test('amd64 真机 → asset 路径带 amd64 段', () {
-      WindowsArch.resolver = () => 9;
+      WindowsArch.resolver = () => 0x8664;
       expect(WindowsConstants.singBoxAsset, '$base/amd64/sing-box.exe');
       expect(WindowsConstants.libcronetAsset, '$base/amd64/libcronet.dll');
       expect(WindowsConstants.helperAsset, '$base/amd64/clash_sing_helper.exe');
     });
 
     test('arm64 真机 → asset 路径带 arm64 段', () {
-      WindowsArch.resolver = () => 12;
+      WindowsArch.resolver = () => 0xAA64;
       expect(WindowsConstants.singBoxAsset, '$base/arm64/sing-box.exe');
       expect(WindowsConstants.libcronetAsset, '$base/arm64/libcronet.dll');
       expect(WindowsConstants.helperAsset, '$base/arm64/clash_sing_helper.exe');
