@@ -82,8 +82,8 @@ internal class NodeSwitcherTest {
         assertEquals(once, reads, "分组没变，不重新筛")
         words = listOf("node-1")
         assertEquals("node-2", switcher.next, "界面语言变了，按新的字筛")
-        switcher.updateGroup(group("node-2").copy(items = counted.drop(2)))
-        assertEquals("node-3", switcher.next, "换了分组")
+        switcher.updateGroup(group("node-2").copy(items = items.filter { it.tag != "node-3" }))
+        assertEquals("node-4", switcher.next, "换了分组")
     }
 
     @Test
