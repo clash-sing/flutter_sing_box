@@ -48,6 +48,12 @@ void main() {
       expect(args.last, contains('-PassThru'));
       expect(args.last, contains(r'exit $p.ExitCode'));
     });
+
+    test('提权 helper 的命令行窗口不显示出来', () {
+      // helper 是控制台程序：不写这一项，点「是」以后会闪出一个黑色窗口，直到它做完
+      final args = HelperCli.buildRunasArgs(r'C:\app\helper.exe', 'install');
+      expect(args.last, contains('-WindowStyle Hidden'));
+    });
   });
 
   group('HelperCli.run 提权启动失败（真实 powershell.exe，仅 Windows）', () {

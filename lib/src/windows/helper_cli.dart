@@ -67,6 +67,8 @@ class HelperCli {
   /// UAC 点否后 restartService 误报 true）。故先置 `$ErrorActionPreference = 'Stop'`
   /// 让这类错误终止脚本并以非 0 退出；`-ErrorAction Stop` 实测对该错误无效。
   ///
+  /// helper 是控制台程序，用 `-WindowStyle Hidden` 藏起它的命令行窗口；管理员确认窗口照常出现。
+  ///
   /// 安全前提：[helperExePath] 来自受控 asset 释放路径、假定不含单引号；
   /// [subCommand] 为封闭枚举（install/uninstall/start/restart/stop/status），
   /// 故直接单引号插值无需转义。
@@ -76,7 +78,7 @@ class HelperCli {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      "\$ErrorActionPreference = 'Stop'; \$p = Start-Process -FilePath '$helperExePath' -ArgumentList '$subCommand' -Verb RunAs -Wait -PassThru; exit \$p.ExitCode",
+      "\$ErrorActionPreference = 'Stop'; \$p = Start-Process -FilePath '$helperExePath' -ArgumentList '$subCommand' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit \$p.ExitCode",
     ];
   }
 
