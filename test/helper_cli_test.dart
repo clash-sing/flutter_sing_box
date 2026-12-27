@@ -190,6 +190,36 @@ void main() {
     });
   });
 
+  group('等管理员确认', () {
+    // 确认窗口没人点时，系统约 2 分钟后自己关掉它并按「否」处理。确认以后 helper 还要时间做完
+    for (final MapEntry(key: name, value: call) in <String, Future<bool> Function(HelperCli)>{
+      'install': (cli) => cli.install(
+        HelperConfig(
+          helperServiceName: 'svc',
+          helperServiceDisplayName: 'd',
+          helperServiceDescription: 'd',
+          singBoxExecute: 'x',
+          singBoxConfig: 'y',
+        ),
+      ),
+      'uninstall': (cli) => cli.uninstall(),
+      'start': (cli) => cli.start(),
+      'restart': (cli) => cli.restart(),
+      'deploy': (cli) => cli.deploy(
+        isCurrent: () async => true,
+        queryStatus: () async => WindowsServiceStatus.running,
+      ),
+    }.entries) {
+      test('$name：确认窗口停满 2 分钟再点「是」，不算超时', () async {
+        final dir = await io.Directory.systemTemp.createTemp('helper_wait');
+        addTearDown(() => dir.delete(recursive: true));
+        final cli = _RecordingCli(p.join(dir.path, 'helper.exe'));
+        await call(cli);
+        expect(cli.elevatedTimeout, greaterThanOrEqualTo(const Duration(minutes: 2, seconds: 30)));
+      });
+    }
+  });
+
   group('HelperCli.status', () {
     final table = <String, WindowsServiceStatus>{
       'running': WindowsServiceStatus.running,
@@ -716,4 +746,21 @@ void main() {
       expect(ok, isFalse);
     });
   });
+}
+
+/// 记下提权那一次给了多长时间，不真的启动进程。
+class _RecordingCli extends HelperCli {
+  _RecordingCli(String exe) : super(helperExePath: exe);
+
+  Duration? elevatedTimeout;
+
+  @override
+  Future<HelperCliResult> run(
+    String subCommand, {
+    required bool elevated,
+    required Duration timeout,
+  }) async {
+    if (elevated) elevatedTimeout = timeout;
+    return const HelperCliResult(ok: false, exitCode: 1, stdout: '', stderr: '', timedOut: false);
+  }
 }
