@@ -18,6 +18,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.MutableLiveData
+import com.clashsing.flutter_sing_box.BuildConfig
 import com.clashsing.flutter_sing_box.R
 import com.clashsing.flutter_sing_box.cs.PluginManager
 import com.clashsing.flutter_sing_box.utils.ProfileManager
@@ -475,7 +476,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     }
 
     override fun writeDebugMessage(message: String?) {
-        Log.d("sing-box", message!!)
+        // 内核的日志里有节点和访问的地址，正式包不写系统日志
+        if (BuildConfig.DEBUG) Log.d("sing-box", message!!)
     }
 
     override fun connectSSHAgent(): Int = -1

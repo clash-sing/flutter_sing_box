@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:material_ui/material_ui.dart';
 // 旧拍平模型已删除，gen 生成模型经包级 barrel 导出，直接引入即可
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 
@@ -32,13 +31,9 @@ class Base64Provider {
         .where((line) => line.isNotEmpty);
     for (var line in lines) {
       final uri = Uri.tryParse(line);
+      // 解析不了的行跳过（STATUS 开头的是流量说明，不是节点）
       if (uri == null) {
-        if (line.toUpperCase().startsWith('STATUS')) {
-          // user info
-          debugPrint(line);
-        } else {
-          continue;
-        }
+        continue;
       } else {
         // parse uri
         Outbound? outbound;

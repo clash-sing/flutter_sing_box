@@ -69,7 +69,7 @@ interface PlatformInterfaceWrapper : PlatformInterface {
                 }
 //            if (uid == Process.INVALID_UID) error("android: connection owner not found")
             if (uid == Process.INVALID_UID) {
-                Log.w("PlatformInterface", "Connection owner not found for $sourceAddress:$sourcePort -> $destinationAddress:$destinationPort")
+                Log.w("PlatformInterface", "Connection owner not found")
                 val owner = ConnectionOwner()
                 owner.userId = Process.INVALID_UID
                 owner.userName = ""
