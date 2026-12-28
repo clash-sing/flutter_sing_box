@@ -3,6 +3,7 @@ import 'dart:io' as io;
 import 'package:flutter_sing_box/src/constants/windows_constants.dart';
 import 'package:flutter_sing_box/src/windows/helper_http_client.dart';
 import 'package:flutter_sing_box/src/windows/clash_http_client.dart';
+import 'package:flutter_sing_box/src/windows/config_check_process.dart';
 import 'package:flutter_sing_box/src/windows/deployment_manifest.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_sing_box/flutter_sing_box_platform_interface.dart';
 import 'package:flutter_sing_box/src/windows/helper_cli.dart';
 import 'package:flutter_sing_box/src/windows/system_proxy_service.dart';
+import 'package:flutter_sing_box/src/windows/verified_file.dart';
 
 /// Windows 平台的 [FlutterSingBoxPlatform] 纯 Dart 实现。
 ///
@@ -18,6 +20,9 @@ import 'package:flutter_sing_box/src/windows/system_proxy_service.dart';
 class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   /// 本次 init 释放的三个 bundled 资产的 sha256（文件名 → 摘要）。
   final Map<String, String> _bundledDigests = <String, String>{};
+
+  /// 内核有几十 MB，检查配置前不每次重读。
+  final VerifiedFile _singBoxFile = VerifiedFile();
 
   /// 单测注入 bundled 摘要。
   @visibleForTesting
@@ -64,6 +69,10 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       throw Exception('复制 sing_box.exe 资源失败');
     }
     _bundledDigests[WindowsConstants.singBoxFileName] = singBoxResult.sha256!;
+    await _singBoxFile.remember(
+      io.File(p.join(dir.path, WindowsConstants.singBoxFileName)),
+      singBoxResult.sha256!,
+    );
     final libcronetResult = await AssetUtil.copyAssetToDirectoryWithDigest(
       WindowsConstants.libcronetAsset,
       dir.path,
@@ -126,6 +135,23 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   /// init 清理与待生效更新检测共用同一拼装，避免多处漂移。
   static io.File _oldFileIn(io.Directory dir, String baseName) {
     return io.File(p.join(dir.path, baseName + WindowsConstants.helperOldSuffix));
+  }
+
+  @override
+  bool get canCheckConfig => true;
+
+  /// 运行 [init] 释放的 sing-box.exe 检查配置，不经过系统服务。运行前核对文件没有被换过。
+  @override
+  Future<ConfigCheckResult> checkConfig(Uint8List config, {required Duration timeout}) async {
+    final watch = Stopwatch()..start();
+    final io.File exe = io.File(
+      p.join((await _storageDir()).path, WindowsConstants.singBoxFileName),
+    );
+    final digest = _bundledDigests[WindowsConstants.singBoxFileName];
+    if (digest == null || !await _singBoxFile.matches(exe, digest)) {
+      return const ConfigCheckIncomplete('kernel file missing or changed');
+    }
+    return runConfigCheck(exe.absolute.path, config, timeout: timeout - watch.elapsed);
   }
 
   /// 查询 Windows 端 `clash_sing_service` 的安装/运行状态。

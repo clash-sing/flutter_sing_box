@@ -19,12 +19,17 @@ class SingBoxConfigProvider {
       (await provideWithSkipped(data)).singBox;
 
   /// 同 [provide]，另外返回导入时跳过的节点（内核会拒收的节点，见 [OutboundValidator]）。
+  ///
+  /// 传了 [kernelInput]、而且当前平台能检查时，再用内核检查整份配置（见 [KernelCheck]）；
+  /// 配置有错时抛 [ConfigRejectedException]。
   static Future<({SingBox singBox, List<SkippedOutbound> skipped})> provideWithSkipped(
-    final dynamic data,
-  ) async {
+    final dynamic data, {
+    final KernelInput? kernelInput,
+  }) async {
     final List<SkippedOutbound> skipped = [];
     SingBox? singBox;
     Exception? exception;
+    var canSkip = true;
 
     // 原生 sing-box 配置：先把旧版写法升级成当前内核认的写法。模型读得进时走主路径，在模型
     // 输出上去掉坏节点（订阅自己的分组、路由、DNS 原样保留）；读不进时整份交给回退路径，
@@ -37,6 +42,7 @@ class SingBoxConfigProvider {
         parsed = SingBox.fromJson(config);
       } catch (e) {
         exception = e is Error ? Exception('Error: $e') : e as Exception;
+        canSkip = false;
         return _fixSingBoxConfig(config, skipped, skipInvalid: false);
       }
       final json = jsonDecode(jsonEncode(parsed.toJson())) as Map<String, dynamic>;
@@ -99,7 +105,14 @@ class SingBoxConfigProvider {
       // 导入即校验：三路格式（JSON/YAML/Base64）在此汇合，放行式记日志
       await validateOrLog(singBox);
       if (skipped.isNotEmpty) debugPrint('导入时跳过内核不认的节点: ${skipped.join('; ')}');
-      return (singBox: singBox, skipped: skipped);
+      if (kernelInput == null) return (singBox: singBox, skipped: skipped);
+      return KernelCheck.run(
+        singBox,
+        skipped,
+        kernelInput: kernelInput,
+        drop: _dropInvalidOutbounds,
+        canSkip: canSkip,
+      );
     } else {
       singBox = throw exception ?? Exception("Invalid content");
     }
@@ -178,10 +191,13 @@ class SingBoxConfigProvider {
   ///   endpoints[下标] 指明位置；没有标签的 selector 的默认项按同样规则检查。
   ///
   /// 没有标签的坏节点本身不处理，交给内核判定。
+  ///
+  /// [refused] 是内核检查指明的坏节点（标签 → 原因），和按规则查出的一样处理。
   static Map<String, dynamic> _dropInvalidOutbounds(
     Map<String, dynamic> config,
-    List<SkippedOutbound> skipped,
-  ) {
+    List<SkippedOutbound> skipped, {
+    Map<String, String> refused = const {},
+  }) {
     final outbounds = config['outbounds'];
     if (outbounds is! List) return config;
     bool hasTag(Object? item) =>
@@ -189,7 +205,9 @@ class SingBoxConfigProvider {
     final Map<String, String> reasons = {};
     for (final outbound in outbounds) {
       if (!hasTag(outbound)) continue;
-      final reason = OutboundValidator.rejectReason(outbound as Map<String, dynamic>);
+      final reason =
+          OutboundValidator.rejectReason(outbound as Map<String, dynamic>) ??
+          refused[outbound['tag']];
       if (reason != null) {
         reasons[outbound['tag']] = reason;
         skipped.add(

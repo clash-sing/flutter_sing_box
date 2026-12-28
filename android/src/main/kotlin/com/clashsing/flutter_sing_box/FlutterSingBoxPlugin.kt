@@ -3,6 +3,7 @@ package com.clashsing.flutter_sing_box
 import android.content.Intent
 import android.net.VpnService
 import android.util.Log
+import com.clashsing.flutter_sing_box.cs.ConfigChecker
 import com.clashsing.flutter_sing_box.cs.PluginManager
 import com.clashsing.flutter_sing_box.cs.SingBoxConnector
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -15,6 +16,11 @@ import io.flutter.plugin.common.MethodChannel.Result
 import io.flutter.plugin.common.PluginRegistry
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.bg.BoxService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicReference
 
 class FlutterSingBoxPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, PluginRegistry.ActivityResultListener {
@@ -26,6 +32,8 @@ class FlutterSingBoxPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Pl
 
     private lateinit var channel: MethodChannel
     private var singBoxConnector: SingBoxConnector? = null
+    private var configChecker: ConfigChecker? = null
+    private var scope: CoroutineScope? = null
     private var activityBinding: ActivityPluginBinding? = null
     private val pendingStartVpnResult = AtomicReference<Result?>(null)
 
@@ -35,11 +43,15 @@ class FlutterSingBoxPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Pl
         channel.setMethodCallHandler(this)
         PluginManager.init(flutterPluginBinding.applicationContext)
         singBoxConnector = SingBoxConnector(flutterPluginBinding.binaryMessenger)
+        configChecker = ConfigChecker(flutterPluginBinding.applicationContext)
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         Log.d(TAG, "onDetachedFromEngine ---------------------------------")
         channel.setMethodCallHandler(null)
+        // 引擎没了就不再回结果，正在做的检查随之解绑
+        scope?.cancel()
         singBoxConnector = null
     }
 
@@ -156,6 +168,16 @@ class FlutterSingBoxPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Pl
             "getSingBoxVersion" -> {
                 val version = Libbox.version()
                 result.success(version)
+            }
+            "checkConfig" -> {
+                val config = call.argument<ByteArray>("config")
+                val timeoutMillis = call.argument<Number>("timeoutMillis")?.toLong()
+                val checker = configChecker
+                if (config == null || timeoutMillis == null || checker == null) {
+                    result.error("INVALID_ARGUMENTS", "无效的参数", null)
+                    return
+                }
+                scope?.launch { result.success(checker.check(config, timeoutMillis)) }
             }
             else -> {
                 result.notImplemented()

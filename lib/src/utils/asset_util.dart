@@ -86,7 +86,7 @@ abstract final class AssetUtil {
       final File destFile = await _resolveDestFile(assetPath, destPath);
 
       // 内容一致则说明已写入，无需再写入
-      if (await _fileHasDigest(destFile, digest)) {
+      if (await fileHasDigest(destFile, digest)) {
         return AssetCopyResult(ok: true, sha256: digest);
       }
 
@@ -170,7 +170,7 @@ abstract final class AssetUtil {
 
   /// 目标文件 [target] 的 sha256 是否等于 [digest]（资产字节已算好的摘要，不再算一遍）。
   /// 目标不存在直接返回 false。
-  static Future<bool> _fileHasDigest(File target, String digest) async {
+  static Future<bool> fileHasDigest(File target, String digest) async {
     if (!await target.exists()) return false;
     return await _sha256Of(target.openRead()) == digest;
   }

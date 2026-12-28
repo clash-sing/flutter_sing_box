@@ -82,6 +82,25 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
     return await methodChannel.invokeMethod('startVpn');
   }
 
+  /// 苹果平台没有单独的检查进程：在 App 进程里检查时，内核崩溃会带走 App。
+  @override
+  bool get canCheckConfig => !_isApple;
+
+  /// 在单独的进程里检查配置（转发原生）。
+  @override
+  Future<ConfigCheckResult> checkConfig(Uint8List config, {required Duration timeout}) async {
+    final reply = await methodChannel.invokeMapMethod<String, String?>('checkConfig', {
+      'config': config,
+      'timeoutMillis': timeout.inMilliseconds,
+    });
+    final message = reply?['message'] ?? '';
+    return switch (reply?['result']) {
+      'passed' => const ConfigCheckPassed(),
+      'refused' => ConfigCheckRefused(message),
+      _ => ConfigCheckIncomplete(message),
+    };
+  }
+
   /// 停止 VPN 服务（转发原生）。
   @override
   Future<void> stopVpn() async {

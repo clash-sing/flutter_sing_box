@@ -3,6 +3,7 @@
 ### Features
 
 * Android 通知栏可以换节点：App 用 `CsSettingsStorage.setNotificationLabels` 写入按钮和提示的文字（`NotificationLabels`），用 `CoreStorage.setDefaultGroup` 写入默认组以后，通知上多一颗按钮——能直接换时是「下一个节点」，不能时是「选节点」（打开 App，启动 intent 带 `ServiceNotification.EXTRA_CHOOSE_NODE`）；标题写流量现在走的节点（用自动选择时是它选中的那一个），直连模式写 App 给的「直连」文字，副标题写订阅名；停止按钮、启动时的正文和通知类别名用 App 给的文字。没有写入文字的 App，标题和按钮不变
+* Android、Windows：导入和更新订阅时，先用内核检查整份配置再保存。内核不认的节点跳过；去掉它们仍然不行的，抛 `ConfigRejectedException`，不保存。要检查的内容由 App 通过 `fetchAndParse` 的 `kernelInput` 给出，不传就不检查。检查在单独的进程里做，有时限；检查没能做完时照常导入
 
 ### Fixes
 

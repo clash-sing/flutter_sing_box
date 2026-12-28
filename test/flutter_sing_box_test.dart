@@ -1,9 +1,19 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_sing_box/flutter_sing_box_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 class MockFlutterSingBoxPlatform with MockPlatformInterfaceMixin implements FlutterSingBoxPlatform {
+  @override
+  bool get canCheckConfig => throw UnimplementedError();
+
+  @override
+  Future<ConfigCheckResult> checkConfig(Uint8List config, {required Duration timeout}) {
+    throw UnimplementedError();
+  }
+
   @override
   Future<void> init() {
     throw UnimplementedError();

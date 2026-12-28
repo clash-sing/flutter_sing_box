@@ -36,5 +36,10 @@
                 android:value="vpn" />
 -->
         </service>
+        <!-- 保存订阅之前用内核检查配置。单独一个进程：内核崩溃或卡住时不影响 App 和 VPN -->
+        <service
+            android:name="com.clashsing.flutter_sing_box.cs.ConfigCheckService"
+            android:exported="false"
+            android:process=":check" />
     </application>
 </manifest>
