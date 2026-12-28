@@ -69,16 +69,20 @@ class HelperCli {
   ///
   /// helper 是控制台程序，用 `-WindowStyle Hidden` 藏起它的命令行窗口；管理员确认窗口照常出现。
   ///
-  /// 安全前提：[helperExePath] 来自受控 asset 释放路径、假定不含单引号；
-  /// [subCommand] 为封闭枚举（install/uninstall/start/restart/stop/status），
-  /// 故直接单引号插值无需转义。
+  /// [helperExePath] 在用户目录下，用户名里可以有单引号：放进单引号字符串之前把它写成两个。
+  /// PowerShell 把弯的单引号（‘ ’ ‚ ‛）也当成单引号，一起处理。
+  /// [subCommand] 是固定的几个（install/uninstall/start/restart/stop/status），不用转义。
   @visibleForTesting
   static List<String> buildRunasArgs(String helperExePath, String subCommand) {
+    final path = helperExePath.replaceAllMapped(
+      RegExp('[\'\u2018-\u201B]'),
+      (m) => '${m[0]}${m[0]}',
+    );
     return <String>[
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      "\$ErrorActionPreference = 'Stop'; \$p = Start-Process -FilePath '$helperExePath' -ArgumentList '$subCommand' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit \$p.ExitCode",
+      "\$ErrorActionPreference = 'Stop'; \$p = Start-Process -FilePath '$path' -ArgumentList '$subCommand' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit \$p.ExitCode",
     ];
   }
 

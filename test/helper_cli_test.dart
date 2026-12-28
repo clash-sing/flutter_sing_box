@@ -35,6 +35,26 @@ void main() {
       );
     });
 
+    test('路径里有单引号、空格、中文：单引号写成两个，其余照原样', () {
+      // 用户目录里的名字可以带单引号（例如 O'Brien）：不转义的话命令在引号处断开，提权启动失败
+      final args = HelperCli.buildRunasArgs(
+        r"C:\Users\O'Brien 示例\Clash Sing\helper.exe",
+        'install',
+      );
+      expect(
+        args.last,
+        contains(r"-FilePath 'C:\Users\O''Brien 示例\Clash Sing\helper.exe' -ArgumentList 'install'"),
+      );
+    });
+
+    test('路径里有弯的单引号：PowerShell 也把它当单引号，同样写成两个', () {
+      final args = HelperCli.buildRunasArgs('C:\\Users\\O\u2019Brien\\helper.exe', 'install');
+      expect(
+        args.last,
+        contains("-FilePath 'C:\\Users\\O\u2019\u2019Brien\\helper.exe' -ArgumentList"),
+      );
+    });
+
     test('路径含空格时仍被单引号包裹', () {
       final args = HelperCli.buildRunasArgs(r'C:\Program Files\app\helper.exe', 'install');
       expect(args.last, contains(r"'C:\Program Files\app\helper.exe'"));
