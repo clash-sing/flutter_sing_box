@@ -321,6 +321,15 @@ void main() {
       expect(fake.configs, hasLength(1));
       await import(native([node('b')]), input: _with101Endpoints);
       expect(fake.configs, hasLength(1));
+      // 内核认键名不分大小写
+      await import(
+        native([node('c')]),
+        input: (config) {
+          final heavy = _with101Endpoints(config);
+          return {...heavy, 'Endpoints': heavy['endpoints']}..remove('endpoints');
+        },
+      );
+      expect(fake.configs, hasLength(1));
     });
 
     test('改写时出错：照常保存', () async {
@@ -459,6 +468,17 @@ void main() {
         throwsA(isA<ConfigRejectedException>()),
       );
       expect(fake.configs, hasLength(1));
+    });
+
+    test('内核加载不了 libcronet：不是节点的错，照常保存', () async {
+      use(
+        (_) async => const ConfigCheckRefused(
+          'FATAL[0000] initialize outbound[1]: cronet: failed to load library libcronet.dll: Access is denied.',
+        ),
+      );
+      final result = await import(native([node('a'), node('b')]));
+      expect(tags(result.singBox), ['proxy', 'a', 'b', 'direct']);
+      expect(result.skipped, isEmpty);
     });
 
     test('initialize 类：只差标签和地址的一起去掉，有一处不同的留给内核判', () async {

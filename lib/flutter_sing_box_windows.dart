@@ -72,7 +72,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     if (!singBoxResult.ok) {
       throw Exception('复制 sing_box.exe 资源失败');
     }
-    _bundledDigests[WindowsConstants.singBoxFileName] = singBoxResult.sha256!;
+    await _rememberKernelFile(dir, WindowsConstants.singBoxFileName, singBoxResult.sha256!);
     final libcronetResult = await AssetUtil.copyAssetToDirectoryWithDigest(
       WindowsConstants.libcronetAsset,
       dir.path,
@@ -80,10 +80,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     if (!libcronetResult.ok) {
       throw Exception('复制 libcronet.dll 资源失败');
     }
-    _bundledDigests[WindowsConstants.libcronetFileName] = libcronetResult.sha256!;
-    for (final MapEntry(key: name, value: file) in _kernelFiles.entries) {
-      await file.remember(io.File(p.join(dir.path, name)), _bundledDigests[name]!);
-    }
+    await _rememberKernelFile(dir, WindowsConstants.libcronetFileName, libcronetResult.sha256!);
 
     // 释放独立服务程序 clash_sing_helper.exe，供 HelperCli 调用。
     final helperResult = await AssetUtil.copyAssetToDirectoryWithDigest(
@@ -127,6 +124,12 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       }
     }
     debugPrint('flutter_sing_box 插件初始化 Windows 平台 endTime = ${DateTime.now()}');
+  }
+
+  /// 释放后马上记下，[checkConfig] 靠它发现文件后来被换过。
+  Future<void> _rememberKernelFile(io.Directory dir, String name, String digest) async {
+    _bundledDigests[name] = digest;
+    await _kernelFiles[name]!.remember(io.File(p.join(dir.path, name)), digest);
   }
 
   /// 基于 exe 同目录构造 HelperCli（每次调用重建，无状态，轻量）。

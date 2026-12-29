@@ -175,6 +175,7 @@ class KernelCheck {
         case ConfigCheckIncomplete(:final reason):
           throw _Incomplete(reason);
         case ConfigCheckRefused(:final error):
+          if (_libraryError.hasMatch(error)) throw const _Incomplete('cronet library not loaded');
           final found = canSkip ? await _findBad(candidate.config, error) : const <String>{};
           if (found.isEmpty) throw const ConfigRejectedException();
           bad.addAll(found);
@@ -253,10 +254,14 @@ class KernelCheck {
   /// 几个字的正则、一个 WireGuard 端点，在内核里都能占到几十 KB 到 1 MB：不限个数的话，几百 KB 的配置
   /// 能让检查占用几 GB 内存。
   static String? _tooHeavy(Map<String, dynamic> config) {
-    final endpoints = config['endpoints'];
-    if (endpoints is List && endpoints.length > _maxEndpoints) return 'too many endpoints';
+    if (_endpoints(config).length > _maxEndpoints) return 'too many endpoints';
     return _regexes(config) > _maxRegexes ? 'too many regexes' : null;
   }
+
+  static List<Object?> _endpoints(Map<String, dynamic> config) => [
+    for (final MapEntry(:key, :value) in config.entries)
+      if (_foldKey(key) == 'endpoints' && value is List) ...value,
+  ];
 
   static int _regexes(Object? node) => switch (node) {
     List() => node.fold(0, (sum, child) => sum + _regexes(child)),
@@ -299,6 +304,11 @@ class KernelCheck {
     r'^(?:FATAL\[\d+\]\s*)?initialize outbound\[(\d{1,9})\]: (?!default domain resolver )',
   );
 
+  /// 电脑上加载不了 libcronet（比如被安全软件拦下）：报错写的是用它的节点，但节点没有错。
+  static final _libraryError = RegExp(
+    r'^(?:FATAL\[\d+\]\s*)?initialize outbound\[\d{1,9}\]: cronet: ',
+  );
+
   /// 内核报错指明的坏节点，以及一定会报同样错的节点。报错不是说某个能去掉的代理节点时返回空集。
   @visibleForTesting
   static Set<String> badOutbounds(Map<String, dynamic> config, String error) {
@@ -309,10 +319,8 @@ class KernelCheck {
     final bad = outbounds[index];
     if (!_isProxyNode(bad)) return const {};
 
-    final endpoints = config['endpoints'];
     final tags = [
-      for (final item in [...outbounds, if (endpoints is List) ...endpoints])
-        item is Map ? item['tag'] : null,
+      for (final item in [...outbounds, ..._endpoints(config)]) item is Map ? item['tag'] : null,
     ];
     // 内核用下标给没有标签的出站起名，去掉前面的节点会让它换名字，引用它的地方就指到别处
     if (tags.any((tag) => tag is! String || tag.isEmpty)) return const {};
