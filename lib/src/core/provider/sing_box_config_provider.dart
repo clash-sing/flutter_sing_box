@@ -503,8 +503,10 @@ class SingBoxConfigProvider {
     // geosite-cn 无缓存时会被内核同步下载，失败则整份配置起不来。
     // 这里给可识别的官方规则集写上本地 initial_path；失败静默跳过。
     await RuleSetAssets.applyInitialPaths(defaultSingBox);
-    if (data.containsKey("dns")) {
-      final List<DNSServer> subscriptionServers = (data['dns']['servers'] as List<dynamic>)
+    final dns = data['dns'];
+    if (dns is Map) {
+      // servers 和 rules 都可以不写
+      final List<DNSServer> subscriptionServers = (dns['servers'] as List<dynamic>? ?? [])
           .map((e) => DNSServer.fromJson(e as Map<String, dynamic>))
           .toList();
       // 与模板按 tag 合并去重，订阅同名时顶替模板项（即 sing-box 1.14.2
@@ -519,7 +521,7 @@ class SingBoxConfigProvider {
       final ruleSetTags = {...?defaultSingBox.route.ruleSet?.map((ruleSet) => ruleSet.tag)};
       (defaultSingBox.dns.rules ??= []).insertAll(
         0,
-        (data['dns']['rules'] as List<dynamic>)
+        (dns['rules'] as List<dynamic>? ?? [])
             .where((e) => _referencedRuleSets(e).every(ruleSetTags.contains))
             .map((e) => DNSRule.fromJson(e as Map<String, dynamic>))
             .toList(),

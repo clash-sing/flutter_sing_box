@@ -349,6 +349,33 @@ proxy-groups:
       expect(tags, containsAll(['local', 'system', 'alidoh', 'udp-bytedance']));
     });
 
+    for (final (name, dns, servers) in [
+      (
+        '只写了 servers',
+        <String, dynamic>{
+          'servers': [
+            {'type': 'local', 'tag': 'own'},
+          ],
+        },
+        ['own'],
+      ),
+      ('空的', <String, dynamic>{}, <String>[]),
+    ]) {
+      test('订阅的 dns 段$name：照常导入，没写的用模板的', () async {
+        final singBox = await SingBoxConfigProvider.provide({
+          ...fallbackSubscription([]),
+          'dns': dns,
+        });
+
+        final template = SingBox.fromJson(_deepCopy(templateMap));
+        expect(singBox.dns.servers?.map((server) => server.tag), [
+          ...?template.dns.servers?.map((server) => server.tag),
+          ...servers,
+        ]);
+        expect(singBox.dns.rules, hasLength(template.dns.rules!.length));
+      });
+    }
+
     test('订阅的 DNS 规则引用了模板里没有的规则集时不并入，其余规则照常并入', () async {
       // 回退路径用模板的 route，订阅自己定义的规则集不会带过来；规则还引用它，
       // 内核报 rule-set not found 拒收整份配置
