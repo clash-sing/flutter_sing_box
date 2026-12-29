@@ -40,7 +40,8 @@ class SingBoxLegacyUpgrader {
     }
   }
 
-  /// 有的面板给不用传输层的节点写 `"transport": {}`：内核当作没写，模型读不进。
+  /// 有的面板给不用传输层的节点写空的 transport，模型读不进。`{}` 内核当作没写；
+  /// `{"type": ""}` 内核报 unknown transport type 拒收，这里同样按没有传输层处理。
   static void _dropEmptyTransports(Map<String, dynamic> config) {
     if (config['outbounds'] case final List<dynamic> outbounds) {
       for (final outbound in outbounds.whereType<Map<String, dynamic>>()) {

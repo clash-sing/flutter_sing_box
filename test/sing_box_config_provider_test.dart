@@ -453,6 +453,35 @@ proxy-groups:
       );
     });
 
+    test('订阅用模板 fakeip 的名字写了别的服务器：模板规则改指订阅的 fakeip', () async {
+      final template = SingBox.fromJson(_deepCopy(templateMap));
+      final tag = template.dns.servers!.singleWhere((server) => server.type == 'fakeip').tag;
+      final subscription = fallbackSubscription([
+        {'tag': tag, 'type': 'https', 'server': '1.1.1.1'},
+        {'tag': 'own', 'type': 'fakeip', 'inet4_range': '198.19.0.0/16'},
+      ]);
+      (subscription['dns'] as Map<String, dynamic>)['rules'] = [
+        {
+          'domain_suffix': ['a.example.com'],
+          'action': 'route',
+          'server': tag,
+        },
+      ];
+      final singBox = await SingBoxConfigProvider.provide(subscription);
+
+      final servers = singBox.dns.servers!;
+      expect(servers.singleWhere((server) => server.tag == tag).type, 'https');
+      expect(servers.where((server) => server.type == 'fakeip').map((server) => server.tag), [
+        'own',
+      ]);
+      expect(singBox.dns.rules!.first.server, tag, reason: '订阅自己的规则不变');
+      expect(
+        singBox.dns.rules!.skip(1).map((rule) => rule.server),
+        template.dns.rules!.map((rule) => rule.server == tag ? 'own' : rule.server),
+        reason: '模板里指向 fakeip 的规则要改指订阅的 fakeip',
+      );
+    });
+
     test('订阅的 fakeip 和模板的同名：用订阅的，规则不变', () async {
       final template = SingBox.fromJson(_deepCopy(templateMap));
       final tag = template.dns.servers!.singleWhere((server) => server.type == 'fakeip').tag;
@@ -466,6 +495,11 @@ proxy-groups:
         singBox.dns.servers!.where((server) => server.type == 'fakeip').map((server) => server.tag),
         [tag],
       );
+      expect(singBox.dns.servers!.singleWhere((server) => server.type == 'fakeip').toJson(), {
+        'tag': tag,
+        'type': 'fakeip',
+        'inet4_range': '198.19.0.0/16',
+      }, reason: '留下的是订阅写的那一份');
       expect(
         singBox.dns.rules!.map((rule) => rule.server),
         template.dns.rules!.map((rule) => rule.server),

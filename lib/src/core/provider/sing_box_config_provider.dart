@@ -509,6 +509,7 @@ class SingBoxConfigProvider {
       final List<DNSServer> subscriptionServers = (dns['servers'] as List<dynamic>? ?? [])
           .map((e) => DNSServer.fromJson(e as Map<String, dynamic>))
           .toList();
+      final builtIn = defaultSingBox.dns.servers!.whereType<FakeipDNSServer>().single;
       // 与模板按 tag 合并去重，订阅同名时顶替模板项（即 sing-box 1.14.2
       // “后加覆盖前一个”的历史行为）：1.14.3 起内核对重名 tag 直接报
       // duplicate DNS server tag，不去重会让整份配置起不来。
@@ -518,11 +519,7 @@ class SingBoxConfigProvider {
       }.values.toList();
       // 内核只允许一个 fakeip，多了拒收整份配置：订阅自己有时去掉模板的，模板规则改指订阅的
       final own = subscriptionServers.whereType<FakeipDNSServer>().firstOrNull;
-      final builtIn = defaultSingBox.dns.servers!
-          .whereType<FakeipDNSServer>()
-          .where((server) => !subscriptionServers.contains(server))
-          .firstOrNull;
-      if (own != null && builtIn != null) {
+      if (own != null) {
         defaultSingBox.dns.servers!.remove(builtIn);
         for (final rule in defaultSingBox.dns.rules ?? <DNSRule>[]) {
           if (rule.server == builtIn.tag) rule.server = own.tag;
