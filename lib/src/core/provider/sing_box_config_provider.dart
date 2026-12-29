@@ -462,7 +462,7 @@ class SingBoxConfigProvider {
           members.contains(current) &&
           dropped.containsKey(current) &&
           !itemDefaultIsProxy(item, {})) {
-        throw const SelectedNodeRejectedException();
+        throw SelectedNodeRejectedException(item['tag'] as String);
       }
     }
 

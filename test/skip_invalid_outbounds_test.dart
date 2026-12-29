@@ -675,7 +675,9 @@ proxy-groups:
         }
 
         final directFirst = input(['direct', 'node-bad', 'node-a']);
-        final rejected = throwsA(isA<SelectedNodeRejectedException>());
+        final rejected = throwsA(
+          isA<SelectedNodeRejectedException>().having((e) => e.group, 'group', 'pick'),
+        );
         await expectLater(skippedWith(directFirst, {'pick': 'node-bad'}), rejected);
         // 选着的是一个分组，它的节点全被跳过，跟着去掉
         await expectLater(

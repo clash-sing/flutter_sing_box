@@ -56,7 +56,10 @@ class ConfigRejectedException implements Exception {
 /// 用户在某个分组里选着的节点要被跳过，分组接下来会用直连。换选别的节点以后就能更新。
 class SelectedNodeRejectedException extends ConfigRejectedException {
   /// 构造异常。
-  const SelectedNodeRejectedException();
+  const SelectedNodeRejectedException(this.group);
+
+  /// 选着这个节点的分组的标签。
+  final String group;
 
   @override
   String toString() => 'The selected node is rejected by the kernel';
