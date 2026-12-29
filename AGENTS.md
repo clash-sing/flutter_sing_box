@@ -125,7 +125,7 @@ FlutterSingBox (lib/flutter_sing_box.dart)    ← public API facade
 - Since 2.0.0, Windows `start()` / `restart()` **no longer throw on failure** — the failure reason is emitted on `proxyStateStream` as `ProxyStopped(errMessage: ...)` (also resetting the state machine from `starting`), making the state stream the single source of truth for startup failures; callers awaiting these futures cannot catch failures from the returned future. Aligned with the Android native alert path.
 - Helper HTTP API 监听**随机端口**，每次服务重启都会变化并写回 `helper.json`——`HelperHttpClient` 因此不缓存端口，每次请求前重读配置，连接被拒/超时时重读（可能已更新的）端口并重试一次。
 - `started` 状态下每 3 秒（`WindowsConstants.helperWatchInterval`）探测 helper `/status` 做崩溃检测：`stopped` 回复或 helper 不可达都以 `ProxyStopped(errMessage: ...)` 上报（区分「内核已停止」与「服务崩溃」）；每次代理状态切换（start/restart/stop/dispose）递增代数计数器并取消在途探测，避免把用户主动操作误报为崩溃。
-- The bundled `sing-box.exe` / `libcronet.dll` are core version **1.14.9**, both `amd64` and `arm64` taken from the official release zips — keep them in sync with the Android libbox version when upgrading sing-box.
+- The bundled `sing-box.exe` / `libcronet.dll` are core version **1.14.10**, both `amd64` and `arm64` taken from the official release zips — keep them in sync with the Android libbox version when upgrading sing-box.
 - `clash_sing_helper.exe` is built by the sibling Go repo `clash_sing_service` — after changing it, rebuild and overwrite `assets/windows/clash_sing_helper.exe` here, or apps keep using the old version (full cross-repo chain described in the workspace-level `../CLAUDE.md`).
 
 ## Conventions
