@@ -31,11 +31,12 @@ internal class IdleExitTest {
 
     @Test
     fun idleAgain_countsFromTheStart() {
-        idleExit.idle()
-        Thread.sleep(200)
-        idleExit.busy()
-        idleExit.idle()
-        assertFalse(exitedWithin(200))
+        val slow = IdleExit(1000) { exited.countDown() }
+        slow.idle()
+        Thread.sleep(600)
+        slow.busy()
+        slow.idle()
+        assertFalse(exitedWithin(700))
         assertTrue(exitedWithin(5000))
     }
 
