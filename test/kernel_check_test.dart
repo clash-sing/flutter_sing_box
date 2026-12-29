@@ -294,6 +294,35 @@ void main() {
       expect(fake.configs, isEmpty);
     });
 
+    test('正则太多：不检查，恶意订阅不能借它占满内存', () async {
+      final fake = use(pass);
+      Map<String, dynamic> withRegex(int count) => native(
+        [node('a')],
+        route: {
+          'final': 'proxy',
+          'rules': [
+            for (var i = 0; i < 2; i++)
+              {
+                'domain_regex': [for (var j = 0; j < count ~/ 2; j++) '^r$i-$j\\.example\\.com'],
+                'outbound': 'direct',
+              },
+          ],
+        },
+      );
+      await import(withRegex(2000));
+      expect(fake.configs, hasLength(1));
+      await import(withRegex(2002));
+      expect(fake.configs, hasLength(1));
+    });
+
+    test('WireGuard 端点太多：不检查', () async {
+      final fake = use(pass);
+      await import(native([node('a')]), input: _with100Endpoints);
+      expect(fake.configs, hasLength(1));
+      await import(native([node('b')]), input: _with101Endpoints);
+      expect(fake.configs, hasLength(1));
+    });
+
     test('改写时出错：照常保存', () async {
       final fake = use(pass);
       final result = await import(native([node('a')]), input: _throws);
@@ -669,3 +698,12 @@ rules:
     expect(result.skippedOutbounds.map((s) => s.tag), ['bad']);
   });
 }
+
+Map<String, dynamic> _with100Endpoints(Map<String, dynamic> config) => _withEndpoints(config, 100);
+Map<String, dynamic> _with101Endpoints(Map<String, dynamic> config) => _withEndpoints(config, 101);
+Map<String, dynamic> _withEndpoints(Map<String, dynamic> config, int count) => {
+  ...config,
+  'endpoints': [
+    for (var i = 0; i < count; i++) {'type': 'wireguard', 'tag': 'wg$i'},
+  ],
+};

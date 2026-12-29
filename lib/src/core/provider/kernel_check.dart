@@ -90,6 +90,8 @@ class KernelCheck {
 
   static const int _maxRuns = 10;
   static const int _maxDepth = 64;
+  static const int _maxRegexes = 2000;
+  static const int _maxEndpoints = 100;
   static const int _maxRemembered = 16;
   static const String _reason = 'rejected by the kernel config check';
 
@@ -218,7 +220,7 @@ class KernelCheck {
 
   static _Candidate _prepare(Map<String, dynamic> config, _Skipped skipped, KernelInput input) {
     final kernelConfig = input(jsonDecode(jsonEncode(config)) as Map<String, dynamic>);
-    final reason = _whyNotCheck(kernelConfig, 1);
+    final reason = _whyNotCheck(kernelConfig, 1) ?? _tooHeavy(kernelConfig);
     final bytes = reason == null ? utf8.encode(jsonEncode(kernelConfig)) : Uint8List(0);
     final tooBig = bytes.length > maxBytes;
     return (
@@ -247,6 +249,27 @@ class KernelCheck {
     }
     return null;
   }
+
+  /// 几个字的正则、一个 WireGuard 端点，在内核里都能占到几十 KB 到 1 MB：不限个数的话，几百 KB 的配置
+  /// 能让检查占用几 GB 内存。
+  static String? _tooHeavy(Map<String, dynamic> config) {
+    final endpoints = config['endpoints'];
+    if (endpoints is List && endpoints.length > _maxEndpoints) return 'too many endpoints';
+    return _regexes(config) > _maxRegexes ? 'too many regexes' : null;
+  }
+
+  static int _regexes(Object? node) => switch (node) {
+    List() => node.fold(0, (sum, child) => sum + _regexes(child)),
+    Map() => node.entries.fold(
+      0,
+      (sum, e) =>
+          sum +
+          (_foldKey('${e.key}').endsWith('_regex')
+              ? (e.value is List ? (e.value as List).length : 1)
+              : _regexes(e.value)),
+    ),
+    _ => 0,
+  };
 
   static bool _isLocalFile(String key, Object? value, Object? type) {
     final written = value is String && value.isNotEmpty || value is List && value.isNotEmpty;

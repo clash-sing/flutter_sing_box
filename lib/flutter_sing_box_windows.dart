@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' as io;
+import 'dart:isolate';
 import 'package:flutter_sing_box/src/constants/windows_constants.dart';
 import 'package:flutter_sing_box/src/windows/helper_http_client.dart';
 import 'package:flutter_sing_box/src/windows/clash_http_client.dart';
@@ -151,8 +152,12 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     if (digest == null || !await _singBoxFile.matches(exe, digest)) {
       return const ConfigCheckIncomplete('kernel file missing or changed');
     }
-    return runConfigCheck(exe.absolute.path, config, timeout: timeout - watch.elapsed);
+    return _runCheck(exe.absolute.path, config, timeout - watch.elapsed);
   }
+
+  /// 启动进程这一步是同步的，杀毒软件扫描时会变长，不放在界面线程上。
+  static Future<ConfigCheckResult> _runCheck(String exe, Uint8List config, Duration timeout) =>
+      Isolate.run(() => runConfigCheck(exe, config, timeout: timeout));
 
   /// 查询 Windows 端 `clash_sing_service` 的安装/运行状态。
   ///
