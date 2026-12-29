@@ -735,6 +735,38 @@ proxy-groups:
         );
       });
 
+      test('更新时选着的内层分组被去掉：原本经它走直连的照常保存，经它走代理的不保存', () async {
+        Future<List<String>> skippedWith(Map<String, String> selected) async {
+          final input = config();
+          (input['outbounds'] as List).insertAll(0, <Map<String, dynamic>>[
+            {
+              'type': 'selector',
+              'tag': 'pick',
+              'outbounds': ['direct', 'inner', 'node-a'],
+            },
+            {
+              'type': 'selector',
+              'tag': 'inner',
+              'outbounds': ['direct', 'node-bad'],
+            },
+          ]);
+          final result = await SingBoxConfigProvider.provideWithSkipped(input, selected: selected);
+          return [for (final skipped in result.skipped) skipped.tag];
+        }
+
+        // 内层没有记录选择时用它的默认项，也是直连
+        for (final selected in [
+          {'pick': 'inner', 'inner': 'direct'},
+          {'pick': 'inner'},
+        ]) {
+          expect(await skippedWith(selected), ['node-bad', 'node-chained'], reason: '$selected');
+        }
+        await expectLater(
+          skippedWith({'pick': 'inner', 'inner': 'node-bad'}),
+          throwsA(isA<SelectedNodeRejectedException>().having((e) => e.group, 'group', 'pick')),
+        );
+      });
+
       test('没写 route.final 时第一个出站是默认出站：它被跳过、新的第一个出站不能走代理时导入失败', () async {
         final input = config();
         (input['route'] as Map).remove('final');

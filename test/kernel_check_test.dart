@@ -760,6 +760,48 @@ rules:
     }
   });
 
+  test('选着的节点先按本地规则去掉、默认节点再被内核指出，接下来会用直连：不保存', () async {
+    use(obfsKernel);
+    final config = native(
+      [
+        node('a'),
+        node('b', obfs: badObfs),
+        {
+          'type': 'shadowsocks',
+          'tag': 'bad',
+          'server': 'bad.example.com',
+          'server_port': 443,
+          'method': '2022-blake3-aes-128-gcm',
+          'password': 'bad-key',
+        },
+      ],
+      extra: [
+        {
+          'type': 'selector',
+          'tag': 'pick',
+          'outbounds': ['b', 'inner', 'bad', 'a'],
+        },
+        {
+          'type': 'selector',
+          'tag': 'inner',
+          'outbounds': ['a', 'direct'],
+        },
+      ],
+    );
+    final dir = await Directory.systemTemp.createTemp('fsb_check');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/a.json')..writeAsStringSync(jsonEncode(config));
+    Future<SubscriptionFetchResult> update(Map<String, String> selected) => ProfileService()
+        .fetchAndParse(link: Uri.file(file.path), kernelInput: _same, selected: selected);
+
+    await expectLater(
+      update({'pick': 'bad', 'inner': 'direct'}),
+      throwsA(isA<SelectedNodeRejectedException>().having((e) => e.group, 'group', 'pick')),
+    );
+    final saved = await update({'pick': 'bad', 'inner': 'a'});
+    expect(saved.skippedOutbounds.map((s) => s.tag), ['bad', 'b']);
+  });
+
   test('fetchAndParse 把检查接上：节点数和跳过的节点按检查后的算', () async {
     use(obfsKernel);
     final dir = await Directory.systemTemp.createTemp('fsb_check');

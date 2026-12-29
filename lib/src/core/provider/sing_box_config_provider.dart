@@ -321,6 +321,15 @@ class SingBoxConfigProvider {
       for (final item in copyOutbounds)
         if (item is Map && groupTypes.contains(item['type'])) item: itemIsProxy(item, {}),
     };
+    // 用户选过的 selector 里，去掉之前走代理的
+    final Set<Object?> proxiedBefore = {
+      for (final item in copyOutbounds)
+        if (item is Map &&
+            item['type'] == 'selector' &&
+            selected.containsKey(item['tag']) &&
+            itemDefaultIsProxy(item, {}, chosen: selected))
+          item,
+    };
     dropped.addAll(reasons);
 
     // 分组该不该一并去掉：原本能走代理、去掉成员后不能了，或成员全被去掉
@@ -461,14 +470,13 @@ class SingBoxConfigProvider {
     ].any((item) => item is Map && isProxyType(item['type']) && !isDropped(item));
     if (!anyProxyLeft) fail('no usable proxy outbound left');
 
-    // 放在最后：只有换选别的节点就能解决时才报这个
+    // 放在最后：只有换选别的节点就能解决时才报这个。选着的也可能是上一次调用去掉的，
+    // 这时它不在 dropped 里，在传进来的 skipped 里
     for (final item in copyOutbounds) {
       if (item is! Map || item['type'] != 'selector' || isDropped(item)) continue;
-      final members = item['outbounds'];
       final current = selected[item['tag']];
-      if (members is List &&
-          members.contains(current) &&
-          dropped.containsKey(current) &&
+      if (proxiedBefore.contains(item) &&
+          (dropped.containsKey(current) || skipped.any((s) => s.tag == current)) &&
           !itemDefaultIsProxy(item, {}, chosen: selected)) {
         throw SelectedNodeRejectedException(item['tag'] as String);
       }
