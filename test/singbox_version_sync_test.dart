@@ -10,6 +10,7 @@ import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_sing_box/src/constants/windows_constants.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart';
 
 import '../tool/src/core_version.dart';
 import '../tool/src/dart_emitter.dart';
@@ -49,14 +50,15 @@ void main() {
       expect(await FlutterSingBoxWindows().getSingBoxVersion(), windowsVer);
 
       // 配置模型和 schema 按 libbox 的版本生成，次版本不同时格式可能对不上
-      final libbox = libboxVer.split('.').map(int.parse).toList();
-      final windows = windowsVer.split('.').map(int.parse).toList();
-      expect(windows.take(2), libbox.take(2), reason: 'Windows $windowsVer，libbox $libboxVer');
+      final libbox = Version.parse(libboxVer);
+      final windows = Version.parse(windowsVer);
+      const hint = 'Windows $windowsVer';
       expect(
-        windows[2],
-        greaterThanOrEqualTo(libbox[2]),
-        reason: 'Windows $windowsVer，libbox $libboxVer',
+        (windows.major, windows.minor),
+        (libbox.major, libbox.minor),
+        reason: '$hint，libbox $libboxVer',
       );
+      expect(windows >= libbox, isTrue, reason: '$hint，libbox $libboxVer');
     });
 
     test('assets/schemas/ 下有且仅有当前 libbox 版本对应的唯一 schema 文件', () {

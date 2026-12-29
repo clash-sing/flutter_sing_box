@@ -479,7 +479,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     }
   }
 
-  /// 返回打包的 sing-box.exe 的版本号，它可以比 `libbox` 的补丁号高。
+  /// 打包的 sing-box.exe 的版本号，补丁号可以比 `libbox` 高；服务没更新时，正在运行的可能是旧版本。
   @override
   Future<String> getSingBoxVersion() async {
     return WindowsConstants.singBoxVersion;
