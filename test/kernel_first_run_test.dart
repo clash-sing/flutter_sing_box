@@ -143,7 +143,7 @@ proxy-groups:
     });
   }
 
-  test('内核启动不了（例如被系统拦下）：不等，没有做完，照常保存', () async {
+  test('内核启动不了（例如被系统拦下）：不等', () async {
     kernel = 'exit 0';
     await Process.run('chmod', ['-x', '${dir.path}/${WindowsConstants.singBoxFileName}']);
     await plugin.init();
