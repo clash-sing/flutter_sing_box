@@ -27,7 +27,9 @@ Android native (Kotlin) implementation of the `flutter_sing_box` plugin. The Dar
 
 ## Process Model — the part invisible from any single file
 
-The VPN service runs in a **separate process** (`android:process=":remote"` in the manifest, foregroundServiceType `systemExempted`, always-on enabled). Everything else follows from that split:
+The VPN service runs in a **separate process** (`android:process=":remote"` in the manifest, foregroundServiceType `systemExempted`, always-on enabled). Everything else follows from that split.
+
+A third process, `:check` (`cs/ConfigCheckService`, bound through `IConfigCheckService`), only runs `Libbox.checkConfig` on a config passed through a pipe, so that a kernel crash or hang reaches neither the app nor the VPN. It has no state to clean up and halts itself when a check runs past its time limit. `Application.onCreate` of the host app runs in it too.
 
 - **Two communication channels, with different jobs:**
   - **AIDL** (`IService` / `IServiceCallback`): lifecycle only. The UI process binds the service (`SingBoxConnector.MyServiceConnection`) to receive status changes (Stopped/Starting/Started/Stopping) and alerts. These transitions also gate the data channel: `Started` → `connectClient()`, `Stopped` → `disconnectClient()`. The status client is gated twice: it connects only when the service is `Started` **and** Dart is listening to `connected_status_event`, and disconnects when Dart stops listening, because the kernel pushes a status every second (see `syncStatusClient()`). `VPNService.onBind` returns the system binder for `android.net.VpnService` intents and the AIDL `ServiceBinder` for everything else.
@@ -45,7 +47,7 @@ The VPN service runs in a **separate process** (`android:process=":remote"` in t
 
 ## Flutter Channels
 
-MethodChannel `flutter_sing_box_method`: `init`, `startVpn`, `stopVpn`, `serviceReload`, `setClashMode`, `selectOutbound`, `setGroupExpand`, `urlTest`, `getSingBoxVersion`.
+MethodChannel `flutter_sing_box_method`: `init`, `startVpn`, `stopVpn`, `serviceReload`, `setClashMode`, `selectOutbound`, `setGroupExpand`, `urlTest`, `getSingBoxVersion`, `checkConfig`.
 
 EventChannels (in `SingBoxConnector`): `connected_status_event`, `group_event`, `clash_mode_event`, `log_event`, `proxy_state_event`.
 

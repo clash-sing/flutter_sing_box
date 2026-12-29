@@ -295,7 +295,8 @@ class KernelCheck {
     r'^(?:FATAL\[\d+\]\s*)?decode config(?: at [^:\s]+)?: outbounds\[(\d{1,9})\](?:\.([^\s.:\[\]]+)([^\s:]*))?: (unknown \S+ type: )?',
   );
   static final _initializeError = RegExp(
-    r'^(?:FATAL\[\d+\]\s*)?initialize outbound\[(\d{1,9})\]: ',
+    // `default domain resolver` 是全局设置，写错时在第一个用域名的节点上报错
+    r'^(?:FATAL\[\d+\]\s*)?initialize outbound\[(\d{1,9})\]: (?!default domain resolver )',
   );
 
   /// 内核报错指明的坏节点，以及一定会报同样错的节点。报错不是说某个能去掉的代理节点时返回空集。

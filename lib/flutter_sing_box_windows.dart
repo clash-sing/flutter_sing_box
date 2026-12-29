@@ -22,8 +22,11 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   /// 本次 init 释放的三个 bundled 资产的 sha256（文件名 → 摘要）。
   final Map<String, String> _bundledDigests = <String, String>{};
 
-  /// 内核有几十 MB，检查配置前不每次重读。
-  final VerifiedFile _singBoxFile = VerifiedFile();
+  /// 检查配置时会运行或加载的文件。内核有几十 MB，检查前不每次重读。
+  final Map<String, VerifiedFile> _kernelFiles = {
+    WindowsConstants.singBoxFileName: VerifiedFile(),
+    WindowsConstants.libcronetFileName: VerifiedFile(),
+  };
 
   /// 单测注入 bundled 摘要。
   @visibleForTesting
@@ -70,10 +73,6 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       throw Exception('复制 sing_box.exe 资源失败');
     }
     _bundledDigests[WindowsConstants.singBoxFileName] = singBoxResult.sha256!;
-    await _singBoxFile.remember(
-      io.File(p.join(dir.path, WindowsConstants.singBoxFileName)),
-      singBoxResult.sha256!,
-    );
     final libcronetResult = await AssetUtil.copyAssetToDirectoryWithDigest(
       WindowsConstants.libcronetAsset,
       dir.path,
@@ -82,6 +81,9 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       throw Exception('复制 libcronet.dll 资源失败');
     }
     _bundledDigests[WindowsConstants.libcronetFileName] = libcronetResult.sha256!;
+    for (final MapEntry(key: name, value: file) in _kernelFiles.entries) {
+      await file.remember(io.File(p.join(dir.path, name)), _bundledDigests[name]!);
+    }
 
     // 释放独立服务程序 clash_sing_helper.exe，供 HelperCli 调用。
     final helperResult = await AssetUtil.copyAssetToDirectoryWithDigest(
@@ -141,18 +143,23 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   @override
   bool get canCheckConfig => true;
 
-  /// 运行 [init] 释放的 sing-box.exe 检查配置，不经过系统服务。运行前核对文件没有被换过。
+  /// 运行 [init] 释放的 sing-box.exe 检查配置，不经过系统服务。运行前核对它和 libcronet.dll 都在、
+  /// 没有被换过：内核加载不了这个库时，报错写的是用它的节点有错。
   @override
   Future<ConfigCheckResult> checkConfig(Uint8List config, {required Duration timeout}) async {
     final watch = Stopwatch()..start();
-    final io.File exe = io.File(
-      p.join((await _storageDir()).path, WindowsConstants.singBoxFileName),
-    );
-    final digest = _bundledDigests[WindowsConstants.singBoxFileName];
-    if (digest == null || !await _singBoxFile.matches(exe, digest)) {
-      return const ConfigCheckIncomplete('kernel file missing or changed');
+    final String dir = (await _storageDir()).absolute.path;
+    for (final MapEntry(key: name, value: file) in _kernelFiles.entries) {
+      final digest = _bundledDigests[name];
+      if (digest == null || !await file.matches(io.File(p.join(dir, name)), digest)) {
+        return const ConfigCheckIncomplete('kernel file missing or changed');
+      }
     }
-    return _runCheck(exe.absolute.path, config, timeout - watch.elapsed);
+    return _runCheck(
+      p.join(dir, WindowsConstants.singBoxFileName),
+      config,
+      timeout - watch.elapsed,
+    );
   }
 
   /// 启动进程这一步是同步的，杀毒软件扫描时会变长，不放在界面线程上。

@@ -443,6 +443,24 @@ void main() {
       );
     });
 
+    test('全局的 default_domain_resolver 写错：不是节点的错，不保存', () async {
+      final fake = use(
+        (_) async => const ConfigCheckRefused(
+          'FATAL[0000] initialize outbound[1]: default domain resolver not found: x',
+        ),
+      );
+      await expectLater(
+        import(
+          native([
+            node('a'),
+            node('b', more: {'server': '192.0.2.1'}),
+          ]),
+        ),
+        throwsA(isA<ConfigRejectedException>()),
+      );
+      expect(fake.configs, hasLength(1));
+    });
+
     test('initialize 类：只差标签和地址的一起去掉，有一处不同的留给内核判', () async {
       bool bad(Map o) => o['type'] == 'hysteria2' && !o.containsKey('tls');
       final fake = use((config) async {

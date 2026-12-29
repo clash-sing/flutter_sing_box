@@ -27,8 +27,10 @@ void main() {
     final file = File('${dir.path}/${WindowsConstants.singBoxFileName}');
     await file.writeAsString('#!/bin/sh\n$script\n');
     await Process.run('chmod', ['+x', file.path]);
+    await File('${dir.path}/${WindowsConstants.libcronetFileName}').writeAsString('cronet');
     plugin.setBundledDigestsForTest({
       WindowsConstants.singBoxFileName: '${sha256.convert(await file.readAsBytes())}',
+      WindowsConstants.libcronetFileName: '${sha256.convert(utf8.encode('cronet'))}',
     });
   }
 
@@ -103,6 +105,18 @@ exit 1''');
         isA<ConfigCheckIncomplete>().having((r) => r.reason, 'reason', 'timeout'),
       );
     }
+  });
+
+  test('内核要加载的 libcronet.dll 不在或被换过：不运行，不算 naive 节点的错', () async {
+    await kernel(
+      'touch "${dir.path}/ran"; echo "FATAL[0000] initialize outbound[1]: cronet: x" >&2; exit 1',
+    );
+    final library = File('${dir.path}/${WindowsConstants.libcronetFileName}');
+    await library.writeAsString('changed');
+    expect(await check(), isA<ConfigCheckIncomplete>());
+    await library.delete();
+    expect(await check(), isA<ConfigCheckIncomplete>());
+    expect(File('${dir.path}/ran').existsSync(), isFalse);
   });
 
   test('内核文件被换过、不在、插件没有初始化：不运行，没有做完', () async {
