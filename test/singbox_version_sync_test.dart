@@ -1,11 +1,13 @@
 // test/singbox_version_sync_test.dart —— sing-box 内核版本四方同步门禁：
-// 锁定 Android libbox、Windows 双架构 sing-box.exe、assets/schemas/ 单文件版本化
-// schema 与 lib/src/data/models/singbox/gen/ 生成模型严格同步，任一环节遗漏即在
+// 锁定 Android libbox、macOS Libbox、assets/schemas/ 单文件版本化 schema 与
+// lib/src/data/models/singbox/gen/ 生成模型严格同步；Windows 双架构 sing-box.exe 单独声明
+// 版本（WindowsConstants.singBoxVersion），与 libbox 同一个次版本、不低于它。任一环节遗漏即在
 // flutter test 与 CI 阶段直接拦截。
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_sing_box/flutter_sing_box.dart';
+import 'package:flutter_sing_box/src/constants/windows_constants.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -22,7 +24,7 @@ void main() {
   });
 
   group('sing-box 内核版本四方同步门禁', () {
-    test('Android libbox 版本与生成常量及 Windows getSingBoxVersion 一致', () async {
+    test('Android libbox 版本与生成常量一致', () {
       const fixHint =
           '请放置对应版本 schema 文件并删旧文件后运行：'
           'dart run tool/gen_models.dart && dart run build_runner build';
@@ -40,10 +42,20 @@ void main() {
             'kSingBoxSchemaAsset 未指向当前 libbox 版本 '
             '($libboxVer) 对应的 schema 资产路径。$fixHint',
       );
+    });
+
+    test('Windows 内核与 libbox 同一个次版本，补丁号不低于它', () async {
+      const windowsVer = WindowsConstants.singBoxVersion;
+      expect(await FlutterSingBoxWindows().getSingBoxVersion(), windowsVer);
+
+      // 配置模型和 schema 按 libbox 的版本生成，次版本不同时格式可能对不上
+      final libbox = libboxVer.split('.').map(int.parse).toList();
+      final windows = windowsVer.split('.').map(int.parse).toList();
+      expect(windows.take(2), libbox.take(2), reason: 'Windows $windowsVer，libbox $libboxVer');
       expect(
-        await FlutterSingBoxWindows().getSingBoxVersion(),
-        libboxVer,
-        reason: 'FlutterSingBoxWindows.getSingBoxVersion() 与 libbox ($libboxVer) 不一致。',
+        windows[2],
+        greaterThanOrEqualTo(libbox[2]),
+        reason: 'Windows $windowsVer，libbox $libboxVer',
       );
     });
 
@@ -71,7 +83,7 @@ void main() {
       );
     });
 
-    test('Windows 双架构 sing-box.exe 内嵌版本与 Android libbox 一致', () {
+    test('Windows 双架构 sing-box.exe 内嵌版本与声明的版本一致', () {
       for (final arch in const ['amd64', 'arm64']) {
         final exePath = 'assets/windows/$arch/sing-box.exe';
         final exeFile = File(exePath);
@@ -80,10 +92,10 @@ void main() {
         final exeVer = parseSingBoxVersionFromGoBinary(exeFile.readAsBytesSync());
         expect(
           exeVer,
-          libboxVer,
+          WindowsConstants.singBoxVersion,
           reason:
-              '$exePath 内嵌 Go 主模块版本 ($exeVer) 与 android/build.gradle.kts '
-              'libbox 版本 ($libboxVer) 不一致，请同步替换 Windows 双架构 sing-box.exe。',
+              '$exePath 内嵌 Go 主模块版本 ($exeVer) 与 WindowsConstants.singBoxVersion '
+              '(${WindowsConstants.singBoxVersion}) 不一致，请同步替换 Windows 双架构 sing-box.exe。',
         );
       }
     });

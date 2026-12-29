@@ -10,6 +10,10 @@ abstract class WindowsConstants {
   /// sing-box 内核可执行文件名。
   static const String singBoxFileName = 'sing-box.exe';
 
+  /// 打包的 sing-box.exe 的版本。和 Android、macOS 的 libbox（`kSingBoxVersion`）分开声明：
+  /// 只影响 Windows 的内核修复可以单独升级，次版本要和 libbox 相同。
+  static const String singBoxVersion = '1.14.12';
+
   /// libcronet 动态库文件名。
   static const String libcronetFileName = 'libcronet.dll';
 

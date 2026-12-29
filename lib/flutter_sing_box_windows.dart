@@ -479,10 +479,10 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     }
   }
 
-  /// 返回内置 sing-box 内核版本号（由 `tool/gen_models.dart` 随 `libbox` 同步生成）。
+  /// 返回打包的 sing-box.exe 的版本号，它可以比 `libbox` 的补丁号高。
   @override
   Future<String> getSingBoxVersion() async {
-    return kSingBoxVersion;
+    return WindowsConstants.singBoxVersion;
   }
 
   /// 经 helper HTTP API 启动代理（失败不抛出，原因经 [proxyStateStream] 下发）。

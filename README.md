@@ -5,7 +5,7 @@
 
 English | [中文简体](https://github.com/clash-sing/flutter_sing_box/blob/main/README_CN.md)
 
-A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), the universal proxy platform, bundling the sing-box `1.14.10` core on Android (arm64-v8a, armeabi-v7a & x86_64) and Windows (amd64 & arm64), and integrating `libbox-apple` `1.14.10` via Swift Package Manager on macOS.
+A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), the universal proxy platform, bundling the sing-box core on Android (`1.14.10`; arm64-v8a, armeabi-v7a & x86_64) and Windows (`1.14.12`; amd64 & arm64), and integrating `libbox-apple` `1.14.10` via Swift Package Manager on macOS.
 
 ## 🚀 Projects Using This Plugin
 
