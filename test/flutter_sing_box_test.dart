@@ -10,6 +10,9 @@ class MockFlutterSingBoxPlatform with MockPlatformInterfaceMixin implements Flut
   bool get canCheckConfig => throw UnimplementedError();
 
   @override
+  Future<void> prepareCheck() => throw UnimplementedError();
+
+  @override
   Future<ConfigCheckResult> checkConfig(Uint8List config, {required Duration timeout}) {
     throw UnimplementedError();
   }

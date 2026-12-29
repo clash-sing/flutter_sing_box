@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
+import 'package:flutter_sing_box/flutter_sing_box_platform_interface.dart';
 import 'package:flutter_sing_box/src/constants/windows_constants.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -35,6 +36,9 @@ void main() {
         WindowsConstants.singBoxAsset: '#!/bin/sh\n$kernel\n',
         WindowsConstants.libcronetAsset: 'cronet',
         WindowsConstants.helperAsset: 'helper',
+        'packages/flutter_sing_box/assets/configs/singbox_config_template.json': File(
+          'assets/configs/singbox_config_template.json',
+        ).readAsStringSync(),
       };
       if (key == 'AssetManifest.bin') {
         return const StandardMessageCodec().encodeMessage(<String, Object>{
@@ -64,10 +68,15 @@ void main() {
     await plugin.init();
     expect(await lines(), isNot(contains('end')), reason: '初始化不等内核');
 
-    final check = plugin.checkConfig(config, timeout: const Duration(seconds: 10));
+    final ready = plugin.prepareCheck();
     await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(await lines(), isNot(contains('end')));
     File('${dir.path}/go').writeAsStringSync('');
-    expect(await check, isA<ConfigCheckPassed>());
+    await ready;
+    expect(
+      await plugin.checkConfig(config, timeout: const Duration(seconds: 10)),
+      isA<ConfigCheckPassed>(),
+    );
     final all = await lines();
     expect(all, hasLength(4), reason: '先运行的那一次，和这次检查');
     // 带一个要用 libcronet.dll 的节点：这个库第一次加载也慢
@@ -75,23 +84,71 @@ void main() {
     expect(all.sublist(1), ['end', '{"import":1}', 'end']);
   });
 
-  test('先运行的那一次一直不结束：检查仍按时限返回，没有做完', () async {
-    kernel = 'exec sleep 20';
+  /// 导入一份有一个坏节点的订阅：第一次检查指出它，去掉以后要再查一次。
+  ///
+  /// [first] 是先运行的那一次做的事。
+  Future<({List<String> skipped, Duration took})> importWithBadNode(String first) async {
+    kernel =
+        'body=\$(cat); case "\$body" in '
+        '*\\"naive\\"*) $first ;; '
+        '*node-bad*) echo refused >> "${dir.path}/log"; '
+        'echo "FATAL[0000] initialize outbound[3]: TLS required" >&2; exit 1 ;; '
+        '*) echo passed >> "${dir.path}/log" ;; esac';
+    final previous = FlutterSingBoxPlatform.instance;
+    FlutterSingBoxPlatform.instance = plugin;
+    addTearDown(() => FlutterSingBoxPlatform.instance = previous);
+    KernelCheck.resetForTest();
     await plugin.init();
     final watch = Stopwatch()..start();
-    final result = await plugin.checkConfig(config, timeout: const Duration(seconds: 1));
-    expect(result, isA<ConfigCheckIncomplete>());
-    expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+    final result = await SingBoxConfigProvider.provideWithSkipped(
+      // 密码不同：内核对相同的节点报同样的错，会一起去掉
+      '''
+proxies:
+  - {name: node-a, type: trojan, server: example.com, port: 443, password: a}
+  - {name: node-bad, type: trojan, server: example.com, port: 443, password: b}
+proxy-groups:
+  - {name: proxy, type: select, proxies: [node-a, node-bad]}
+''',
+      kernelInput: (config) => config,
+    );
+    return (skipped: [for (final node in result.skipped) node.tag], took: watch.elapsed);
+  }
+
+  test('先运行的那一次要 4 秒：等它的时间不占检查的 3 秒，要查两次的订阅也查得完', () async {
+    final result = await importWithBadNode('sleep 4; echo first >> "${dir.path}/log"');
+    expect(result.skipped, ['node-bad']);
+    expect(await lines(), ['first', 'refused', 'passed'], reason: '等它结束才开始检查');
+    expect(result.took, lessThan(const Duration(seconds: 7)));
   });
 
-  test('先运行的那一次报错：不影响后面的检查', () async {
-    kernel =
-        'cat > /dev/null; [ -e "${dir.path}/log" ] && exit 0; '
-        'touch "${dir.path}/log"; echo "FATAL[0000] x" >&2; exit 1';
+  test('先运行的那一次一直不结束：只等 5 秒，之后照常检查；后面的导入不再等', () async {
+    final result = await importWithBadNode('exec sleep 20');
+    expect(result.skipped, ['node-bad']);
+    expect(result.took, greaterThan(const Duration(milliseconds: 4900)));
+    expect(result.took, lessThan(const Duration(seconds: 8)));
+
+    final watch = Stopwatch()..start();
+    await plugin.prepareCheck();
+    expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+  });
+
+  for (final (name, first) in [
+    ('报错', 'echo "FATAL[0000] x" >&2; exit 1'),
+    ('被结束', r'kill -9 $$'),
+  ]) {
+    test('先运行的那一次$name：不等满 5 秒，马上检查', () async {
+      final result = await importWithBadNode(first);
+      expect(result.skipped, ['node-bad']);
+      expect(result.took, lessThan(const Duration(seconds: 3)));
+    });
+  }
+
+  test('内核启动不了（例如被系统拦下）：不等，没有做完，照常保存', () async {
+    kernel = 'exit 0';
+    await Process.run('chmod', ['-x', '${dir.path}/${WindowsConstants.singBoxFileName}']);
     await plugin.init();
-    expect(
-      await plugin.checkConfig(config, timeout: const Duration(seconds: 10)),
-      isA<ConfigCheckPassed>(),
-    );
+    final watch = Stopwatch()..start();
+    await plugin.prepareCheck();
+    expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
   });
 }

@@ -72,6 +72,9 @@ abstract class FlutterSingBoxPlatform extends PlatformInterface {
   /// 这个平台能不能在不启动代理的情况下检查配置。
   bool get canCheckConfig => false;
 
+  /// 检查之前要等的准备工作，等的时间不算进检查的时限。要自己限制等多久，不抛异常。
+  Future<void> prepareCheck() async {}
+
   /// 用内核检查一份 JSON 配置，不启动代理。
   ///
   /// 要在 [timeout] 内返回，做不完就返回 [ConfigCheckIncomplete]，并且不留下还在跑的检查。

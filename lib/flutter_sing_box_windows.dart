@@ -29,8 +29,14 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     WindowsConstants.libcronetFileName: VerifiedFile(),
   };
 
-  /// [init] 里先运行的那一次内核，见 [_runKernelOnce]。
+  /// 导入最多等 [init] 里先运行的那一次内核多久，见 [_runKernelOnce]。
+  static const Duration _firstRunLimit = Duration(seconds: 5);
+
+  /// [init] 里先运行的那一次内核。
   Future<void> _firstRun = Future.value();
+
+  /// 第一份导入开始等 [_firstRun] 时建立，后面的导入等同一个：它一直不结束时，只有第一份等满时限。
+  Future<void>? _firstRunWait;
 
   /// 单测注入 bundled 摘要。
   @visibleForTesting
@@ -151,12 +157,16 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   @override
   bool get canCheckConfig => true;
 
+  /// 等 [init] 里先运行的那一次内核结束，成功或失败都算。
+  @override
+  Future<void> prepareCheck() =>
+      _firstRunWait ??= _firstRun.timeout(_firstRunLimit, onTimeout: () {});
+
   /// 运行 [init] 释放的 sing-box.exe 检查配置，不经过系统服务。运行前核对它和 libcronet.dll 都在、
   /// 没有被换过：内核加载不了这个库时，报错写的是用它的节点有错。
   @override
   Future<ConfigCheckResult> checkConfig(Uint8List config, {required Duration timeout}) async {
     final watch = Stopwatch()..start();
-    await _firstRun.timeout(timeout, onTimeout: () {});
     final String dir = (await _storageDir()).absolute.path;
     for (final MapEntry(key: name, value: file) in _kernelFiles.entries) {
       final digest = _bundledDigests[name];
@@ -172,7 +182,8 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   }
 
   /// 在后台运行一次内核，结果不用。一个新的程序文件，Windows 第一次启动它要几秒，之后不到 0.1 秒：
-  /// 不先运行的话，安装后第一次导入会用完检查的时限，等于没有检查。
+  /// 不先运行的话，安装后第一次导入会用完检查的时限，等于没有检查。导入等它结束再开始检查
+  /// （[prepareCheck]）。
   ///
   /// 配置里带一个 naive 节点，让内核把 libcronet.dll 也加载一次。
   static Future<void> _runKernelOnce(String exe) async {

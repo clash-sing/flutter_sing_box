@@ -85,7 +85,7 @@ class KernelCheck {
   /// 交给内核的配置超过这个大小时不检查。
   static const int maxBytes = 8 << 20;
 
-  /// 一份订阅的全部检查合起来的时限。
+  /// 一份订阅的全部检查合起来的时限，不含 [FlutterSingBoxPlatform.prepareCheck] 等的时间。
   static const Duration budget = Duration(seconds: 3);
 
   static const int _maxRuns = 10;
@@ -147,6 +147,7 @@ class KernelCheck {
     DropOutbounds drop,
     bool canSkip,
   ) async {
+    await FlutterSingBoxPlatform.instance.prepareCheck();
     final watch = Stopwatch()..start();
     final original = await _prepareModel(singBox, skipped, kernelInput);
     final remembered = _remembered[original.digest];
