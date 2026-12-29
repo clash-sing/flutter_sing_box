@@ -516,6 +516,18 @@ class SingBoxConfigProvider {
         for (final server in [...?defaultSingBox.dns.servers, ...subscriptionServers])
           server.tag: server,
       }.values.toList();
+      // 内核只允许一个 fakeip，多了拒收整份配置：订阅自己有时去掉模板的，模板规则改指订阅的
+      final own = subscriptionServers.whereType<FakeipDNSServer>().firstOrNull;
+      final builtIn = defaultSingBox.dns.servers!
+          .whereType<FakeipDNSServer>()
+          .where((server) => !subscriptionServers.contains(server))
+          .firstOrNull;
+      if (own != null && builtIn != null) {
+        defaultSingBox.dns.servers!.remove(builtIn);
+        for (final rule in defaultSingBox.dns.rules ?? <DNSRule>[]) {
+          if (rule.server == builtIn.tag) rule.server = own.tag;
+        }
+      }
       // 回退路径用模板的 route，订阅自己定义的规则集不会带过来：引用了模板里
       // 没有的规则集的 DNS 规则不并入，否则内核报 rule-set not found 拒收整份配置
       final ruleSetTags = {...?defaultSingBox.route.ruleSet?.map((ruleSet) => ruleSet.tag)};

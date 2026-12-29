@@ -376,6 +376,102 @@ proxy-groups:
       });
     }
 
+    test('节点写了空的 transport：节点和订阅自己的路由都留着', () async {
+      final singBox = await SingBoxConfigProvider.provide({
+        'dns': {
+          'servers': [
+            {'tag': 'own', 'type': 'local'},
+          ],
+        },
+        'inbounds': [
+          {'tag': 'in', 'type': 'mixed', 'listen_port': 1},
+        ],
+        'route': {'final': 'g'},
+        'outbounds': [
+          {
+            'tag': 'g',
+            'type': 'selector',
+            'outbounds': ['n1', 'n2'],
+          },
+          for (final tag in ['n1', 'n2'])
+            {
+              'tag': tag,
+              'type': 'vless',
+              'server': 'example.com',
+              'server_port': 443,
+              'uuid': '00000000-0000-0000-0000-000000000000',
+              'transport': <String, dynamic>{},
+            },
+        ],
+      });
+
+      expect(singBox.outbounds.map((outbound) => outbound.tag), ['g', 'n1', 'n2']);
+      expect(singBox.dns.servers!.map((server) => server.tag), ['own'], reason: '不掺进模板的 DNS');
+      expect(singBox.route.final_, 'g');
+    });
+
+    test('订阅自己有 fakeip：只留订阅的，模板里指向 fakeip 的规则改指它', () async {
+      // 内核只允许一个 fakeip，多了拒收整份配置
+      final template = SingBox.fromJson(_deepCopy(templateMap));
+      final templateFakeip = template.dns.servers!.singleWhere((server) => server.type == 'fakeip');
+      final rules = [
+        {
+          'domain_suffix': ['a.example.com'],
+          'action': 'route',
+          'server': 'own',
+        },
+        {
+          'domain_suffix': ['b.example.com'],
+          'action': 'route',
+          'server': 'plain',
+        },
+      ];
+      final subscription = fallbackSubscription([
+        {'tag': 'plain', 'type': 'local'},
+        {'tag': 'own', 'type': 'fakeip', 'inet4_range': '198.19.0.0/16'},
+      ]);
+      (subscription['dns'] as Map<String, dynamic>)['rules'] = rules;
+      final singBox = await SingBoxConfigProvider.provide(subscription);
+
+      final servers = singBox.dns.servers!;
+      expect(servers.where((server) => server.type == 'fakeip').map((server) => server.tag), [
+        'own',
+      ]);
+      final tags = {for (final server in servers) server.tag};
+      final used = [for (final rule in singBox.dns.rules!) ?rule.server];
+      expect(used.where((tag) => !tags.contains(tag)), isEmpty, reason: '规则不能指向没有的服务器');
+      expect(
+        used.where((tag) => tag == 'own'),
+        hasLength(
+          1 + template.dns.rules!.where((rule) => rule.server == templateFakeip.tag).length,
+        ),
+      );
+      expect(
+        singBox.dns.rules!.take(2).map((rule) => rule.toJson()),
+        rules,
+        reason: '订阅自己的规则不变，排在前面',
+      );
+    });
+
+    test('订阅的 fakeip 和模板的同名：用订阅的，规则不变', () async {
+      final template = SingBox.fromJson(_deepCopy(templateMap));
+      final tag = template.dns.servers!.singleWhere((server) => server.type == 'fakeip').tag;
+      final singBox = await SingBoxConfigProvider.provide(
+        fallbackSubscription([
+          {'tag': tag, 'type': 'fakeip', 'inet4_range': '198.19.0.0/16'},
+        ]),
+      );
+
+      expect(
+        singBox.dns.servers!.where((server) => server.type == 'fakeip').map((server) => server.tag),
+        [tag],
+      );
+      expect(
+        singBox.dns.rules!.map((rule) => rule.server),
+        template.dns.rules!.map((rule) => rule.server),
+      );
+    });
+
     test('订阅的 DNS 规则引用了模板里没有的规则集时不并入，其余规则照常并入', () async {
       // 回退路径用模板的 route，订阅自己定义的规则集不会带过来；规则还引用它，
       // 内核报 rule-set not found 拒收整份配置

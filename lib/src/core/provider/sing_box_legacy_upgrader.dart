@@ -23,6 +23,7 @@ class SingBoxLegacyUpgrader {
   static const List<void Function(Map<String, dynamic>)> _migrations = [
     _migrateLegacyDnsServers,
     _migrateOutboundDnsRuleItems,
+    _dropEmptyTransports,
   ];
 
   /// 返回升级后的副本，不改 [config] 本身。
@@ -36,6 +37,18 @@ class SingBoxLegacyUpgrader {
     } catch (e) {
       debugPrint('旧写法升级失败，按原配置继续: $e');
       return config;
+    }
+  }
+
+  /// 有的面板给不用传输层的节点写 `"transport": {}`：内核当作没写，模型读不进。
+  static void _dropEmptyTransports(Map<String, dynamic> config) {
+    if (config['outbounds'] case final List<dynamic> outbounds) {
+      for (final outbound in outbounds.whereType<Map<String, dynamic>>()) {
+        final transport = outbound['transport'];
+        if (transport is Map && transport.entries.every((e) => e.key == 'type' && e.value == '')) {
+          outbound.remove('transport');
+        }
+      }
     }
   }
 
