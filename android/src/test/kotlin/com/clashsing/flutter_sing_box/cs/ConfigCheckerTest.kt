@@ -11,6 +11,7 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.Mockito
+import org.mockito.Mockito.times
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
@@ -38,9 +39,10 @@ internal class ConfigCheckerTest {
         }
     }
 
-    private fun check(timeoutMillis: Long = 5000): Map<String, String?> {
+    private fun check(timeoutMillis: Long = 5000, binds: Int = 1): Map<String, String?> {
         val result = runBlocking { checker.check(ByteArray(3), timeoutMillis) }
-        Mockito.verify(context).unbindService(any())
+        Mockito.verify(context, times(binds)).bindService(any(), any<ServiceConnection>(), anyInt())
+        Mockito.verify(context, times(binds)).unbindService(any())
         return result
     }
 
@@ -87,6 +89,52 @@ internal class ConfigCheckerTest {
     fun neverConnects_timesOut() {
         onBind {}
         assertEquals(mapOf("result" to "incomplete", "message" to "timeout"), check(100))
+    }
+
+    @Test
+    fun processExitsBeforeConnecting_bindsAgain() {
+        var binds = 0
+        onBind { if (++binds == 2) it.onServiceConnected(null, binder) }
+        assertEquals("passed", check(binds = 2)["result"])
+    }
+
+    @Test
+    fun slowProcessStart_waitsUntilTheTimeLimit() {
+        var binds = 0
+        onBind { if (++binds == 2) { Thread.sleep(2000); it.onServiceConnected(null, binder) } }
+        assertEquals("passed", check(binds = 2)["result"])
+    }
+
+    @Test
+    fun firstConnectionComesLate_isAskedOnlyOnce() {
+        val late = Mockito.mock(IBinder::class.java)
+        var binds = 0
+        onBind {
+            if (++binds == 1) {
+                Thread.sleep(1200)
+                it.onServiceConnected(null, late)
+                it.onServiceDisconnected(null)
+            } else {
+                Thread.sleep(600)
+                it.onServiceConnected(null, binder)
+            }
+        }
+        assertEquals("passed", check(binds = 2)["result"])
+        Mockito.verifyNoInteractions(late)
+        Mockito.verify(service).check(any(), anyLong())
+    }
+
+    @Test
+    fun neverConnectsAgain_timesOut() {
+        onBind {}
+        assertEquals(mapOf("result" to "incomplete", "message" to "timeout"), check(1500, binds = 2))
+    }
+
+    @Test
+    fun slowReply_isNotAskedAgain() {
+        Mockito.`when`(service.check(any(), anyLong())).thenAnswer { Thread.sleep(1500); null }
+        onBind { it.onServiceConnected(null, binder) }
+        assertEquals("passed", check()["result"])
     }
 
     @Test
