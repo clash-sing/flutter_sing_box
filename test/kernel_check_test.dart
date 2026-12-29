@@ -481,6 +481,18 @@ void main() {
       expect(result.skipped, isEmpty);
     });
 
+    test('写成 Endpoints 的端点没有标签：去掉节点会让它换名字，不去', () {
+      final config = {
+        ...native([node('bad', obfs: badObfs)]),
+        'Endpoints': [
+          {'type': 'wireguard'},
+        ],
+      };
+      expect(KernelCheck.badOutbounds(config, 'initialize outbound[1]: x'), isEmpty);
+      (config['Endpoints'] as List).first['tag'] = 'wg';
+      expect(KernelCheck.badOutbounds(config, 'initialize outbound[1]: x'), {'bad'});
+    });
+
     test('initialize 类：只差标签和地址的一起去掉，有一处不同的留给内核判', () async {
       bool bad(Map o) => o['type'] == 'hysteria2' && !o.containsKey('tls');
       final fake = use((config) async {
