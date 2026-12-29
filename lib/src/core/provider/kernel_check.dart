@@ -53,6 +53,15 @@ class ConfigRejectedException implements Exception {
   String toString() => 'The subscription config is rejected by the kernel';
 }
 
+/// 用户在某个分组里选着的节点要被跳过，分组接下来会用直连。换选别的节点以后就能更新。
+class SelectedNodeRejectedException extends ConfigRejectedException {
+  /// 构造异常。
+  const SelectedNodeRejectedException();
+
+  @override
+  String toString() => 'The selected node is rejected by the kernel';
+}
+
 /// 去掉 [refused] 指明的节点（标签 → 原因），返回新的配置，并把去掉的节点记进 [skipped]。
 /// 没法去掉时抛异常。
 typedef DropOutbounds =
@@ -212,6 +221,8 @@ class KernelCheck {
       final Map<String, dynamic> rest;
       try {
         rest = drop(config, all, refused: {for (final tag in tags) tag: _reason});
+      } on SelectedNodeRejectedException {
+        rethrow;
       } on Exception {
         // 原异常带节点名
         throw const ConfigRejectedException();

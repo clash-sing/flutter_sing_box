@@ -23,9 +23,13 @@ class SingBoxConfigProvider {
   ///
   /// 传了 [kernelInput]、而且当前平台能检查时，再用内核检查整份配置（见 [KernelCheck]）；
   /// 配置有错时抛 [ConfigRejectedException]。
+  ///
+  /// 更新订阅时，[selected] 传各分组现在选着的出站（分组标签 → 出站标签）：选着的要被跳过、
+  /// 分组接下来会用直连的，抛 [SelectedNodeRejectedException]。
   static Future<({SingBox singBox, List<SkippedOutbound> skipped})> provideWithSkipped(
     final dynamic data, {
     final KernelInput? kernelInput,
+    final Map<String, String> selected = const {},
   }) async {
     final List<SkippedOutbound> skipped = [];
     SingBox? singBox;
@@ -47,7 +51,7 @@ class SingBoxConfigProvider {
         return _fixSingBoxConfig(config, skipped, skipInvalid: false);
       }
       final json = jsonDecode(jsonEncode(parsed.toJson())) as Map<String, dynamic>;
-      final cleaned = _dropInvalidOutbounds(json, skipped);
+      final cleaned = _dropInvalidOutbounds(json, skipped, selected: selected);
       return identical(cleaned, json) ? parsed : SingBox.fromJson(cleaned);
     }
 
@@ -113,13 +117,18 @@ class SingBoxConfigProvider {
         singBox,
         skipped,
         kernelInput: kernelInput,
-        drop: _dropInvalidOutbounds,
+        drop: _dropFor(selected),
         canSkip: canSkip,
       );
     } else {
       singBox = throw exception ?? Exception("Invalid content");
     }
   }
+
+  // 单独写成函数：闭包要送进 isolate，写在 provideWithSkipped 里会连它的局部变量一起带过去
+  static DropOutbounds _dropFor(Map<String, String> selected) =>
+      (config, skipped, {refused = const {}}) =>
+          _dropInvalidOutbounds(config, skipped, refused: refused, selected: selected);
 
   /// 第一行，或跳过空行、注释和 `---` 之后的第一行，有冒号的当作 YAML；Base64 里没有冒号。
   static bool _looksLikeYaml(String content) {
@@ -211,10 +220,14 @@ class SingBoxConfigProvider {
   /// 没有标签的坏节点本身不处理，交给内核判定。
   ///
   /// [refused] 是内核检查指明的坏节点（标签 → 原因），和按规则查出的一样处理。
+  ///
+  /// [selected] 是各分组现在选着的出站，见 [provideWithSkipped]。内核记着用户选的，选着的不在了
+  /// 就用默认项；默认项不走代理时流量会改走直连。
   static Map<String, dynamic> _dropInvalidOutbounds(
     Map<String, dynamic> config,
     List<SkippedOutbound> skipped, {
     Map<String, String> refused = const {},
+    Map<String, String> selected = const {},
   }) {
     final outbounds = config['outbounds'];
     if (outbounds is! List) return config;
@@ -439,6 +452,19 @@ class SingBoxConfigProvider {
       ...copyEndpoints,
     ].any((item) => item is Map && isProxyType(item['type']) && !isDropped(item));
     if (!anyProxyLeft) fail('no usable proxy outbound left');
+
+    // 放在最后：只有换选别的节点就能解决时才报这个
+    for (final item in copyOutbounds) {
+      if (item is! Map || item['type'] != 'selector' || isDropped(item)) continue;
+      final members = item['outbounds'];
+      final current = selected[item['tag']];
+      if (members is List &&
+          members.contains(current) &&
+          dropped.containsKey(current) &&
+          !itemDefaultIsProxy(item, {})) {
+        throw const SelectedNodeRejectedException();
+      }
+    }
 
     copyOutbounds.removeWhere(isDropped);
     copyEndpoints.removeWhere(isDropped);

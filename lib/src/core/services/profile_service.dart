@@ -69,11 +69,14 @@ class ProfileService {
   ///
   /// 传了 [kernelInput] 时，在能检查的平台上再用内核检查整份配置，配置有错时抛
   /// [ConfigRejectedException]，见 [KernelCheck]。
+  ///
+  /// 更新已有的订阅时传 [selected]，见 [SingBoxConfigProvider.provideWithSkipped]。
   Future<SubscriptionFetchResult> fetchAndParse({
     required Uri link,
     String? name,
     String? userAgent,
     KernelInput? kernelInput,
+    Map<String, String> selected = const {},
   }) async {
     late final ApiResult apiResult;
     if (isLocalFile(link)) {
@@ -94,6 +97,7 @@ class ProfileService {
     final (:singBox, :skipped) = await SingBoxConfigProvider.provideWithSkipped(
       apiResult.data,
       kernelInput: kernelInput,
+      selected: selected,
     );
     return SubscriptionFetchResult(
       singBox: singBox,

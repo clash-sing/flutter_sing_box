@@ -653,6 +653,70 @@ proxy-groups:
         }
       });
 
+      test('更新时分组选着的节点要被跳过、接下来会用直连：抛 SelectedNodeRejectedException', () async {
+        Map<String, dynamic> input(
+          List<String> members, {
+          List<Map<String, dynamic>> more = const [],
+        }) {
+          final input = config();
+          (input['outbounds'] as List).insertAll(0, <Map<String, dynamic>>[
+            {'type': 'selector', 'tag': 'pick', 'outbounds': members},
+            ...more,
+          ]);
+          return input;
+        }
+
+        Future<List<String>> skippedWith(
+          Map<String, dynamic> input,
+          Map<String, String> selected,
+        ) async {
+          final result = await SingBoxConfigProvider.provideWithSkipped(input, selected: selected);
+          return [for (final skipped in result.skipped) skipped.tag];
+        }
+
+        final directFirst = input(['direct', 'node-bad', 'node-a']);
+        final rejected = throwsA(isA<SelectedNodeRejectedException>());
+        await expectLater(skippedWith(directFirst, {'pick': 'node-bad'}), rejected);
+        // 选着的是一个分组，它的节点全被跳过，跟着去掉
+        await expectLater(
+          skippedWith(input(['direct', 'only-bad', 'node-a']), {'pick': 'only-bad'}),
+          rejected,
+        );
+        // 接下来用的是一个默认走直连的分组
+        await expectLater(
+          skippedWith(
+            input(
+              ['inner', 'node-bad'],
+              more: [
+                {
+                  'type': 'selector',
+                  'tag': 'inner',
+                  'outbounds': ['direct', 'node-a'],
+                },
+              ],
+            ),
+            {'pick': 'node-bad'},
+          ),
+          rejected,
+        );
+
+        // 不受影响的：不知道选了哪个、本来就选着直连、选着别的节点、选的节点订阅里本来就没有、
+        // 接下来用的是别的节点
+        const saved = ['node-bad', 'node-chained'];
+        for (final selected in [
+          <String, String>{},
+          {'pick': 'direct'},
+          {'pick': 'node-a'},
+          {'pick': 'gone'},
+        ]) {
+          expect(await skippedWith(directFirst, selected), saved, reason: '$selected');
+        }
+        expect(
+          await skippedWith(input(['node-a', 'direct', 'node-bad']), {'pick': 'node-bad'}),
+          saved,
+        );
+      });
+
       test('没写 route.final 时第一个出站是默认出站：它被跳过、新的第一个出站不能走代理时导入失败', () async {
         final input = config();
         (input['route'] as Map).remove('final');

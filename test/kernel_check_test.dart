@@ -734,6 +734,32 @@ rules:
     await expectLater(import(data), throwsA(isA<ConfigRejectedException>()));
   });
 
+  test('更新时分组选着的节点内核不认、接下来会用直连：不保存，内容没变再更新一次也一样', () async {
+    use(obfsKernel);
+    final config = native(
+      [node('a'), node('bad', obfs: badObfs)],
+      extra: [
+        {
+          'type': 'selector',
+          'tag': 'pick',
+          'outbounds': ['direct', 'bad', 'a'],
+        },
+      ],
+    );
+    final dir = await Directory.systemTemp.createTemp('fsb_check');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/a.json')..writeAsStringSync(jsonEncode(config));
+    Future<SubscriptionFetchResult> update(Map<String, String> selected) => ProfileService()
+        .fetchAndParse(link: Uri.file(file.path), kernelInput: _same, selected: selected);
+
+    for (var i = 0; i < 2; i++) {
+      await expectLater(update({'pick': 'bad'}), throwsA(isA<SelectedNodeRejectedException>()));
+      for (final other in ['a', 'direct']) {
+        expect((await update({'pick': other})).skippedOutbounds.map((s) => s.tag), ['bad']);
+      }
+    }
+  });
+
   test('fetchAndParse 把检查接上：节点数和跳过的节点按检查后的算', () async {
     use(obfsKernel);
     final dir = await Directory.systemTemp.createTemp('fsb_check');
