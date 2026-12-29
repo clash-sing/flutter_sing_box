@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' as io;
 import 'dart:isolate';
 import 'package:flutter_sing_box/src/constants/windows_constants.dart';
@@ -27,6 +28,9 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     WindowsConstants.singBoxFileName: VerifiedFile(),
     WindowsConstants.libcronetFileName: VerifiedFile(),
   };
+
+  /// [init] 里先运行的那一次内核，见 [_runKernelOnce]。
+  Future<void> _firstRun = Future.value();
 
   /// 单测注入 bundled 摘要。
   @visibleForTesting
@@ -81,6 +85,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       throw Exception('复制 libcronet.dll 资源失败');
     }
     await _rememberKernelFile(dir, WindowsConstants.libcronetFileName, libcronetResult.sha256!);
+    _firstRun = _runKernelOnce(p.join(dir.absolute.path, WindowsConstants.singBoxFileName));
 
     // 释放独立服务程序 clash_sing_helper.exe，供 HelperCli 调用。
     final helperResult = await AssetUtil.copyAssetToDirectoryWithDigest(
@@ -151,6 +156,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   @override
   Future<ConfigCheckResult> checkConfig(Uint8List config, {required Duration timeout}) async {
     final watch = Stopwatch()..start();
+    await _firstRun.timeout(timeout, onTimeout: () {});
     final String dir = (await _storageDir()).absolute.path;
     for (final MapEntry(key: name, value: file) in _kernelFiles.entries) {
       final digest = _bundledDigests[name];
@@ -163,6 +169,23 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
       config,
       timeout - watch.elapsed,
     );
+  }
+
+  /// 在后台运行一次内核，结果不用。一个新的程序文件，Windows 第一次启动它要几秒，之后不到 0.1 秒：
+  /// 不先运行的话，安装后第一次导入会用完检查的时限，等于没有检查。
+  ///
+  /// 配置里带一个 naive 节点，让内核把 libcronet.dll 也加载一次。
+  static Future<void> _runKernelOnce(String exe) async {
+    const config =
+        '{"outbounds":[{"type":"naive","server":"127.0.0.1","server_port":443,'
+        '"tls":{"enabled":true,"server_name":"localhost"}}]}';
+    final watch = Stopwatch()..start();
+    try {
+      final result = await _runCheck(exe, utf8.encode(config), const Duration(seconds: 30));
+      debugPrint('先运行一次内核: ${result.runtimeType}, ${watch.elapsedMilliseconds} 毫秒');
+    } catch (e) {
+      debugPrint('先运行一次内核没有成功: $e');
+    }
   }
 
   /// 启动进程这一步是同步的，杀毒软件扫描时会变长，不放在界面线程上。
