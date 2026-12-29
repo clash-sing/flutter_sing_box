@@ -95,6 +95,30 @@ void main() {
   });
 
   group('SingBoxConfigProvider.provide 集成', () {
+    test('正式版导入时不做 schema 校验，配置原样返回', () async {
+      final captured = <String>[];
+      final original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) {
+        if (message != null) captured.add(message);
+      };
+      final broken = _deepCopy(templateMap);
+      (broken['inbounds'] as List).first['type'] = 'not-a-real-type';
+      try {
+        final checked = await SingBoxConfigProvider.provide(jsonEncode(broken));
+        expect(captured.join('\n'), contains('schema 校验'));
+
+        captured.clear();
+        SingBoxConfigProvider.debugValidateSchema = false;
+        final unchecked = await SingBoxConfigProvider.provide(jsonEncode(broken));
+
+        expect(captured.join('\n'), isNot(contains('schema 校验')));
+        expect(jsonEncode(unchecked.toJson()), jsonEncode(checked.toJson()));
+      } finally {
+        SingBoxConfigProvider.debugValidateSchema = true;
+        debugPrint = original;
+      }
+    });
+
     test('导入时执行 schema 校验，发现问题只记日志且配置原样返回', () async {
       final captured = <String>[];
       final original = debugPrint;

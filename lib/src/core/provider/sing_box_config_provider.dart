@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 // 旧拍平模型已删除，gen 生成模型经包级 barrel 导出，直接引入即可
@@ -103,7 +104,7 @@ class SingBoxConfigProvider {
     }
     if (singBox != null) {
       // 导入即校验：三路格式（JSON/YAML/Base64）在此汇合，放行式记日志
-      await validateOrLog(singBox);
+      if (debugValidateSchema) await validateOrLog(singBox);
       if (skipped.isNotEmpty) debugPrint('导入时跳过内核不认的节点: ${skipped.join('; ')}');
       if (kernelInput == null) return (singBox: singBox, skipped: skipped);
       return KernelCheck.run(
@@ -117,6 +118,11 @@ class SingBoxConfigProvider {
       singBox = throw exception ?? Exception("Invalid content");
     }
   }
+
+  /// 导入订阅时要不要做 schema 校验。结果只写调试日志，所以正式版不做：校验在界面线程上运行，
+  /// 5,000 个节点要停几百毫秒。
+  @visibleForTesting
+  static bool debugValidateSchema = !kReleaseMode;
 
   /// 导入订阅后对生成的配置做 schema 校验，问题只记日志、不阻断导入。
   ///
