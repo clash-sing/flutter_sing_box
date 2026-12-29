@@ -7,16 +7,19 @@ import 'package:flutter_sing_box/flutter_sing_box.dart';
 
 /// 运行 `sing-box check` 检查 [config]，不启动代理。[exe] 是内核的完整路径。
 ///
-/// 以当前用户的权限运行，配置从标准输入传，不落盘。内核没有自己的时限，到 [timeout] 时结束它；
+/// 以当前用户的权限运行，配置从标准输入传，不落盘。内核没有自己的时限，到 [timeout] 时结束它
+/// （启动进程用掉的时间也算在内，没有剩余时间时不启动）；
 /// 它不写任何东西，没有要收尾的状态。
 Future<ConfigCheckResult> runConfigCheck(
   String exe,
   Uint8List config, {
   required Duration timeout,
 }) async {
+  if (timeout <= Duration.zero) return const ConfigCheckIncomplete('timeout');
+  final watch = Stopwatch()..start();
   final process = await io.Process.start(exe, const ['check', '-c', 'stdin', '--disable-color']);
   var timedOut = false;
-  final timer = Timer(timeout, () {
+  final timer = Timer(timeout - watch.elapsed, () {
     timedOut = true;
     process.kill();
   });

@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_sing_box/src/constants/windows_constants.dart';
+import 'package:flutter_sing_box/src/windows/config_check_process.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 用脚本顶替 sing-box.exe，走真的进程。
@@ -93,6 +94,15 @@ exit 1''');
     expect(watch.elapsed, lessThan(const Duration(seconds: 15)));
     final pid = (await File('${dir.path}/pid').readAsString()).trim();
     expect((await Process.run('ps', ['-p', pid])).exitCode, isNot(0));
+  });
+
+  test('时限已经用完：不启动进程，没有做完', () async {
+    for (final timeout in const [Duration.zero, Duration(milliseconds: -1)]) {
+      expect(
+        await runConfigCheck('${dir.path}/missing', config, timeout: timeout),
+        isA<ConfigCheckIncomplete>().having((r) => r.reason, 'reason', 'timeout'),
+      );
+    }
   });
 
   test('内核文件被换过、不在、插件没有初始化：不运行，没有做完', () async {

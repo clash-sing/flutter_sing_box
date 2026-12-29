@@ -47,6 +47,18 @@ Map<String, dynamic> _appendBlock(Map<String, dynamic> config) => {
 
 Map<String, dynamic> _throws(Map<String, dynamic> config) => throw StateError('改写失败');
 
+Map<String, dynamic> _drop(
+  Map<String, dynamic> config,
+  List<SkippedOutbound> skipped, {
+  Map<String, String> refused = const {},
+}) => {
+  ...config,
+  'outbounds': [
+    for (final o in config['outbounds'] as List)
+      if (!refused.containsKey((o as Map)['tag'])) o,
+  ],
+};
+
 void main() {
   late FlutterSingBoxPlatform original;
   late List<String> logs;
@@ -369,6 +381,39 @@ void main() {
       expect(fake.configs, hasLength(2));
     });
 
+    test('不认识的类型写在大写的键名里：不连累类型写对的节点', () {
+      final config = native([
+        node('bad', obfs: {'Type': 'foo', 'password': 'x'}),
+        node('a', obfs: {'Type': 'salamander', 'password': 'y'}),
+      ]);
+      expect(
+        KernelCheck.badOutbounds(
+          config,
+          'decode config: outbounds[1].obfs: unknown obfs type: foo',
+        ),
+        {'bad'},
+      );
+    });
+
+    test('spoof 和 server_name 相同：不连累两者不同的节点', () {
+      Map<String, dynamic> trojan(String tag, String serverName) => {
+        'type': 'trojan',
+        'tag': tag,
+        'server': 'example.com',
+        'server_port': 443,
+        'password': 'p',
+        'tls': {'enabled': true, 'server_name': serverName, 'spoof': 'www.example.com'},
+      };
+      final config = native([trojan('bad', 'www.example.com'), trojan('a', 'a.example.com')]);
+      expect(
+        KernelCheck.badOutbounds(
+          config,
+          'initialize outbound[1]: `spoof` must differ from `server_name`',
+        ),
+        {'bad'},
+      );
+    });
+
     test('initialize 类：只差标签和地址的一起去掉，有一处不同的留给内核判', () async {
       bool bad(Map o) => o['type'] == 'hysteria2' && !o.containsKey('tls');
       final fake = use((config) async {
@@ -416,6 +461,26 @@ rules:
       expect(again.skipped.map((s) => s.tag), ['bad']);
       await import(native([node('a'), node('c'), node('bad', obfs: badObfs)]));
       expect(fake.configs, hasLength(4));
+    });
+
+    test('不能跳过节点时：不用记住的坏节点，内核拒收就不保存', () async {
+      final fake = use(obfsKernel);
+      final singBox = SingBox.fromJson(native([node('a'), node('bad', obfs: badObfs)]));
+      Future<({SingBox singBox, List<SkippedOutbound> skipped})> check({required bool canSkip}) =>
+          KernelCheck.run(singBox, [], kernelInput: _same, drop: _drop, canSkip: canSkip);
+      expect(tags((await check(canSkip: true)).singBox), ['proxy', 'a', 'direct']);
+      expect(fake.configs, hasLength(2));
+      await expectLater(check(canSkip: false), throwsA(isA<ConfigRejectedException>()));
+      expect(fake.configs, hasLength(3));
+    });
+
+    test('全部通过的记录：能不能跳过节点都可以用', () async {
+      final fake = use(pass);
+      final singBox = SingBox.fromJson(native([node('a')]));
+      for (final canSkip in [true, false]) {
+        await KernelCheck.run(singBox, [], kernelInput: _same, drop: _drop, canSkip: canSkip);
+      }
+      expect(fake.configs, hasLength(1));
     });
   });
 

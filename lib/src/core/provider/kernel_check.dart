@@ -148,7 +148,7 @@ class KernelCheck {
     final watch = Stopwatch()..start();
     final original = await _prepareModel(singBox, skipped, kernelInput);
     final remembered = _remembered[original.digest];
-    if (remembered != null) {
+    if (remembered != null && (canSkip || remembered.isEmpty)) {
       return remembered.isEmpty ? null : await _without(original, remembered, drop, kernelInput);
     }
     var candidate = original;
@@ -173,7 +173,7 @@ class KernelCheck {
         case ConfigCheckIncomplete(:final reason):
           throw _Incomplete(reason);
         case ConfigCheckRefused(:final error):
-          final found = canSkip ? badOutbounds(candidate.config, error) : const <String>{};
+          final found = canSkip ? await _findBad(candidate.config, error) : const <String>{};
           if (found.isEmpty) throw const ConfigRejectedException();
           bad.addAll(found);
           candidate = await _without(original, bad, drop, kernelInput);
@@ -182,7 +182,7 @@ class KernelCheck {
     throw const _Incomplete('too many bad nodes');
   }
 
-  // 下面两个函数只把参数带进 isolate：闭包写在 _check 里会连它的全部局部变量一起带过去
+  // 下面三个函数只把参数带进 isolate：闭包写在 _check 里会连它的全部局部变量一起带过去
   static Future<_Candidate> _prepareModel(SingBox singBox, _Skipped skipped, KernelInput input) =>
       Isolate.run(
         () => _prepare(
@@ -191,6 +191,9 @@ class KernelCheck {
           input,
         ),
       );
+
+  static Future<Set<String>> _findBad(Map<String, dynamic> config, String error) =>
+      Isolate.run(() => badOutbounds(config, error));
 
   static Future<_Candidate> _without(
     _Candidate original,
@@ -316,13 +319,16 @@ class KernelCheck {
       !const {'', 'selector', 'urltest', 'direct', 'block', 'dns'}.contains(item['type']);
 
   /// 两个节点的这个值相同时，内核对它们报同样的错。[field] 是报错指明的字段：类型和这个字段的整个值都相同，
-  /// 解码结果就相同；报错说的是不认识它的 `type` 时（[unknownType]），只看 `type`。
-  /// 没有指明字段时比较整个节点，地址类的几项只看写没写、是不是 IP。节点里找不到 [field] 时返回 null。
+  /// 解码结果就相同；报错说的是不认识它的 `type` 时（[unknownType]），只看 `type`，
+  /// 读不到时（例如键名写成 `Type`）仍比较整个值。
+  /// 没有指明字段时比较整个节点，地址类的几项只看写没写、是不是 IP；写了 `spoof` 时内核会拿它和
+  /// `server_name` 比，`server_name` 按原值比较。节点里找不到 [field] 时返回 null。
   static String? _errorKey(Map item, String? field, bool unknownType) {
     if (field != null) {
       if (!item.containsKey(field)) return null;
       final value = item[field];
-      return jsonEncode([item['type'], unknownType && value is Map ? value['type'] : value]);
+      final typeOnly = unknownType && value is Map && value['type'] is String;
+      return jsonEncode([item['type'], typeOnly ? value['type'] : value]);
     }
     String kind(Object? value) => switch (value) {
       null || '' || 0 => 'empty',
@@ -336,7 +342,7 @@ class KernelCheck {
       if (tls is Map)
         'tls': {
           for (final MapEntry(:key, :value) in tls.entries)
-            '$key': key == 'server_name' ? kind(value) : value,
+            '$key': key == 'server_name' && tls['spoof'] == null ? kind(value) : value,
         },
     });
   }
