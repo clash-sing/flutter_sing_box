@@ -126,7 +126,7 @@ class SingBoxConfigProvider {
     final lines = const LineSplitter().convert(content);
     bool isContent(String line) =>
         line.isNotEmpty && !line.startsWith('#') && !line.startsWith('---');
-    return (lines.firstOrNull ?? '').contains(':') ||
+    return content.split('\n').first.contains(':') ||
         (lines.map((line) => line.trim()).where(isContent).firstOrNull ?? '').contains(':');
   }
 

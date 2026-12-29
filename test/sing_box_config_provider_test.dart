@@ -202,6 +202,8 @@ void main() {
       ('注释后面是分行写的 JSON', '# 更新时间 12:00\n{\n  "proxies": [$inline]\n}'),
       ('注释后面是 %YAML', '# 更新时间 12:00\n%YAML 1.2\n---\nproxies:\n  - $inline\n'),
       ('只用 \\r 换行', '# 说明\rproxies:\r  - $inline\r'),
+      ('只用 \\r 换行、开头是 %YAML', '%YAML 1.2\r---\rproxies:\r  - $inline\r'),
+      ('只用 \\r 换行、注释后面是分行写的 JSON', '# 说明\r{\r  "proxies": [$inline]\r}'),
     ]) {
       test('$name的 Clash 订阅照旧能导入', () async {
         final singBox = await SingBoxConfigProvider.provide(text);
