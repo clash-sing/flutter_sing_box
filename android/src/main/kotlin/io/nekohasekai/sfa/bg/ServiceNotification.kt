@@ -52,6 +52,11 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
         /** 网速那一行。箭头在各自的数字前面，用固定的空格隔开：用制表符时，箭头离后一个数字更近。 */
         fun trafficLine(uplink: String, downlink: String) = "↑ $uplink/s   ↓ $downlink/s"
 
+        /** 只写类型：内核的报错原文带分组名和节点名。 */
+        internal fun logSwitchFailure(error: Throwable) {
+            Log.w("ServiceNotification", "换节点失败：${error.javaClass.simpleName}")
+        }
+
         fun checkPermission(): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 return true
@@ -154,7 +159,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
         val (group, node) = switcher.request() ?: return
         GlobalScope.launch(Dispatchers.IO) {
             runCatching { Libbox.newStandaloneCommandClient().selectOutbound(group, node) }
-                .onFailure { Log.w("ServiceNotification", "换节点失败", it) }
+                .onFailure(::logSwitchFailure)
         }
     }
 

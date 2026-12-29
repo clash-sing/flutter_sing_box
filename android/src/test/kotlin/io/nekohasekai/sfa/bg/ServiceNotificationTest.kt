@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.clashsing.flutter_sing_box.R
 import com.clashsing.flutter_sing_box.cs.NodeSwitcher
@@ -167,6 +168,20 @@ internal class ServiceNotificationTest {
     @Test
     fun trafficLine_putsArrowBeforeItsNumber() {
         assertEquals("↑ 50 kB/s   ↓ 39 kB/s", ServiceNotification.trafficLine("50 kB", "39 kB"))
+    }
+
+    // 内核的报错原文带分组名和节点名，系统日志里不能有
+    @Test
+    fun switchFailure_logsNoGroupOrNodeName() {
+        val logged = mutableListOf<Any?>()
+        Mockito.mockStatic(Log::class.java) { call ->
+            logged.addAll(call.arguments)
+            0
+        }.use {
+            ServiceNotification.logSwitchFailure(IllegalStateException("outbound not found in selector: proxy/node-b"))
+        }
+
+        assertEquals(listOf<Any?>("ServiceNotification", "换节点失败：IllegalStateException"), logged)
     }
 
     // 后台更新订阅会重启服务，那时屏幕可能关着，也收不到新的关屏广播：不能一直每秒刷新通知
