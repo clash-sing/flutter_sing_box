@@ -291,21 +291,29 @@ class SingBoxConfigProvider {
     }
 
     // 默认选中的出站能不能走代理：selector 沿默认项（default，没写、为空或被去掉时是清理后的
-    // 第一个成员）往下找，成环按不能算；其余按 itemIsProxy（urltest 按测速选，不看默认项）
-    bool itemDefaultIsProxy(Map item, Set<Object?> visiting) {
+    // 第一个成员）往下找，成环按不能算；其余按 itemIsProxy（urltest 按测速选，不看默认项）。
+    // chosen 是用户在各分组选着的，还在的话先用它，和内核一样
+    bool itemDefaultIsProxy(
+      Map item,
+      Set<Object?> visiting, {
+      Map<String, String> chosen = const {},
+    }) {
       if (item['type'] != 'selector') return itemIsProxy(item, {});
       if (!visiting.add(item)) return false;
       final members = item['outbounds'];
       final defaultTag = item['default'];
+      final chosenTag = chosen[item['tag']];
       final selected =
-          defaultTag is String && defaultTag.isNotEmpty && !dropped.containsKey(defaultTag)
+          members is List && members.contains(chosenTag) && !dropped.containsKey(chosenTag)
+          ? chosenTag
+          : defaultTag is String && defaultTag.isNotEmpty && !dropped.containsKey(defaultTag)
           ? defaultTag
           : (members is List
                 ? members.where((member) => !dropped.containsKey(member)).firstOrNull
                 : null);
       if (selected == null || dropped.containsKey(selected)) return false;
       final selectedItem = byTag[selected];
-      return selectedItem is! Map || itemDefaultIsProxy(selectedItem, visiting);
+      return selectedItem is! Map || itemDefaultIsProxy(selectedItem, visiting, chosen: chosen);
     }
 
     // 分组原本能不能走代理（按分组本身记，没有标签的分组也在内）
@@ -461,7 +469,7 @@ class SingBoxConfigProvider {
       if (members is List &&
           members.contains(current) &&
           dropped.containsKey(current) &&
-          !itemDefaultIsProxy(item, {})) {
+          !itemDefaultIsProxy(item, {}, chosen: selected)) {
         throw SelectedNodeRejectedException(item['tag'] as String);
       }
     }

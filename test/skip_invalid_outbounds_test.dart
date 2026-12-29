@@ -702,6 +702,22 @@ proxy-groups:
           rejected,
         );
 
+        // 接下来用的是另一个手动选择的分组：看用户在那里选着哪个，不看它的默认项
+        Map<String, dynamic> through(List<String> inner) => input(
+          ['inner', 'node-bad'],
+          more: [
+            {'type': 'selector', 'tag': 'inner', 'outbounds': inner},
+          ],
+        );
+        await expectLater(
+          skippedWith(through(['node-a', 'direct']), {'pick': 'node-bad', 'inner': 'direct'}),
+          rejected,
+        );
+        expect(
+          await skippedWith(through(['direct', 'node-a']), {'pick': 'node-bad', 'inner': 'node-a'}),
+          ['node-bad', 'node-chained'],
+        );
+
         // 不受影响的：不知道选了哪个、本来就选着直连、选着别的节点、选的节点订阅里本来就没有、
         // 接下来用的是别的节点
         const saved = ['node-bad', 'node-chained'];
