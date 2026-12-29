@@ -95,7 +95,7 @@ void main() {
   });
 
   group('SingBoxConfigProvider.provide 集成', () {
-    test('正式版导入时不做 schema 校验，配置原样返回', () async {
+    test('关掉 schema 校验后不再校验，配置原样返回', () async {
       final captured = <String>[];
       final original = debugPrint;
       debugPrint = (String? message, {int? wrapWidth}) {
@@ -105,7 +105,7 @@ void main() {
       (broken['inbounds'] as List).first['type'] = 'not-a-real-type';
       try {
         final checked = await SingBoxConfigProvider.provide(jsonEncode(broken));
-        expect(captured.join('\n'), contains('schema 校验'));
+        expect(captured.join('\n'), contains('未通过 sing-box schema 校验'));
 
         captured.clear();
         SingBoxConfigProvider.debugValidateSchema = false;
@@ -142,6 +142,87 @@ void main() {
       } finally {
         debugPrint = original;
       }
+    });
+  });
+
+  test('几万个节点的订阅几秒内读完：用时不随节点数的平方增长', () async {
+    const count = 80000;
+    String vmess(int i) => base64.encode(
+      utf8.encode(
+        jsonEncode({
+          'ps': 'node-$i',
+          'add': '192.0.2.1',
+          'port': '443',
+          'id': 'b831381d-6324-4d53-ad4f-8cda48b30811',
+        }),
+      ),
+    );
+    final links = [
+      for (var i = 0; i < count; i += 2) ...[
+        'trojan://pw@192.0.2.1:443?sni=example.com#node-$i',
+        'vmess://${vmess(i + 1)}',
+      ],
+    ].join('\n');
+    SingBoxConfigProvider.debugValidateSchema = false;
+    addTearDown(() => SingBoxConfigProvider.debugValidateSchema = true);
+
+    final watch = Stopwatch()..start();
+    final singBox = await SingBoxConfigProvider.provide(base64.encode(utf8.encode(links)));
+
+    expect(singBox.outbounds.where((e) => e.tag.startsWith('node-')), hasLength(count));
+    // 线性时一两秒；按平方增长时最少十几秒
+    expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+  });
+
+  group('判断订阅的格式', () {
+    const inline = '{name: node-a, type: trojan, server: 192.0.2.1, port: 443, password: pw}';
+    const body =
+        'proxies:\n  - {name: node-a, type: trojan, server: 192.0.2.1, port: 443, password: pw}\n'
+        'proxy-groups:\n  - {name: group-a, type: select, proxies: [node-a, DIRECT]}\n';
+    for (final (name, head) in [
+      ('空行', '\n\n'),
+      ('一行注释', '# 说明\n'),
+      ('多行注释', '# 说明\n#\n  # 更新时间 12:00\n'),
+      ('文档开始标记', '---\n'),
+      ('BOM', '\uFEFF'),
+      ('BOM、注释、空行和文档开始标记', '\uFEFF# 说明\r\n\r\n---\r\n# 说明\r\n'),
+    ]) {
+      test('开头是$name的 Clash 订阅照常导入', () async {
+        final singBox = await SingBoxConfigProvider.provide('$head$body');
+
+        expect(
+          singBox.outbounds.map((outbound) => outbound.tag),
+          containsAll(['node-a', 'group-a']),
+        );
+      });
+    }
+
+    for (final (name, text) in [
+      ('内容和 --- 写在同一行', '--- {proxies: [$inline]}'),
+      ('注释后面是分行写的 JSON', '# 更新时间 12:00\n{\n  "proxies": [$inline]\n}'),
+      ('注释后面是 %YAML', '# 更新时间 12:00\n%YAML 1.2\n---\nproxies:\n  - $inline\n'),
+      ('只用 \\r 换行', '# 说明\rproxies:\r  - $inline\r'),
+    ]) {
+      test('$name的 Clash 订阅照旧能导入', () async {
+        final singBox = await SingBoxConfigProvider.provide(text);
+
+        expect(singBox.outbounds.map((outbound) => outbound.tag), contains('node-a'));
+      });
+    }
+
+    test('Base64 和 sing-box JSON 照旧', () async {
+      const link = 'trojan://pw@192.0.2.1:443?sni=example.com#node-a';
+      final fromBase64 = await SingBoxConfigProvider.provide(base64.encode(utf8.encode(link)));
+      final fromJson = await SingBoxConfigProvider.provide('\n${jsonEncode(templateMap)}\n');
+
+      expect(fromBase64.outbounds.map((outbound) => outbound.tag), contains('node-a'));
+      expect(fromJson.outbounds.length, (templateMap['outbounds'] as List).length);
+    });
+
+    test('没有编码的链接列表照旧不支持', () async {
+      const link = 'trojan://pw@192.0.2.1:443?sni=example.com#node-a';
+
+      await expectLater(SingBoxConfigProvider.provide('$link\n$link'), throwsException);
     });
   });
 

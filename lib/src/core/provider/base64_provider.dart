@@ -37,8 +37,9 @@ class Base64Provider {
       } else {
         // parse uri
         Outbound? outbound;
-        // 无名节点的兜底名要先于构造算好（tag 是 final，构造后改不了）
-        final fallbackTag = _nextFallbackTag(outbounds);
+        // 无名节点的兜底名在构造时就要给（tag 是 final，构造后改不了）；有名字的不算，
+        // 每算一次都要看一遍前面全部节点
+        String fallbackTag() => _nextFallbackTag(outbounds);
         switch (uri.scheme) {
           case ClashProxyType.hysteria2:
           case 'hy2':
@@ -91,12 +92,12 @@ class Base64Provider {
   }
 
   /// 取出站 tag：fragment 解码非空用解码名，空则用兜底名。
-  static String _tagOr(Uri uri, String fallback) {
+  static String _tagOr(Uri uri, String Function() fallback) {
     final name = Uri.decodeComponent(uri.fragment);
-    return name.isEmpty ? fallback : name;
+    return name.isEmpty ? fallback() : name;
   }
 
-  static Outbound? _parseHysteria2(Uri uri, String fallbackTag) {
+  static Outbound? _parseHysteria2(Uri uri, String Function() fallbackTag) {
     try {
       Map<String, String> queryParams = uri.queryParameters;
       final sni = queryParams['sni'] ?? uri.host;
@@ -120,7 +121,7 @@ class Base64Provider {
     }
   }
 
-  static Outbound? _parseHysteria(Uri uri, String fallbackTag) {
+  static Outbound? _parseHysteria(Uri uri, String Function() fallbackTag) {
     try {
       Map<String, String> queryParams = uri.queryParameters;
       // peer 为 hysteria v1 官方参数名，兼容 sni 写法，缺省回退 host
@@ -152,7 +153,7 @@ class Base64Provider {
     return (list == null || list.isEmpty) ? null : list;
   }
 
-  static Outbound? _parseAnytls(Uri uri, String fallbackTag) {
+  static Outbound? _parseAnytls(Uri uri, String Function() fallbackTag) {
     try {
       Map<String, String> queryParams = uri.queryParameters;
       // 官方 URI Scheme 参数为 sni（anytls-go docs/uri_scheme.md），缺省回退 host
@@ -171,7 +172,7 @@ class Base64Provider {
     }
   }
 
-  static Outbound? _parseTrojan(Uri uri, String fallbackTag) {
+  static Outbound? _parseTrojan(Uri uri, String Function() fallbackTag) {
     try {
       Map<String, String> queryParams = uri.queryParameters;
       // 主认 sni（v2rayN/官方标准），兼容 peer（trojan-go / Shadowrocket 旧写法），缺省回退 host
@@ -194,7 +195,7 @@ class Base64Provider {
   }
 
   /// 解析 tuic://uuid:password@host:port（无官方规范，参数名兼容 v2rayN 与面板的写法）。
-  static Outbound? _parseTuic(Uri uri, String fallbackTag) {
+  static Outbound? _parseTuic(Uri uri, String Function() fallbackTag) {
     try {
       // v2rayN 把 uuid 与密码之间的冒号编码成 %3A，先解码再按第一个冒号切分
       final userInfo = Uri.decodeComponent(uri.userInfo);
@@ -223,7 +224,7 @@ class Base64Provider {
     }
   }
 
-  static Outbound? _parseShadowsocks(Uri uri, String fallbackTag) {
+  static Outbound? _parseShadowsocks(Uri uri, String Function() fallbackTag) {
     try {
       final pair = _decodeSsUserinfo(uri.userInfo);
       if (pair == null) return null;
@@ -280,7 +281,7 @@ class Base64Provider {
   }
 
   /// 解析 vless:// 分享链接（格式定义见 Xray-core Discussion #716）。
-  static Outbound? _parseVless(Uri uri, String fallbackTag) {
+  static Outbound? _parseVless(Uri uri, String Function() fallbackTag) {
     try {
       final q = uri.queryParameters;
       // 缺省回退 host：域名为 host 时作为 SNI；host 为 IP 时内核不发送 SNI

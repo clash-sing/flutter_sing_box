@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 // 旧拍平模型已删除，gen 生成模型经包级 barrel 导出，直接引入即可
@@ -55,13 +55,15 @@ class SingBoxConfigProvider {
       if (data is Map<String, dynamic>) {
         singBox = await fromNative(data);
       } else if (data is String) {
-        final String content = data.trim();
+        // 开头的 BOM 会让 YAML 第一行多缩进一格
+        final String text = data.startsWith('\uFEFF') ? data.substring(1) : data;
+        final String content = text.trim();
         if (content.startsWith("{") && content.endsWith("}")) {
           // 可能是 json (sing-box) 格式
-          singBox = await fromNative(jsonDecode(data));
-        } else if (content.split(RegExp(r'\r?\n')).first.contains(':')) {
+          singBox = await fromNative(jsonDecode(text));
+        } else if (_looksLikeYaml(content)) {
           // 可能是 yaml 格式
-          final YamlMap yamlMap = loadYaml(data);
+          final YamlMap yamlMap = loadYaml(text);
           final (outbounds, dns) = ClashProvider.provide(yamlMap);
           final List<Map<String, dynamic>> outboundsMap = outbounds
               .map((element) => element.toJson())
@@ -73,7 +75,7 @@ class SingBoxConfigProvider {
           singBox = await _fixSingBoxConfig(singBoxMap, skipped);
         } else {
           // 可能是 base64 格式
-          final outbounds = Base64Provider.provide(data);
+          final outbounds = Base64Provider.provide(text);
           if (outbounds.isEmpty) {
             throw Exception("Invalid base64 string");
           }
@@ -103,8 +105,8 @@ class SingBoxConfigProvider {
       debugPrint(e.toString());
     }
     if (singBox != null) {
-      // 导入即校验：三路格式（JSON/YAML/Base64）在此汇合，放行式记日志
-      if (debugValidateSchema) await validateOrLog(singBox);
+      // 调试版导入即校验：三路格式（JSON/YAML/Base64）在此汇合，放行式记日志
+      if (kDebugMode && debugValidateSchema) await validateOrLog(singBox);
       if (skipped.isNotEmpty) debugPrint('导入时跳过内核不认的节点: ${skipped.join('; ')}');
       if (kernelInput == null) return (singBox: singBox, skipped: skipped);
       return KernelCheck.run(
@@ -119,12 +121,22 @@ class SingBoxConfigProvider {
     }
   }
 
-  /// 导入订阅时要不要做 schema 校验。结果只写调试日志，所以正式版不做：校验在界面线程上运行，
-  /// 5,000 个节点要停几百毫秒。
-  @visibleForTesting
-  static bool debugValidateSchema = !kReleaseMode;
+  /// 第一行，或跳过空行、注释和 `---` 之后的第一行，有冒号的当作 YAML；Base64 里没有冒号。
+  static bool _looksLikeYaml(String content) {
+    final lines = const LineSplitter().convert(content);
+    bool isContent(String line) =>
+        line.isNotEmpty && !line.startsWith('#') && !line.startsWith('---');
+    return (lines.firstOrNull ?? '').contains(':') ||
+        (lines.map((line) => line.trim()).where(isContent).firstOrNull ?? '').contains(':');
+  }
 
-  /// 导入订阅后对生成的配置做 schema 校验，问题只记日志、不阻断导入。
+  /// 调试版导入订阅时做不做 schema 校验，测试用。
+  ///
+  /// 正式版不做：结果只写调试日志，校验又在界面线程上运行，5,000 个节点要停几百毫秒。
+  @visibleForTesting
+  static bool debugValidateSchema = true;
+
+  /// 调试版导入订阅后对生成的配置做 schema 校验，问题只记日志、不阻断导入。
   ///
   /// 故意放行而非报错：schema 的 additionalProperties 很严格，订阅携带
   /// 新版内核字段或订阅商私有扩展字段时会被判不合法，而内核本身宽容
@@ -509,6 +521,7 @@ class SingBoxConfigProvider {
       }
     }
     final allTags = defaultSingBox.outbounds.map((outbound) => outbound.tag).toList();
+    final knownTags = allTags.toSet();
     final groups = defaultSingBox.outbounds.takeWhile(_isGroupOutbound).toList();
     for (var group in groups) {
       if (group is SelectorOutbound) {
@@ -519,7 +532,7 @@ class SingBoxConfigProvider {
         }
       }
       final members = _groupMembers(group);
-      members?.removeWhere((tag) => !allTags.contains(tag));
+      members?.removeWhere((tag) => !knownTags.contains(tag));
     }
     // 按原来的规则删组：没有成员或只剩一个成员的组都删。按这个规则删完后
     // 既没有 route.final 指向的出站、也没有 selector 时（例如只有一个节点的
@@ -568,7 +581,7 @@ class SingBoxConfigProvider {
     }
     // 删组按标签删，同名的出站会一起被删掉（例如与空分组同名的节点），之后
     // 再查重复就看不到了；删组之前标签已有重复时不补默认分组，照旧报错
-    final hasDuplicateTags = allTags.toSet().length != allTags.length;
+    final hasDuplicateTags = knownTags.length != allTags.length;
     _fixOutboundInRoute(defaultSingBox, skipped, insertSelector: skipInvalid && !hasDuplicateTags);
     _fixDnsServerDetour(defaultSingBox);
     return defaultSingBox;

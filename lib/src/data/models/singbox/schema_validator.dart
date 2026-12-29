@@ -13,7 +13,7 @@ export 'package:json_schema_builder/json_schema_builder.dart'
 /// 校验 sing-box 配置是否符合官方 JSON Schema（draft 2020-12）。
 ///
 /// schema 约 470KB，[fromMap] 构建有解析开销，构建一次后应复用实例；
-/// 正式环境经 [instance] 获取缓存实例。
+/// 导入订阅时（只在调试版）经 [instance] 获取缓存实例。
 class SingBoxSchemaValidator {
   final Schema _schema;
 
