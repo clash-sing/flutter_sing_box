@@ -74,7 +74,7 @@
 - 允许丢的节点（`allow_drop`，如 sing-box 不支持的 xhttp、kcp）如果没被丢、而是保留成了别的传输（比如裸 TCP），查不出来：这类节点只写了「丢掉算合格」，没写保留时该是什么样。
 - 「启动会失败」只查这些引用出站的地方：分组的成员与默认值、`route.final`、路由规则的 `outbound`，以及出站、DNS 服务器、`ntp`、REALITY 握手、规则集下载、面板下载的 `detour`。sing-box 别处新增的引用字段查不出来。
 - 不测真实连接：`sing-box check` 只做解码和构造，不启动。
-- 内核按 libbox 的版本选，Windows 内核（`WindowsConstants.singBoxVersion`）单独升级时，不检查它的版本。要检查时，用 `verify/subs/build-singbox.sh v<版本>` 编出（或从 sing-box 官方发布页下载）本机平台的同版本内核，再用 `--kernel` 指定它：`python3 tools/subcheck.py run HEAD --repo ../.. --kernel .cache/sing-box/v<版本>/sing-box`。
+- 内核按 Android 的 libbox 选。macOS 的 Libbox 留在旧版本时，不检查它的版本。要检查时，用 `verify/subs/build-singbox.sh v<版本>` 编出同版本内核，再用 `--kernel` 指定：`python3 tools/subcheck.py run HEAD --repo ../.. --kernel .cache/sing-box/v<版本>/sing-box`。
 - 编译内核时没带 naive 等编译标签，含这些协议的订阅会被误判为内核拒收；样本里没有这些协议。
 
 ## 加样本

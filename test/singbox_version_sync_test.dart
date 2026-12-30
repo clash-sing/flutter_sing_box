@@ -1,13 +1,11 @@
 // test/singbox_version_sync_test.dart —— sing-box 内核版本四方同步门禁：
-// 锁定 Android libbox、macOS Libbox、assets/schemas/ 单文件版本化 schema 与
-// lib/src/data/models/singbox/gen/ 生成模型严格同步；Windows 双架构 sing-box.exe 单独声明
-// 版本（WindowsConstants.singBoxVersion），与 libbox 同一个次版本、不低于它。任一环节遗漏即在
+// 锁定 Android libbox、Windows 双架构 sing-box.exe、assets/schemas/ 单文件版本化
+// schema 与 lib/src/data/models/singbox/gen/ 生成模型严格同步，任一环节遗漏即在
 // flutter test 与 CI 阶段直接拦截。
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_sing_box/flutter_sing_box.dart';
-import 'package:flutter_sing_box/src/constants/windows_constants.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
@@ -17,6 +15,9 @@ import '../tool/src/dart_emitter.dart';
 import '../tool/src/names.dart';
 import '../tool/src/schema_ir.dart';
 
+/// `libbox-apple` 还没有发布和 Android 同版本的 tag 时，macOS 先留在这个版本；发布后删掉它，改回和 `libboxVer` 比。
+const macosLibboxVer = '1.14.10';
+
 void main() {
   late final String libboxVer;
 
@@ -25,7 +26,7 @@ void main() {
   });
 
   group('sing-box 内核版本四方同步门禁', () {
-    test('Android libbox 版本与生成常量一致', () {
+    test('Android libbox 版本与生成常量及 Windows getSingBoxVersion 一致', () async {
       const fixHint =
           '请放置对应版本 schema 文件并删旧文件后运行：'
           'dart run tool/gen_models.dart && dart run build_runner build';
@@ -43,22 +44,11 @@ void main() {
             'kSingBoxSchemaAsset 未指向当前 libbox 版本 '
             '($libboxVer) 对应的 schema 资产路径。$fixHint',
       );
-    });
-
-    test('Windows 内核与 libbox 同一个次版本，补丁号不低于它', () async {
-      const windowsVer = WindowsConstants.singBoxVersion;
-      expect(await FlutterSingBoxWindows().getSingBoxVersion(), windowsVer);
-
-      // 配置模型和 schema 按 libbox 的版本生成，次版本不同时格式可能对不上
-      final libbox = Version.parse(libboxVer);
-      final windows = Version.parse(windowsVer);
-      const hint = 'Windows $windowsVer';
       expect(
-        (windows.major, windows.minor),
-        (libbox.major, libbox.minor),
-        reason: '$hint，libbox $libboxVer',
+        await FlutterSingBoxWindows().getSingBoxVersion(),
+        libboxVer,
+        reason: 'FlutterSingBoxWindows.getSingBoxVersion() 与 libbox ($libboxVer) 不一致。',
       );
-      expect(windows >= libbox, isTrue, reason: '$hint，libbox $libboxVer');
     });
 
     test('assets/schemas/ 下有且仅有当前 libbox 版本对应的唯一 schema 文件', () {
@@ -85,7 +75,7 @@ void main() {
       );
     });
 
-    test('Windows 双架构 sing-box.exe 内嵌版本与声明的版本一致', () {
+    test('Windows 双架构 sing-box.exe 内嵌版本与 Android libbox 一致', () {
       for (final arch in const ['amd64', 'arm64']) {
         final exePath = 'assets/windows/$arch/sing-box.exe';
         final exeFile = File(exePath);
@@ -94,22 +84,33 @@ void main() {
         final exeVer = parseSingBoxVersionFromGoBinary(exeFile.readAsBytesSync());
         expect(
           exeVer,
-          WindowsConstants.singBoxVersion,
+          libboxVer,
           reason:
-              '$exePath 内嵌 Go 主模块版本 ($exeVer) 与 WindowsConstants.singBoxVersion '
-              '(${WindowsConstants.singBoxVersion}) 不一致，请同步替换 Windows 双架构 sing-box.exe。',
+              '$exePath 内嵌 Go 主模块版本 ($exeVer) 与 android/build.gradle.kts '
+              'libbox 版本 ($libboxVer) 不一致，请同步替换 Windows 双架构 sing-box.exe。',
         );
       }
     });
 
-    test('macOS Package.swift 与 podspec 声明的 Libbox 版本与 Android libbox 一致', () {
+    test('macOS Package.swift 与 podspec 声明的 Libbox 版本一致', () {
+      // 配置模型和 schema 按 Android 的 libbox 生成，次版本不同时格式可能对不上
+      final macos = Version.parse(macosLibboxVer);
+      final libbox = Version.parse(libboxVer);
+      const hint = 'macOS $macosLibboxVer';
+      expect(
+        (macos.major, macos.minor),
+        (libbox.major, libbox.minor),
+        reason: '$hint，libbox $libboxVer',
+      );
+      expect(macos <= libbox, isTrue, reason: '$hint，libbox $libboxVer');
+
       const packagePath = 'macos/flutter_sing_box/Package.swift';
       final packageFile = File(packagePath);
       expect(packageFile.existsSync(), isTrue, reason: '缺少 $packagePath');
       expect(
         parseLibboxVersionFromSwiftPackage(packageFile.readAsStringSync()),
-        libboxVer,
-        reason: '$packagePath 中的 libboxVersion 与 Android libbox ($libboxVer) 不一致。',
+        macosLibboxVer,
+        reason: '$packagePath 中的 libboxVersion 与 macosLibboxVer ($macosLibboxVer) 不一致。',
       );
 
       const podspecPath = 'macos/flutter_sing_box.podspec';
@@ -117,8 +118,8 @@ void main() {
       expect(podspecFile.existsSync(), isTrue, reason: '缺少 $podspecPath');
       expect(
         parseLibboxVersionFromPodspec(podspecFile.readAsStringSync()),
-        libboxVer,
-        reason: '$podspecPath 中的 libbox_version 与 Android libbox ($libboxVer) 不一致。',
+        macosLibboxVer,
+        reason: '$podspecPath 中的 libbox_version 与 macosLibboxVer ($macosLibboxVer) 不一致。',
       );
     });
 

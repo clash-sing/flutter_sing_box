@@ -5,7 +5,7 @@
 
 [English](https://github.com/clash-sing/flutter_sing_box/blob/main/README.md) | 中文简体
 
-一个基于 [sing-box](https://github.com/SagerNet/sing-box) 的强大 Flutter 插件，sing-box 是一个通用的代理平台。本插件在 Android（arm64-v8a、armeabi-v7a、x86_64）平台内置 sing-box `1.14.10` 内核，在 Windows（amd64 与 arm64）平台内置 `1.14.12`，并在 macOS 平台通过 Swift Package Manager 集成 `libbox-apple` `1.14.10`。
+一个基于 [sing-box](https://github.com/SagerNet/sing-box) 的强大 Flutter 插件，sing-box 是一个通用的代理平台。本插件在 Android（arm64-v8a、armeabi-v7a、x86_64）与 Windows（amd64 与 arm64）平台内置 sing-box `1.14.12` 内核，并在 macOS 平台通过 Swift Package Manager 集成 `libbox-apple` `1.14.10`。
 
 ## 🚀 使用此插件的项目
 

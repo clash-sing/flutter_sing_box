@@ -15,7 +15,7 @@ Android native (Kotlin) implementation of the `flutter_sing_box` plugin. The Dar
   `flutter analyze` / `flutter test` (repo root, CI) only cover the Dart side.
 - Gradle is Kotlin DSL (`build.gradle.kts`). AGP library plugin, compileSdk 37, minSdk 26, Java 17, core-library desugaring enabled.
 - Sources live in `src/main/kotlin` and `src/test/kotlin` (wired explicitly via `sourceSets`), not `src/main/java`.
-- Key dependencies: `com.github.singbox-android:libbox` (jitpack — version must stay in sync with the Android libbox version mentioned in `../AGENTS.md` and `../pubspec.yaml`), MMKV (the Android AAR version is auto-paired from `pubspec.lock`, not maintained by hand), kotlinx-serialization-json. Unit tests use kotlin-test + Mockito on JUnit Platform.
+- Key dependencies: `com.github.singbox-libbox:libbox-android` (jitpack — version must stay in sync with the sing-box version mentioned in `../AGENTS.md`), MMKV (the Android AAR version is auto-paired from `pubspec.lock`, not maintained by hand), kotlinx-serialization-json. Unit tests use kotlin-test + Mockito on JUnit Platform.
 - AIDL is required (`buildFeatures { aidl = true }`) — `IService`/`IServiceCallback` under `src/main/aidl` drive cross-process communication (see below).
 
 ## The Two-Package Layout
