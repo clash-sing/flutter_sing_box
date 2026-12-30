@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
@@ -34,12 +35,16 @@ class HelperHttpClient {
   /// 配置端口改写器：start 前把选中端口写回 sing-box 配置。
   final ConfigPortPatcher _patcher;
 
-  HelperHttpClient._(this._loadConfig, this._resolver, this._patcher);
+  /// 能不能连上本机的 [port]。
+  final Future<bool> Function(int port) _canConnect;
+
+  HelperHttpClient._(this._loadConfig, this._resolver, this._patcher, this._canConnect);
 
   static final HelperHttpClient _instance = HelperHttpClient._(
     _readHelperConfig,
     PortResolver(),
     const ConfigPortPatcher(),
+    canConnect,
   );
 
   /// 单例工厂构造器。
@@ -53,7 +58,29 @@ class HelperHttpClient {
     Future<HelperConfig?> Function() loadConfig, {
     PortResolver? resolver,
     ConfigPortPatcher? patcher,
-  }) : this._(loadConfig, resolver ?? PortResolver(), patcher ?? const ConfigPortPatcher());
+    Future<bool> Function(int port)? canConnect,
+  }) : this._(
+         loadConfig,
+         resolver ?? PortResolver(),
+         patcher ?? const ConfigPortPatcher(),
+         canConnect ?? ((_) async => true),
+       );
+
+  /// 连一下本机的 [port]，连上就断开。
+  @visibleForTesting
+  static Future<bool> canConnect(int port) async {
+    try {
+      final io.Socket socket = await io.Socket.connect(
+        '127.0.0.1',
+        port,
+        timeout: const Duration(milliseconds: 300),
+      );
+      socket.destroy();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Dio 实例（baseUrl 不含端口，每次请求现拼）。
   late final Dio dio = _initDio();
@@ -112,6 +139,7 @@ class HelperHttpClient {
   /// 端口绑定失败（TOCTOU 抢占、系统排除段）时换端口重试，最多 3 次尝试。
   /// `starting` 只 emit 一次，重试期间不会闪现中间 stopped。
   Future<void> start() async {
+    final int run = ++_run;
     _platform.emitProxyState(ProxyState.starting);
     try {
       final HelperConfig? config = await _loadConfig();
@@ -135,22 +163,60 @@ class HelperHttpClient {
           nextPorts: (exclude) => _resolveStartPorts(parsed, exclude: exclude),
         );
       }
-      if (failure != null) {
-        _clearEffective();
-        _platform.emitProxyState(ProxyStopped(errMessage: failure));
-        return;
-      }
       if (parsed == null) {
         // 无法确认实际端口：清空 effective，消费方回退首选值。
         _clearEffective();
       }
-      _platform.emitProxyState(ProxyState.started);
+      await _finishStart(run, failure, hasClashApi: parsed?.clashApi != null);
     } catch (e) {
       // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常。
       // 解析端口全部失败等意外同样落在这里；绝不保留旧 effective。
       _clearEffective();
       _platform.emitProxyState(ProxyStopped(errMessage: _errorMessage(e)));
     }
+  }
+
+  /// 第几次启动或重启。后面又有一次时，前一次的等待作废，状态由后一次写。
+  int _run = 0;
+
+  /// 正在等内核准备好的那一次（见 [_untilReady]）。
+  Future<String?>? _waiting;
+
+  /// helper 答复以后写状态：[failure] 不为 null 是启动失败，否则等内核准备好再写已连接。
+  Future<void> _finishStart(int run, String? failure, {required bool hasClashApi}) async {
+    if (failure == null && hasClashApi && run == _run) {
+      failure = await (_waiting = _untilReady(run));
+    }
+    if (run != _run) return;
+    if (failure != null) {
+      _clearEffective();
+      _platform.emitProxyState(ProxyStopped(errMessage: failure));
+      return;
+    }
+    _platform.emitProxyState(ProxyState.started);
+  }
+
+  /// 等到 Clash API 连得上，返回 null；内核退出时返回原因。
+  ///
+  /// helper 最多等 2 秒，内核没有退出就算成功。内核先下载没有缓存的规则集，再建 Tun 网卡和本机
+  /// 代理端口，最后才打开 Clash API；它连得上，前面的就都好了。下载没有时限，这里也不设：
+  /// 用户可以取消，那时内核会退出。
+  Future<String?> _untilReady(int run) async {
+    while (run == _run && !await _clashApiReady()) {
+      try {
+        if (await probeStatus() != 'running') return '代理内核已停止运行。';
+      } catch (_) {
+        return 'Clash Service 服务意外停止运行。';
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    return null;
+  }
+
+  /// 不知道端口时（没有记下来）没有可等的，算好了。
+  Future<bool> _clashApiReady() async {
+    final int? port = CsSettingsStorage().effectiveClashApiPort;
+    return port == null || await _canConnect(port);
   }
 
   /// 带端口回退的启动/重启请求，返回 null 表示成功，否则为面向用户的错误文本。
@@ -364,6 +430,8 @@ class HelperHttpClient {
       _platform.emitProxyState(ProxyState.stopping);
       final data = await _get('/stop');
       if (data == successValue) {
+        // 停的是还在准备的内核：等那一次先报完它的错，之后不再有它的状态
+        await _waiting;
         _platform.emitProxyState(ProxyState.stopped);
         return;
       }
@@ -380,6 +448,7 @@ class HelperHttpClient {
   /// 「用户首选 ≠ 上次实际」时探测首选，其余情况沿用实际/配置端口。
   /// `starting` 只 emit 一次，重试期间不会闪现中间 stopped；失败不抛出。
   Future<void> restart() async {
+    final int run = ++_run;
     _platform.emitProxyState(ProxyState.starting);
     try {
       final HelperConfig? config = await _loadConfig();
@@ -411,16 +480,11 @@ class HelperHttpClient {
           nextPorts: (exclude) => _resolveStartPorts(parsed, exclude: exclude),
         );
       }
-      if (failure != null) {
-        _clearEffective();
-        _platform.emitProxyState(ProxyStopped(errMessage: failure));
-        return;
-      }
       if (parsed == null) {
         // 无法确认实际端口：清空 effective，消费方回退首选值。
         _clearEffective();
       }
-      _platform.emitProxyState(ProxyState.started);
+      await _finishStart(run, failure, hasClashApi: parsed?.clashApi != null);
     } catch (e) {
       // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常。
       _clearEffective();
@@ -448,6 +512,12 @@ class HelperHttpClient {
       final data = await _get('/status');
       if (data == 'running') {
         await _restoreEffectivePorts();
+        if (!await _clashApiReady() && await _configHasClashApi()) {
+          // 内核还在准备（App 是这时重新打开的）：不拖住调用方，好了再写已连接
+          _platform.emitProxyState(ProxyState.starting);
+          unawaited(_finishStart(++_run, null, hasClashApi: true));
+          return;
+        }
         _platform.emitProxyState(ProxyState.started);
       } else {
         _platform.emitProxyState(ProxyState.stopped);
@@ -455,6 +525,11 @@ class HelperHttpClient {
     } catch (e) {
       throw Exception('Error querying helper status: $e');
     }
+  }
+
+  Future<bool> _configHasClashApi() async {
+    final HelperConfig? config = await _loadConfig();
+    return config != null && (await _patcher.read(config.singBoxConfig))?.clashApi != null;
   }
 
   /// 补齐缺失的 effective 端口：已有键不动，缺失键用配置端口兜底。
