@@ -13,6 +13,9 @@ class NotificationLabels {
     required this.direct,
     this.hiddenInNodeName = const [],
     this.notNodeWords = const [],
+    this.lostTitle,
+    this.lostText,
+    this.lostChannel,
   });
 
   /// 断开。
@@ -45,6 +48,13 @@ class NotificationLabels {
   /// 名字里带这些字的条目不算节点，[nextNode] 跳过它们（不分大小写）。
   final List<String> notNodeWords;
 
+  /// 重启服务以后没有启动成功、界面又不在前台时发的通知：标题、正文、系统通知设置里这一类的名字。
+  /// 点它打开 App，启动 intent 带 Boolean extra `com.clashsing.flutter_sing_box.SHOW_HOME`。
+  /// 不给时用插件自带的英文。
+  final String? lostTitle;
+  final String? lostText;
+  final String? lostChannel;
+
   Map<String, dynamic> toJson() => {
     'stop': stop,
     'nextNode': nextNode,
@@ -56,5 +66,8 @@ class NotificationLabels {
     'direct': direct,
     'hiddenInNodeName': hiddenInNodeName,
     'notNodeWords': notNodeWords,
+    'lostTitle': ?lostTitle,
+    'lostText': ?lostText,
+    'lostChannel': ?lostChannel,
   };
 }

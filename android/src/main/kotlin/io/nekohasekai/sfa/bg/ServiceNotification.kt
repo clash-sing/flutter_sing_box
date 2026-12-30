@@ -46,6 +46,9 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
 
         /** 点通知栏「选节点」打开 App 时，启动 intent 带的 extra（Boolean）。 */
         const val EXTRA_CHOOSE_NODE = "com.clashsing.flutter_sing_box.CHOOSE_NODE"
+
+        /** 点「重新连接时出错」的通知打开 App 时，启动 intent 带的 extra（Boolean），见 [ConnectionLostNotice]。 */
+        const val EXTRA_SHOW_HOME = "com.clashsing.flutter_sing_box.SHOW_HOME"
         val flags =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
 

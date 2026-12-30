@@ -190,6 +190,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
             }
 
             status.postValue(Status.Started)
+            ConnectionLostNotice.onStarted()
             withContext(Dispatchers.Main) {
                 notification.show(lastProfileName, R.string.status_started)
             }
@@ -337,6 +338,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 service.stopSelf()
 //                修复 ‘serviceReload’
                 if (isRestart) {
+                    ConnectionLostNotice.onRestart()
                     start()
                 }
             }
@@ -373,6 +375,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 callback.onServiceAlert(type.ordinal, message)
             }
             status.value = Status.Stopped
+            ConnectionLostNotice.onFailed()
             service.stopSelf()
         }
     }

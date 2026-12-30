@@ -32,15 +32,6 @@ import kotlin.test.assertNull
 /** 断开以后，内核的回调不能把前台通知又发出来；节点名写在标题上。 */
 internal class ServiceNotificationTest {
 
-    private companion object {
-        /** SettingsManager 是单例，第一次读设置时留住存储，所以整个类共用一份。 */
-        val mmkv: MMKV = Mockito.mock(MMKV::class.java).also {
-            Mockito.`when`(it.decodeString(any())).thenReturn(
-                """{"stop":"Stop","nextNode":"Next","chooseNode":"Choose","switchedTo":"","starting":"","started":"","channel":"","direct":"Direct, no proxy"}""",
-            )
-        }
-    }
-
     /** 通知栏上依次发生的事。 */
     private val events = Collections.synchronizedList(mutableListOf<String>())
     private val service = Mockito.mock(Service::class.java)
@@ -198,7 +189,7 @@ internal class ServiceNotificationTest {
         notification.set("commandClient", client)
         val power = Mockito.mock(PowerManager::class.java)
         Mockito.`when`(power.isInteractive).thenReturn(interactive)
-        Mockito.mockStatic(MMKV::class.java) { mmkv }.use {
+        Mockito.mockStatic(MMKV::class.java) { StoredLabels.mmkv }.use {
             Mockito.mockSingleton(PluginManager).use {
                 Mockito.`when`(PluginManager.powerManager).thenReturn(power)
                 Mockito.mockSingleton(ServiceNotification.Companion).use {
@@ -221,7 +212,7 @@ internal class ServiceNotificationTest {
         val pending = Mockito.mock(PendingIntent::class.java)
         val returnsSelf = Mockito.withSettings().defaultAnswer(Mockito.RETURNS_SELF)
         Mockito.clearInvocations(builder)
-        Mockito.mockStatic(MMKV::class.java) { mmkv }.use {
+        Mockito.mockStatic(MMKV::class.java) { StoredLabels.mmkv }.use {
             Mockito.mockStatic(PendingIntent::class.java) { pending }.use {
                 Mockito.mockConstruction(Intent::class.java, returnsSelf).use {
                     Mockito.mockSingleton(PluginManager).use { update() }
