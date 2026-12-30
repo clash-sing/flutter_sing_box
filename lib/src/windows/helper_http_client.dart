@@ -168,7 +168,10 @@ class HelperHttpClient {
         }
         return (failure: failure, hasClashApi: parsed?.clashApi != null);
       });
-      if (answer == null) return;
+      if (answer == null) {
+        await _finishStart(run, '启动已取消。', hasClashApi: false);
+        return;
+      }
       await _finishStart(run, answer.failure, hasClashApi: answer.hasClashApi);
     } catch (e) {
       // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常。
@@ -187,6 +190,9 @@ class HelperHttpClient {
   /// 前一次启动或重启的请求，helper 答复了（不论成败）就完成。
   Future<void> _turn = Future<void>.value();
 
+  /// 有几次启动或重启还没有得到答复。
+  int _unanswered = 0;
+
   /// 前一次启动或重启得到答复以后再发 [request]；轮到时后面又有一次、或者已经停止了，就不发，返回 null。
   ///
   /// helper 还没有答复时又收到重启，前一次会发现自己的内核没了，把正在运行的（刚启动的新内核）停掉。
@@ -194,7 +200,8 @@ class HelperHttpClient {
   Future<T?> _inTurn<T>(int run, Future<T> Function() request) {
     final int stops = _stops;
     final Future<T?> mine = _turn.then((_) => run == _run && stops == _stops ? request() : null);
-    _turn = mine.then((_) {}, onError: (_) {});
+    _unanswered++;
+    _turn = mine.then((_) {}, onError: (_) {}).whenComplete(() => _unanswered--);
     return mine;
   }
 
@@ -446,13 +453,23 @@ class HelperHttpClient {
   /// 停止 sing-box（GET /stop）；失败同样只走状态流。
   Future<void> stop() async {
     _stops++;
+    final int run = _run;
+    // helper 可能正在重启、等旧内核退出，随后还会把新内核启动起来：等它答复了再停一次。
+    // 现在就排进队里，之后又发起的启动在它后面
+    Future<dynamic>? again;
+    if (_unanswered > 0) {
+      again = _turn.then((_) => _get('/stop'));
+      _turn = again.then((_) {}, onError: (_) {});
+    }
     try {
       _platform.emitProxyState(ProxyState.stopping);
-      final data = await _get('/stop');
+      var data = await _get('/stop');
+      if (again != null) data = await again;
       if (data == successValue) {
         // 停的是还在准备的内核：等那一次先报完它的错，之后不再有它的状态
         await _waiting;
-        _platform.emitProxyState(ProxyState.stopped);
+        // 等的时候又发起了一次启动，状态由它写
+        if (run == _run) _platform.emitProxyState(ProxyState.stopped);
         return;
       }
       throw Exception(data);
@@ -505,7 +522,10 @@ class HelperHttpClient {
         }
         return (failure: failure, hasClashApi: parsed?.clashApi != null);
       });
-      if (answer == null) return;
+      if (answer == null) {
+        await _finishStart(run, '启动已取消。', hasClashApi: false);
+        return;
+      }
       await _finishStart(run, answer.failure, hasClashApi: answer.hasClashApi);
     } catch (e) {
       // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常。

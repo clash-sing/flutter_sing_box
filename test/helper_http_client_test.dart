@@ -86,6 +86,10 @@ class _FakeKernel {
   int _launched = 0;
   final List<String> requests = [];
 
+  /// 正在运行的内核收到停止以后过多久才退出；停止和重启都等它退出，谁先来都一样。
+  Duration exitTakes = Duration.zero;
+  Future<void>? _exiting;
+
   static Future<_FakeKernel> start({bool running = false}) async {
     // 先占一个空端口再放开，留给控制接口用
     final probe = await ServerSocket.bind('127.0.0.1', 0);
@@ -95,7 +99,7 @@ class _FakeKernel {
     kernel._helper.listen((request) async {
       final path = request.uri.path;
       if (path != '/status') kernel.requests.add(path);
-      if (path == '/stop' || path == '/restart') await kernel.exit();
+      if (path == '/stop' || path == '/restart') await kernel._stop();
       if (path == '/restart' && kernel.answerWithin == null) {
         await Future<void>.delayed(const Duration(milliseconds: 300));
       }
@@ -109,6 +113,17 @@ class _FakeKernel {
       await request.response.close();
     });
     return kernel;
+  }
+
+  Future<void> _stop() async {
+    if (running && exitTakes > Duration.zero) {
+      await (_exiting ??= Future<void>.delayed(
+        exitTakes,
+        exit,
+      ).whenComplete(() => _exiting = null));
+    } else {
+      await exit();
+    }
   }
 
   Future<String> _launch() async {
@@ -1117,8 +1132,52 @@ void main() {
       await Future.wait([started, restarted]);
       await wait();
       expect(kernel.running, isFalse);
-      expect(kernel.requests, ['/start', '/stop']);
+      expect(kernel.requests, isNot(contains('/restart')));
+      // 和只有一次启动时一样：先报一次被打断的错，再停下。App 靠这个错知道取消的那一次完了
+      expect(events.whereType<ProxyStopped>().map((e) => e.errMessage != null), [
+        false,
+        true,
+        false,
+      ]);
       expect(events.last, ProxyState.stopped);
+    });
+
+    test('重启正在等旧内核退出时取消：新内核起来以后也停掉', () async {
+      await prepare(running: true);
+      kernel
+        ..answerWithin = const Duration(milliseconds: 600)
+        ..exitTakes = const Duration(milliseconds: 400);
+      final client = kernel.client();
+      final all = [client.restart()];
+      await wait(100);
+      all.add(client.restart());
+      await wait(100);
+      await client.stop();
+      await Future.wait(all);
+      await wait();
+      expect(kernel.running, isFalse);
+      expect(events.last, ProxyState.stopped);
+    });
+
+    test('重启正在等旧内核退出时取消，报错以后马上再连：能连上，不被前面的停止关掉', () async {
+      await prepare(running: true);
+      kernel
+        ..answerWithin = const Duration(milliseconds: 300)
+        ..exitTakes = const Duration(milliseconds: 300);
+      final client = kernel.client();
+      final all = [client.restart()];
+      await wait(50);
+      all.add(client.restart());
+      await wait(50);
+      all.add(client.stop());
+      await wait(100);
+      all.add(client.start());
+      await wait(1500);
+      await kernel.listen();
+      await Future.wait(all);
+      await wait(0);
+      expect(kernel.running, isTrue);
+      expect(events.last, ProxyState.started);
     });
 
     test('还没有答复时取消，马上再连：能连上', () async {
