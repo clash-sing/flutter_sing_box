@@ -131,10 +131,10 @@ internal class ServiceNotificationTest {
         Mockito.verify(builder).setSubText("example")
     }
 
-    // 连接中服务不接受停止的请求：按钮放在那里点了没有反应
+    // 界面不在时，连接中要停下来只能靠它
     @Test
-    fun whileStarting_noButtons_untilStarted() {
-        assertEquals(emptyList(), buttons { notification.show("example", R.string.status_starting) }, "连接中")
+    fun whileStarting_offersStop() {
+        assertEquals(listOf("Stop"), buttons { notification.show("example", R.string.status_starting) }, "连接中")
         assertEquals(listOf("Stop"), buttons { notification.show("example", R.string.status_started) }, "连上以后")
     }
 
