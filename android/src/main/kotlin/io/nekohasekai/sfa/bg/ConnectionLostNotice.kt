@@ -39,6 +39,11 @@ internal object ConnectionLostNotice {
         PluginManager.notification.cancel(ID)
     }
 
+    /** 用户断开，或者被别的 VPN 接管。 */
+    fun onStopped() {
+        restarting = false
+    }
+
     fun onFailed() {
         if (!restarting) return
         restarting = false

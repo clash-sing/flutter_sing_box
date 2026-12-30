@@ -106,6 +106,17 @@ internal class ConnectionLostNoticeTest {
         assertEquals(listOf("去掉"), events, "重新连上以后，下一次用户自己点连接失败也发了")
     }
 
+    // 重启以后一直在连接，用户点了断开；之后再连、又失败
+    @Test
+    fun stoppedByUser_forgetsTheRestart() {
+        run {
+            ConnectionLostNotice.onRestart()
+            ConnectionLostNotice.onStopped()
+            ConnectionLostNotice.onFailed()
+        }
+        assertEquals(emptyList(), events)
+    }
+
     @Test
     fun writesAppTexts_andFallsBackToEnglish() {
         val texts = """"stop":"","nextNode":"","chooseNode":"","switchedTo":"","starting":"","started":"","channel":"","direct":"""""

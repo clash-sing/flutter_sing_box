@@ -328,6 +328,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
         val starting = status.value == Status.Starting
         if (!starting && status.value != Status.Started) return
         status.value = Status.Stopping
+        if (!isRestart) ConnectionLostNotice.onStopped()
         if (receiverRegistered) {
             service.unregisterReceiver(receiver)
             receiverRegistered = false

@@ -74,6 +74,7 @@ internal class BoxServiceStopTest {
 
         assertStoppedWithoutConnecting()
         assertTrue("关闭内核" in CommandServer.calls)
+        Mockito.verify(ConnectionLostNotice).onStopped()
     }
 
     @Test
@@ -153,6 +154,7 @@ internal class BoxServiceStopTest {
         assertEquals(Status.Stopped, statuses.last())
         assertEquals(1, startRequests)
         assertEquals("关闭服务端", CommandServer.calls.last(), "旧的没有收完就开始下一次")
+        Mockito.verify(ConnectionLostNotice, Mockito.never()).onStopped()
     }
 
     private fun assertStoppedWithoutConnecting() {
