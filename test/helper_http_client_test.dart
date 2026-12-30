@@ -78,8 +78,13 @@ class _FakeKernel {
   bool running = false;
   ServerSocket? _api;
 
-  /// `/start` 过这么久才答复，答的是失败。
-  Duration? failStartAfter;
+  /// 启动和重启最多等控制接口这么久才答复；为 null 时马上答复。
+  ///
+  /// 等的时候自己启动的内核退出了，helper 稍后才发现，那时停掉正在运行的内核再答失败，
+  /// 不管那是不是它启动的。
+  Duration? answerWithin;
+  int _launched = 0;
+  final List<String> requests = [];
 
   static Future<_FakeKernel> start({bool running = false}) async {
     // 先占一个空端口再放开，留给控制接口用
@@ -89,22 +94,34 @@ class _FakeKernel {
     final kernel = _FakeKernel(await HttpServer.bind('127.0.0.1', 0), port)..running = running;
     kernel._helper.listen((request) async {
       final path = request.uri.path;
-      if (path == '/start' && kernel.failStartAfter != null) {
-        await Future<void>.delayed(kernel.failStartAfter!);
-        request.response.headers.contentType = ContentType.json;
-        request.response.write('"start failed: signal: killed"');
-        await request.response.close();
-        return;
-      }
+      if (path != '/status') kernel.requests.add(path);
       if (path == '/stop' || path == '/restart') await kernel.exit();
-      if (path == '/restart') await Future<void>.delayed(const Duration(milliseconds: 300));
-      if (path == '/start' || path == '/restart') kernel.running = true;
-      final body = path == '/status' ? (kernel.running ? 'running' : 'stopped') : 'success';
+      if (path == '/restart' && kernel.answerWithin == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      final body = switch (path) {
+        '/status' => kernel.running ? 'running' : 'stopped',
+        '/start' || '/restart' => await kernel._launch(),
+        _ => 'success',
+      };
       request.response.headers.contentType = ContentType.json;
       request.response.write('"$body"');
       await request.response.close();
     });
     return kernel;
+  }
+
+  Future<String> _launch() async {
+    final mine = ++_launched;
+    running = true;
+    final watch = Stopwatch()..start();
+    while (answerWithin != null && _api == null && watch.elapsed < answerWithin!) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (running && mine == _launched) continue;
+      await exit();
+      return 'start failed: signal: killed';
+    }
+    return 'success';
   }
 
   Future<void> listen() async => _api = await ServerSocket.bind('127.0.0.1', clashApiPort);
@@ -1053,19 +1070,70 @@ void main() {
       expect(events.last, ProxyState.started);
     });
 
-    test('启动的请求还没有答复时重新加载：前一次后来报的失败不写状态', () async {
+    // helper 发现前一次的内核没了，会停掉正在运行的那个，所以要等它答复了再重启
+    test('启动的请求还没有答复时重新加载：新内核不会被停掉，能连上', () async {
       await prepare();
-      kernel.failStartAfter = const Duration(milliseconds: 500);
+      kernel.answerWithin = const Duration(milliseconds: 600);
       final client = kernel.client();
       final started = client.start();
       await wait(100);
       final restarted = client.restart();
-      await started;
-      await wait();
-      expect(events.whereType<ProxyStopped>(), hasLength(1), reason: '只有最初的那一个');
+      await wait(1000);
+      expect(kernel.running, isTrue);
       await kernel.listen();
-      await restarted;
+      await Future.wait([started, restarted]);
+      await wait(0);
+      expect(events.whereType<ProxyStopped>(), hasLength(1), reason: '只有最初的那一个');
+      expect(events.last, ProxyState.started);
+    });
+
+    test('还没有答复时连着重新加载两次：只重启一次，能连上', () async {
+      await prepare();
+      kernel.answerWithin = const Duration(milliseconds: 600);
+      final client = kernel.client();
+      final all = [client.start()];
+      await wait(100);
+      all.add(client.restart());
+      await wait(100);
+      all.add(client.restart());
+      await wait(1000);
+      await kernel.listen();
+      await Future.wait(all);
+      await wait(0);
+      expect(kernel.requests, ['/start', '/restart']);
+      expect(events.whereType<ProxyStopped>(), hasLength(1), reason: '只有最初的那一个');
+      expect(events.last, ProxyState.started);
+    });
+
+    test('还没有答复时重新加载，接着取消：停下，不再启动', () async {
+      await prepare();
+      kernel.answerWithin = const Duration(milliseconds: 600);
+      final client = kernel.client();
+      final started = client.start();
+      await wait(100);
+      final restarted = client.restart();
+      await wait(100);
+      await client.stop();
+      await Future.wait([started, restarted]);
       await wait();
+      expect(kernel.running, isFalse);
+      expect(kernel.requests, ['/start', '/stop']);
+      expect(events.last, ProxyState.stopped);
+    });
+
+    test('还没有答复时取消，马上再连：能连上', () async {
+      await prepare();
+      kernel.answerWithin = const Duration(milliseconds: 600);
+      final client = kernel.client();
+      final first = client.start();
+      await wait(100);
+      await client.stop();
+      final second = client.start();
+      await wait(300);
+      await kernel.listen();
+      await Future.wait([first, second]);
+      await wait(0);
+      expect(kernel.running, isTrue);
       expect(events.last, ProxyState.started);
     });
 

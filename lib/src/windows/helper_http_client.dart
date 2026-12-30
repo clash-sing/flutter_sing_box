@@ -149,25 +149,27 @@ class HelperHttpClient {
         return;
       }
       final String configPath = config.singBoxConfig;
-      final ConfigPorts? parsed = await _patcher.read(configPath);
-      final String? failure;
-      if (parsed == null) {
-        // 配置不可读：无法改写端口，用原配置直接启动一次；实际端口无法确认。
-        failure = await _requestOnce('/start');
-      } else {
-        failure = await _runWithPortFallback(
-          helperPath: '/start',
-          configPath: configPath,
-          parsed: parsed,
-          initialPorts: () => _resolveStartPorts(parsed),
-          nextPorts: (exclude) => _resolveStartPorts(parsed, exclude: exclude),
-        );
-      }
-      if (parsed == null) {
-        // 无法确认实际端口：清空 effective，消费方回退首选值。
-        _clearEffective();
-      }
-      await _finishStart(run, failure, hasClashApi: parsed?.clashApi != null);
+      final answer = await _inTurn(run, () async {
+        final ConfigPorts? parsed = await _patcher.read(configPath);
+        final String? failure;
+        if (parsed == null) {
+          // 配置不可读：无法改写端口，用原配置直接启动一次；实际端口无法确认。
+          failure = await _requestOnce('/start');
+          // 清空 effective，消费方回退首选值。
+          _clearEffective();
+        } else {
+          failure = await _runWithPortFallback(
+            helperPath: '/start',
+            configPath: configPath,
+            parsed: parsed,
+            initialPorts: () => _resolveStartPorts(parsed),
+            nextPorts: (exclude) => _resolveStartPorts(parsed, exclude: exclude),
+          );
+        }
+        return (failure: failure, hasClashApi: parsed?.clashApi != null);
+      });
+      if (answer == null) return;
+      await _finishStart(run, answer.failure, hasClashApi: answer.hasClashApi);
     } catch (e) {
       // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常。
       // 解析端口全部失败等意外同样落在这里；绝不保留旧 effective。
@@ -178,6 +180,23 @@ class HelperHttpClient {
 
   /// 第几次启动或重启。后面又有一次时，前一次的等待作废，状态由后一次写。
   int _run = 0;
+
+  /// 停止过几次。
+  int _stops = 0;
+
+  /// 前一次启动或重启的请求，helper 答复了（不论成败）就完成。
+  Future<void> _turn = Future<void>.value();
+
+  /// 前一次启动或重启得到答复以后再发 [request]；轮到时后面又有一次、或者已经停止了，就不发，返回 null。
+  ///
+  /// helper 还没有答复时又收到重启，前一次会发现自己的内核没了，把正在运行的（刚启动的新内核）停掉。
+  /// 它最多等 2 秒就答复。
+  Future<T?> _inTurn<T>(int run, Future<T> Function() request) {
+    final int stops = _stops;
+    final Future<T?> mine = _turn.then((_) => run == _run && stops == _stops ? request() : null);
+    _turn = mine.then((_) {}, onError: (_) {});
+    return mine;
+  }
 
   /// 正在等内核准备好的那一次（见 [_untilReady]）。
   Future<String?>? _waiting;
@@ -426,6 +445,7 @@ class HelperHttpClient {
 
   /// 停止 sing-box（GET /stop）；失败同样只走状态流。
   Future<void> stop() async {
+    _stops++;
     try {
       _platform.emitProxyState(ProxyState.stopping);
       final data = await _get('/stop');
@@ -458,33 +478,35 @@ class HelperHttpClient {
         return;
       }
       final String configPath = config.singBoxConfig;
-      final ConfigPorts? parsed = await _patcher.read(configPath);
-      final String? failure;
-      if (parsed == null) {
-        // 配置不可读：无法改写端口，用原配置直接重启一次；实际端口无法确认。
-        failure = await _requestOnce('/restart');
-      } else {
-        final CsSettingsStorage storage = CsSettingsStorage();
-        failure = await _runWithPortFallback(
-          helperPath: '/restart',
-          configPath: configPath,
-          parsed: parsed,
-          initialPorts: () => _chooseRestartPorts(
-            preferredMixed: storage.mixedPort,
-            effectiveMixed: storage.effectiveMixedPort,
-            preferredClashApi: storage.getClashApiPort(),
-            effectiveClashApi: storage.effectiveClashApiPort,
+      final answer = await _inTurn(run, () async {
+        final ConfigPorts? parsed = await _patcher.read(configPath);
+        final String? failure;
+        if (parsed == null) {
+          // 配置不可读：无法改写端口，用原配置直接重启一次；实际端口无法确认。
+          failure = await _requestOnce('/restart');
+          // 清空 effective，消费方回退首选值。
+          _clearEffective();
+        } else {
+          final CsSettingsStorage storage = CsSettingsStorage();
+          failure = await _runWithPortFallback(
+            helperPath: '/restart',
+            configPath: configPath,
             parsed: parsed,
-            exclude: const <int>{},
-          ),
-          nextPorts: (exclude) => _resolveStartPorts(parsed, exclude: exclude),
-        );
-      }
-      if (parsed == null) {
-        // 无法确认实际端口：清空 effective，消费方回退首选值。
-        _clearEffective();
-      }
-      await _finishStart(run, failure, hasClashApi: parsed?.clashApi != null);
+            initialPorts: () => _chooseRestartPorts(
+              preferredMixed: storage.mixedPort,
+              effectiveMixed: storage.effectiveMixedPort,
+              preferredClashApi: storage.getClashApiPort(),
+              effectiveClashApi: storage.effectiveClashApiPort,
+              parsed: parsed,
+              exclude: const <int>{},
+            ),
+            nextPorts: (exclude) => _resolveStartPorts(parsed, exclude: exclude),
+          );
+        }
+        return (failure: failure, hasClashApi: parsed?.clashApi != null);
+      });
+      if (answer == null) return;
+      await _finishStart(run, answer.failure, hasClashApi: answer.hasClashApi);
     } catch (e) {
       // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常。
       _clearEffective();
