@@ -69,6 +69,14 @@ abstract class FlutterSingBoxPlatform extends PlatformInterface {
     throw UnimplementedError('getSingBoxVersion() has not been implemented.');
   }
 
+  /// 初始化时要写到磁盘的程序文件里，有没有写成的：写明是哪几个；都写好时是 null。
+  ///
+  /// 不为 null 时不要连接：磁盘上可能是旧的内核，或者只写了一半。
+  String? get kernelFilesError => null;
+
+  /// 把上次没有写成的程序文件再写一次，结果看 [kernelFilesError]。不抛异常。
+  Future<void> retryKernelFiles() async {}
+
   /// 这个平台能不能在不启动代理的情况下检查配置。
   bool get canCheckConfig => false;
 

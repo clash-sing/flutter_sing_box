@@ -7,6 +7,12 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 class MockFlutterSingBoxPlatform with MockPlatformInterfaceMixin implements FlutterSingBoxPlatform {
   @override
+  String? get kernelFilesError => throw UnimplementedError();
+
+  @override
+  Future<void> retryKernelFiles() => throw UnimplementedError();
+
+  @override
   bool get canCheckConfig => throw UnimplementedError();
 
   @override

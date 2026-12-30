@@ -29,6 +29,16 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     WindowsConstants.libcronetFileName: VerifiedFile(),
   };
 
+  /// 初始化时从安装包写到磁盘的程序文件（文件名 → 资产）。
+  static final Map<String, String> _programFiles = {
+    WindowsConstants.singBoxFileName: WindowsConstants.singBoxAsset,
+    WindowsConstants.libcronetFileName: WindowsConstants.libcronetAsset,
+    WindowsConstants.helperFileName: WindowsConstants.helperAsset,
+  };
+
+  /// [_programFiles] 里没有写成的。
+  final Set<String> _failedFiles = {};
+
   /// 导入最多等 [init] 里先运行的那一次内核多久，见 [_runKernelOnce]。
   static const Duration _firstRunLimit = Duration(seconds: 5);
 
@@ -75,33 +85,16 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   Future<void> init() async {
     debugPrint('flutter_sing_box 插件初始化 Windows 平台 startTime = ${DateTime.now()}');
     final io.Directory dir = await CoreStorage().getStorageDirectory();
-    final singBoxResult = await AssetUtil.copyAssetToDirectoryWithDigest(
-      WindowsConstants.singBoxAsset,
-      dir.path,
-    );
-    if (!singBoxResult.ok) {
-      throw Exception('复制 sing_box.exe 资源失败');
+    // 写不进去（磁盘满、文件被占用、目录不可写）时不中断：界面照样打开，原因见 [kernelFilesError]
+    await _release(dir, const [
+      WindowsConstants.singBoxFileName,
+      WindowsConstants.libcronetFileName,
+    ]);
+    if (_failedFiles.isEmpty) {
+      _firstRun = _runKernelOnce(p.join(dir.absolute.path, WindowsConstants.singBoxFileName));
     }
-    await _rememberKernelFile(dir, WindowsConstants.singBoxFileName, singBoxResult.sha256!);
-    final libcronetResult = await AssetUtil.copyAssetToDirectoryWithDigest(
-      WindowsConstants.libcronetAsset,
-      dir.path,
-    );
-    if (!libcronetResult.ok) {
-      throw Exception('复制 libcronet.dll 资源失败');
-    }
-    await _rememberKernelFile(dir, WindowsConstants.libcronetFileName, libcronetResult.sha256!);
-    _firstRun = _runKernelOnce(p.join(dir.absolute.path, WindowsConstants.singBoxFileName));
-
     // 释放独立服务程序 clash_sing_helper.exe，供 HelperCli 调用。
-    final helperResult = await AssetUtil.copyAssetToDirectoryWithDigest(
-      WindowsConstants.helperAsset,
-      dir.path,
-    );
-    if (!helperResult.ok) {
-      throw Exception('复制 clash_sing_helper.exe 资源失败');
-    }
-    _bundledDigests[WindowsConstants.helperFileName] = helperResult.sha256!;
+    await _release(dir, const [WindowsConstants.helperFileName]);
     // 释放内置分流规则集（clash_sing_app#27）：best-effort，失败只记日志；
     // 配置侧会按文件是否存在决定是否注入 initial_path
     await RuleSetAssets.ensureExtracted();
@@ -134,13 +127,41 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
         await SystemProxyService().disable();
       }
     }
+    // 内核还在运行时不报：现在能用，下次连接前再看
+    if (kernelFilesError case final String error when _lastProxyState is ProxyStopped) {
+      emitProxyState(ProxyStopped(errMessage: error));
+    }
     debugPrint('flutter_sing_box 插件初始化 Windows 平台 endTime = ${DateTime.now()}');
   }
 
-  /// 释放后马上记下，[checkConfig] 靠它发现文件后来被换过。
-  Future<void> _rememberKernelFile(io.Directory dir, String name, String digest) async {
-    _bundledDigests[name] = digest;
-    await _kernelFiles[name]!.remember(io.File(p.join(dir.path, name)), digest);
+  @override
+  String? get kernelFilesError =>
+      _failedFiles.isEmpty ? null : 'kernel files not written: ${_failedFiles.join(', ')}';
+
+  @override
+  Future<void> retryKernelFiles() async {
+    if (_failedFiles.isEmpty) return;
+    await _release(await CoreStorage().getStorageDirectory(), _failedFiles.toList());
+    // 服务程序没有写成时问不到版本，那次的结果不能留着用
+    _programDataSupportedCache = null;
+  }
+
+  /// 把 [names] 从安装包写到 [dir]，没有写成的记进 [_failedFiles]。
+  Future<void> _release(io.Directory dir, List<String> names) async {
+    for (final String name in names) {
+      final AssetCopyResult result = await AssetUtil.copyAssetToDirectoryWithDigest(
+        _programFiles[name]!,
+        dir.path,
+      );
+      if (!result.ok) {
+        _failedFiles.add(name);
+        continue;
+      }
+      _failedFiles.remove(name);
+      _bundledDigests[name] = result.sha256!;
+      // 释放后马上记下，[checkConfig] 靠它发现文件后来被换过
+      await _kernelFiles[name]?.remember(io.File(p.join(dir.path, name)), result.sha256!);
+    }
   }
 
   /// 基于 exe 同目录构造 HelperCli（每次调用重建，无状态，轻量）。
