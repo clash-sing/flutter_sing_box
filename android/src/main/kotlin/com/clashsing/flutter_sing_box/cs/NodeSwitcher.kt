@@ -26,6 +26,9 @@ internal class NodeSwitcher(private val notNodeWords: () -> List<String>) {
     var direct = false
         private set
 
+    /** 默认组里能换的节点，和筛它们时用的 [notNodeWords]。通知每秒问一次 [next]，节点多时每次重新筛很费，分组或文字变了才重新筛。 */
+    private var nodes: Pair<List<String>, List<String>>? = null
+
     /** 点了「下一个节点」、内核还没换过去：从哪个节点换到哪个。 */
     private var switching: Pair<String, String>? = null
 
@@ -59,8 +62,10 @@ internal class NodeSwitcher(private val notNodeWords: () -> List<String>) {
         get() {
             val current = group?.takeIf { it.selectable && !direct } ?: return null
             val words = notNodeWords()
-            val nodes = current.items.filter { it.type !in NOT_NODES }.map { it.tag }
-                .filter { tag -> words.none { tag.contains(it, ignoreCase = true) } }
+            val nodes = nodes?.takeIf { it.first == words }?.second
+                ?: current.items.filter { it.type !in NOT_NODES }.map { it.tag }
+                    .filter { tag -> words.none { tag.contains(it, ignoreCase = true) } }
+                    .also { nodes = words to it }
             val index = nodes.indexOf(current.selected)
             return if (index < 0 || nodes.size < 2) null else nodes[(index + 1) % nodes.size]
         }
@@ -69,6 +74,7 @@ internal class NodeSwitcher(private val notNodeWords: () -> List<String>) {
     @Synchronized
     fun updateGroup(newGroup: ClientGroup?, newSelections: Map<String, String> = emptyMap()): String? {
         group = newGroup
+        nodes = null
         selections = newSelections
         groupsArrived = true
         val (from, to) = switching ?: return null

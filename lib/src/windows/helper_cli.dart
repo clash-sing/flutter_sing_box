@@ -47,6 +47,11 @@ class HelperCli {
   final String helperExePath;
   final HelperRunner _runner;
 
+  /// 提权的子命令从启动 powershell 算起，其中一段是等用户在管理员确认窗口上点。窗口没人点时，
+  /// 系统约 2 分钟后关掉它，按「否」处理。这一段单独留足：算进 helper 自己的时限里的话，
+  /// 用户停一分钟再点「是」，服务装好了却按超时报失败。
+  static const Duration _consentWait = Duration(minutes: 2);
+
   /// 构造通过 PowerShell 以管理员权限(runas)启动 [helperExePath] 执行
   /// [subCommand] 的命令行参数。抽成独立方法便于单测参数形状。
   ///
@@ -62,16 +67,22 @@ class HelperCli {
   /// UAC 点否后 restartService 误报 true）。故先置 `$ErrorActionPreference = 'Stop'`
   /// 让这类错误终止脚本并以非 0 退出；`-ErrorAction Stop` 实测对该错误无效。
   ///
-  /// 安全前提：[helperExePath] 来自受控 asset 释放路径、假定不含单引号；
-  /// [subCommand] 为封闭枚举（install/uninstall/start/restart/stop/status），
-  /// 故直接单引号插值无需转义。
+  /// helper 是控制台程序，用 `-WindowStyle Hidden` 藏起它的命令行窗口；管理员确认窗口照常出现。
+  ///
+  /// [helperExePath] 在用户目录下，用户名里可以有单引号：放进单引号字符串之前把它写成两个。
+  /// PowerShell 把弯的单引号（‘ ’ ‚ ‛）也当成单引号，一起处理。
+  /// [subCommand] 是固定的几个（install/uninstall/start/restart/stop/status），不用转义。
   @visibleForTesting
   static List<String> buildRunasArgs(String helperExePath, String subCommand) {
+    final path = helperExePath.replaceAllMapped(
+      RegExp('[\'\u2018-\u201B]'),
+      (m) => '${m[0]}${m[0]}',
+    );
     return <String>[
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      "\$ErrorActionPreference = 'Stop'; \$p = Start-Process -FilePath '$helperExePath' -ArgumentList '$subCommand' -Verb RunAs -Wait -PassThru; exit \$p.ExitCode",
+      "\$ErrorActionPreference = 'Stop'; \$p = Start-Process -FilePath '$path' -ArgumentList '$subCommand' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit \$p.ExitCode",
     ];
   }
 
@@ -180,7 +191,7 @@ class HelperCli {
     final HelperCliResult r = await run(
       'install',
       elevated: true,
-      timeout: const Duration(seconds: 90),
+      timeout: _consentWait + const Duration(seconds: 90),
     );
     if (!r.ok) {
       debugPrint('helper deploy runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
@@ -239,7 +250,7 @@ class HelperCli {
     final HelperCliResult r = await run(
       'install',
       elevated: true,
-      timeout: const Duration(seconds: 60),
+      timeout: _consentWait + const Duration(seconds: 60),
     );
     if (!r.ok) {
       debugPrint('helper install runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
@@ -265,7 +276,7 @@ class HelperCli {
     final HelperCliResult r = await run(
       'uninstall',
       elevated: true,
-      timeout: const Duration(seconds: 60),
+      timeout: _consentWait + const Duration(seconds: 60),
     );
     if (!r.ok) {
       debugPrint('helper uninstall runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
@@ -291,7 +302,7 @@ class HelperCli {
     final HelperCliResult r = await run(
       'start',
       elevated: true,
-      timeout: const Duration(seconds: 30),
+      timeout: _consentWait + const Duration(seconds: 30),
     );
     if (!r.ok) {
       debugPrint('helper start runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');
@@ -318,7 +329,7 @@ class HelperCli {
   /// `<helper>.old`。第二段（deadline 15s）等「回到 running」。
   ///
   /// [run] 失败（UAC 拒绝、超时——runas 带 -Wait，该超时须覆盖「UAC 等待用户
-  /// 点击 + 提权 helper 完整执行（Go 侧停止超时 30s + 启动）」）直接返回 false；
+  /// 点击（[_consentWait]）+ 提权 helper 完整执行（Go 侧停止超时 30s + 启动）」）直接返回 false；
   /// 任一段超时同样返回 false——调用方降级用旧版服务继续业务，不打断用户。
   ///
   /// [queryStatus]/[oldFileExists]/[delay]/[now] 仅供测试注入；默认用自身
@@ -332,7 +343,7 @@ class HelperCli {
     final HelperCliResult r = await run(
       'restart',
       elevated: true,
-      timeout: const Duration(seconds: 90),
+      timeout: _consentWait + const Duration(seconds: 90),
     );
     if (!r.ok) {
       debugPrint('helper restart runas 失败, exitCode=${r.exitCode}, stderr=${r.stderr}');

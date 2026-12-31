@@ -20,6 +20,15 @@ class FlutterSingBox {
     return await FlutterSingBoxPlatform.instance.init();
   }
 
+  /// Windows：初始化时没有写成的程序文件，写明是哪几个；都写好时、别的平台上是 null。
+  ///
+  /// 不为 null 时不要连接：磁盘上可能是旧的内核，或者只写了一半。先调用 [retryKernelFiles]
+  /// 再看一次，仍不为 null 就把原因告诉用户。
+  String? get kernelFilesError => FlutterSingBoxPlatform.instance.kernelFilesError;
+
+  /// 把上次没有写成的程序文件再写一次（磁盘腾出空间、占用解除以后就能写成）。不抛异常。
+  Future<void> retryKernelFiles() => FlutterSingBoxPlatform.instance.retryKernelFiles();
+
   /// 启动 VPN 服务。
   Future<void> startVpn() async {
     return await FlutterSingBoxPlatform.instance.startVpn();

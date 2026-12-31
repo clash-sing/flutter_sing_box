@@ -20,6 +20,41 @@ List<dynamic> upgradeConfig(Map<String, dynamic> config) =>
         as List<dynamic>;
 
 void main() {
+  group('空的 transport', () {
+    Map<String, dynamic> node(Object? transport) => {
+      'type': 'vless',
+      'tag': 'n',
+      'server': 'example.com',
+      'server_port': 443,
+      'uuid': '00000000-0000-0000-0000-000000000000',
+      'transport': transport,
+    };
+
+    Map<String, dynamic> upgraded(Object? transport) =>
+        (SingBoxLegacyUpgrader.upgrade({
+                      'outbounds': [node(transport)],
+                    })['outbounds']
+                    as List<dynamic>)
+                .single
+            as Map<String, dynamic>;
+
+    for (final transport in [
+      <String, dynamic>{},
+      <String, dynamic>{'type': ''},
+    ]) {
+      test('$transport：等于没写，去掉', () {
+        expect(upgraded(transport), node(null)..remove('transport'));
+      });
+    }
+
+    for (final transport in [
+      <String, dynamic>{'type': 'ws'},
+      <String, dynamic>{'path': '/x'},
+    ]) {
+      test('$transport：不动', () => expect(upgraded(transport), node(transport)));
+    }
+  });
+
   group('DNS 服务器旧写法（address）→ 新写法（type + server）', () {
     test('https：拆出 server，默认路径 /dns-query 与默认端口 443 不写，detour 保留', () {
       expect(

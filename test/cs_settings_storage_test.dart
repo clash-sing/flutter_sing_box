@@ -71,6 +71,9 @@ void main() {
           direct: '直连，不经过节点',
           hiddenInNodeName: ['X'],
           notNodeWords: ['Y'],
+          lostTitle: 'VPN 已断开',
+          lostText: '正文',
+          lostChannel: '意外断开',
         ),
       );
       expect(jsonDecode(CsSettingsStorage.storage.getString('notification_labels')!), {
@@ -84,6 +87,9 @@ void main() {
         'direct': '直连，不经过节点',
         'hiddenInNodeName': ['X'],
         'notNodeWords': ['Y'],
+        'lostTitle': 'VPN 已断开',
+        'lostText': '正文',
+        'lostChannel': '意外断开',
       });
     });
 

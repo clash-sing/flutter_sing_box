@@ -224,4 +224,48 @@ void main() {
       expect(CsSettingsStorage().effectiveClashApiPort, 9097);
     });
   });
+
+  group('checkConfig', () {
+    const channel = MethodChannel('flutter_sing_box_method');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    Future<ConfigCheckResult> check(Object? reply, [void Function(MethodCall)? onCall]) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        onCall?.call(call);
+        return reply;
+      });
+      return MethodChannelFlutterSingBox(
+        isApple: false,
+      ).checkConfig(Uint8List.fromList([1, 2]), timeout: const Duration(milliseconds: 1500));
+    }
+
+    test('安卓能检查，苹果平台不能', () {
+      expect(MethodChannelFlutterSingBox(isApple: false).canCheckConfig, isTrue);
+      expect(MethodChannelFlutterSingBox(isApple: true).canCheckConfig, isFalse);
+    });
+
+    test('把配置和时限交给原生', () async {
+      MethodCall? sent;
+      await check({'result': 'passed'}, (call) => sent = call);
+      expect(sent!.method, 'checkConfig');
+      expect(sent!.arguments, {
+        'config': [1, 2],
+        'timeoutMillis': 1500,
+      });
+    });
+
+    test('三种结果', () async {
+      expect(await check({'result': 'passed'}), isA<ConfigCheckPassed>());
+      expect(
+        await check({'result': 'refused', 'message': 'initialize outbound[1]: x'}),
+        isA<ConfigCheckRefused>().having((r) => r.error, 'error', 'initialize outbound[1]: x'),
+      );
+      expect(
+        await check({'result': 'incomplete', 'message': 'timeout'}),
+        isA<ConfigCheckIncomplete>().having((r) => r.reason, 'reason', 'timeout'),
+      );
+      expect(await check(null), isA<ConfigCheckIncomplete>());
+    });
+  });
 }

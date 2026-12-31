@@ -64,6 +64,28 @@ internal class NodeSwitcherTest {
         assertNull(switcher.next, "跳过以后只剩一个")
     }
 
+    // 通知每秒问一次。大订阅有上千个节点，分组没变时不能每次都从头筛
+    @Test
+    fun next_doesNotScanItemsAgain_untilGroupOrWordsChange() {
+        var words = listOf("剩余流量")
+        var reads = 0
+        val items = List(1000) { ClientGroup.GroupItem("node-$it", "vmess", 0, 0) }
+        val counted = object : AbstractList<ClientGroup.GroupItem>() {
+            override val size get() = items.size
+            override fun get(index: Int) = items[index].also { reads++ }
+        }
+        val switcher = NodeSwitcher { words }
+        switcher.updateGroup(group("node-0").copy(items = counted))
+        assertEquals("node-1", switcher.next)
+        val once = reads
+        repeat(10) { assertEquals("node-1", switcher.next) }
+        assertEquals(once, reads, "分组没变，不重新筛")
+        words = listOf("node-1")
+        assertEquals("node-2", switcher.next, "界面语言变了，按新的字筛")
+        switcher.updateGroup(group("node-2").copy(items = items.filter { it.tag != "node-3" }))
+        assertEquals("node-4", switcher.next, "换了分组")
+    }
+
     @Test
     fun noNext_inDirectMode_backAfterLeavingIt() {
         switcher.updateGroup(group("node-a", *mixed))

@@ -2,6 +2,9 @@
     <string name="stop">Stop</string>
     <string name="status_starting">Service starting…</string>
     <string name="status_started">Service started</string>
+    <string name="connection_lost_title">VPN disconnected</string>
+    <string name="connection_lost_text">Couldn’t reconnect. Your traffic isn’t going through the proxy now. Tap to open the app.</string>
+    <string name="connection_lost_channel">Unexpected disconnects</string>
     <string name="profile_type_local">Local</string>
     <string name="profile_type_remote">Remote</string>
 </resources>

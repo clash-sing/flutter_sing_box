@@ -66,10 +66,17 @@ class ProfileService {
   ///
   /// 本地文件订阅（file URI）直接读文件；远程订阅经 [NetworkService]
   /// 下载。只负责「取内容 + 解析」，不做任何持久化。
+  ///
+  /// 传了 [kernelInput] 时，在能检查的平台上再用内核检查整份配置，配置有错时抛
+  /// [ConfigRejectedException]，见 [KernelCheck]。
+  ///
+  /// 更新已有的订阅时传 [selected]，见 [SingBoxConfigProvider.provideWithSkipped]。
   Future<SubscriptionFetchResult> fetchAndParse({
     required Uri link,
     String? name,
     String? userAgent,
+    KernelInput? kernelInput,
+    Map<String, String> selected = const {},
   }) async {
     late final ApiResult apiResult;
     if (isLocalFile(link)) {
@@ -87,7 +94,11 @@ class ProfileService {
     final userInfo = _getUserInfo(apiResult.headers);
     final profileName = _getProfileName(link, name, apiResult.headers);
 
-    final (:singBox, :skipped) = await SingBoxConfigProvider.provideWithSkipped(apiResult.data);
+    final (:singBox, :skipped) = await SingBoxConfigProvider.provideWithSkipped(
+      apiResult.data,
+      kernelInput: kernelInput,
+      selected: selected,
+    );
     return SubscriptionFetchResult(
       singBox: singBox,
       name: profileName,

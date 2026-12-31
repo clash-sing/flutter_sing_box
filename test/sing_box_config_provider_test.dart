@@ -95,6 +95,30 @@ void main() {
   });
 
   group('SingBoxConfigProvider.provide 集成', () {
+    test('关掉 schema 校验后不再校验，配置原样返回', () async {
+      final captured = <String>[];
+      final original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) {
+        if (message != null) captured.add(message);
+      };
+      final broken = _deepCopy(templateMap);
+      (broken['inbounds'] as List).first['type'] = 'not-a-real-type';
+      try {
+        final checked = await SingBoxConfigProvider.provide(jsonEncode(broken));
+        expect(captured.join('\n'), contains('未通过 sing-box schema 校验'));
+
+        captured.clear();
+        SingBoxConfigProvider.debugValidateSchema = false;
+        final unchecked = await SingBoxConfigProvider.provide(jsonEncode(broken));
+
+        expect(captured.join('\n'), isNot(contains('schema 校验')));
+        expect(jsonEncode(unchecked.toJson()), jsonEncode(checked.toJson()));
+      } finally {
+        SingBoxConfigProvider.debugValidateSchema = true;
+        debugPrint = original;
+      }
+    });
+
     test('导入时执行 schema 校验，发现问题只记日志且配置原样返回', () async {
       final captured = <String>[];
       final original = debugPrint;
@@ -118,6 +142,89 @@ void main() {
       } finally {
         debugPrint = original;
       }
+    });
+  });
+
+  test('几万个节点的订阅几秒内读完：用时不随节点数的平方增长', () async {
+    const count = 80000;
+    String vmess(int i) => base64.encode(
+      utf8.encode(
+        jsonEncode({
+          'ps': 'node-$i',
+          'add': '192.0.2.1',
+          'port': '443',
+          'id': 'b831381d-6324-4d53-ad4f-8cda48b30811',
+        }),
+      ),
+    );
+    final links = [
+      for (var i = 0; i < count; i += 2) ...[
+        'trojan://pw@192.0.2.1:443?sni=example.com#node-$i',
+        'vmess://${vmess(i + 1)}',
+      ],
+    ].join('\n');
+    SingBoxConfigProvider.debugValidateSchema = false;
+    addTearDown(() => SingBoxConfigProvider.debugValidateSchema = true);
+
+    final watch = Stopwatch()..start();
+    final singBox = await SingBoxConfigProvider.provide(base64.encode(utf8.encode(links)));
+
+    expect(singBox.outbounds.where((e) => e.tag.startsWith('node-')), hasLength(count));
+    // 线性时一两秒；按平方增长时最少十几秒
+    expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+  });
+
+  group('判断订阅的格式', () {
+    const inline = '{name: node-a, type: trojan, server: 192.0.2.1, port: 443, password: pw}';
+    const body =
+        'proxies:\n  - {name: node-a, type: trojan, server: 192.0.2.1, port: 443, password: pw}\n'
+        'proxy-groups:\n  - {name: group-a, type: select, proxies: [node-a, DIRECT]}\n';
+    for (final (name, head) in [
+      ('空行', '\n\n'),
+      ('一行注释', '# 说明\n'),
+      ('多行注释', '# 说明\n#\n  # 更新时间 12:00\n'),
+      ('文档开始标记', '---\n'),
+      ('BOM', '\uFEFF'),
+      ('BOM、注释、空行和文档开始标记', '\uFEFF# 说明\r\n\r\n---\r\n# 说明\r\n'),
+    ]) {
+      test('开头是$name的 Clash 订阅照常导入', () async {
+        final singBox = await SingBoxConfigProvider.provide('$head$body');
+
+        expect(
+          singBox.outbounds.map((outbound) => outbound.tag),
+          containsAll(['node-a', 'group-a']),
+        );
+      });
+    }
+
+    for (final (name, text) in [
+      ('内容和 --- 写在同一行', '--- {proxies: [$inline]}'),
+      ('注释后面是分行写的 JSON', '# 更新时间 12:00\n{\n  "proxies": [$inline]\n}'),
+      ('注释后面是 %YAML', '# 更新时间 12:00\n%YAML 1.2\n---\nproxies:\n  - $inline\n'),
+      ('只用 \\r 换行', '# 说明\rproxies:\r  - $inline\r'),
+      ('只用 \\r 换行、开头是 %YAML', '%YAML 1.2\r---\rproxies:\r  - $inline\r'),
+      ('只用 \\r 换行、注释后面是分行写的 JSON', '# 说明\r{\r  "proxies": [$inline]\r}'),
+    ]) {
+      test('$name的 Clash 订阅照旧能导入', () async {
+        final singBox = await SingBoxConfigProvider.provide(text);
+
+        expect(singBox.outbounds.map((outbound) => outbound.tag), contains('node-a'));
+      });
+    }
+
+    test('Base64 和 sing-box JSON 照旧', () async {
+      const link = 'trojan://pw@192.0.2.1:443?sni=example.com#node-a';
+      final fromBase64 = await SingBoxConfigProvider.provide(base64.encode(utf8.encode(link)));
+      final fromJson = await SingBoxConfigProvider.provide('\n${jsonEncode(templateMap)}\n');
+
+      expect(fromBase64.outbounds.map((outbound) => outbound.tag), contains('node-a'));
+      expect(fromJson.outbounds.length, (templateMap['outbounds'] as List).length);
+    });
+
+    test('没有编码的链接列表照旧不支持', () async {
+      const link = 'trojan://pw@192.0.2.1:443?sni=example.com#node-a';
+
+      await expectLater(SingBoxConfigProvider.provide('$link\n$link'), throwsException);
     });
   });
 
@@ -240,6 +347,163 @@ proxy-groups:
       // 同名时订阅优先（与 sing-box 1.14.2 的“后加顶替”行为一致）
       expect(servers.firstWhere((server) => server.tag == 'remote').type, 'https');
       expect(tags, containsAll(['local', 'system', 'alidoh', 'udp-bytedance']));
+    });
+
+    for (final (name, dns, servers) in [
+      (
+        '只写了 servers',
+        <String, dynamic>{
+          'servers': [
+            {'type': 'local', 'tag': 'own'},
+          ],
+        },
+        ['own'],
+      ),
+      ('空的', <String, dynamic>{}, <String>[]),
+    ]) {
+      test('订阅的 dns 段$name：照常导入，没写的用模板的', () async {
+        final singBox = await SingBoxConfigProvider.provide({
+          ...fallbackSubscription([]),
+          'dns': dns,
+        });
+
+        final template = SingBox.fromJson(_deepCopy(templateMap));
+        expect(singBox.dns.servers?.map((server) => server.tag), [
+          ...?template.dns.servers?.map((server) => server.tag),
+          ...servers,
+        ]);
+        expect(singBox.dns.rules, hasLength(template.dns.rules!.length));
+      });
+    }
+
+    test('节点写了空的 transport：节点和订阅自己的路由都留着', () async {
+      final singBox = await SingBoxConfigProvider.provide({
+        'dns': {
+          'servers': [
+            {'tag': 'own', 'type': 'local'},
+          ],
+        },
+        'inbounds': [
+          {'tag': 'in', 'type': 'mixed', 'listen_port': 1},
+        ],
+        'route': {'final': 'g'},
+        'outbounds': [
+          {
+            'tag': 'g',
+            'type': 'selector',
+            'outbounds': ['n1', 'n2'],
+          },
+          for (final tag in ['n1', 'n2'])
+            {
+              'tag': tag,
+              'type': 'vless',
+              'server': 'example.com',
+              'server_port': 443,
+              'uuid': '00000000-0000-0000-0000-000000000000',
+              'transport': <String, dynamic>{},
+            },
+        ],
+      });
+
+      expect(singBox.outbounds.map((outbound) => outbound.tag), ['g', 'n1', 'n2']);
+      expect(singBox.dns.servers!.map((server) => server.tag), ['own'], reason: '不掺进模板的 DNS');
+      expect(singBox.route.final_, 'g');
+    });
+
+    test('订阅自己有 fakeip：只留订阅的，模板里指向 fakeip 的规则改指它', () async {
+      // 内核只允许一个 fakeip，多了拒收整份配置
+      final template = SingBox.fromJson(_deepCopy(templateMap));
+      final templateFakeip = template.dns.servers!.singleWhere((server) => server.type == 'fakeip');
+      final rules = [
+        {
+          'domain_suffix': ['a.example.com'],
+          'action': 'route',
+          'server': 'own',
+        },
+        {
+          'domain_suffix': ['b.example.com'],
+          'action': 'route',
+          'server': 'plain',
+        },
+      ];
+      final subscription = fallbackSubscription([
+        {'tag': 'plain', 'type': 'local'},
+        {'tag': 'own', 'type': 'fakeip', 'inet4_range': '198.19.0.0/16'},
+      ]);
+      (subscription['dns'] as Map<String, dynamic>)['rules'] = rules;
+      final singBox = await SingBoxConfigProvider.provide(subscription);
+
+      final servers = singBox.dns.servers!;
+      expect(servers.where((server) => server.type == 'fakeip').map((server) => server.tag), [
+        'own',
+      ]);
+      final tags = {for (final server in servers) server.tag};
+      final used = [for (final rule in singBox.dns.rules!) ?rule.server];
+      expect(used.where((tag) => !tags.contains(tag)), isEmpty, reason: '规则不能指向没有的服务器');
+      expect(
+        used.where((tag) => tag == 'own'),
+        hasLength(
+          1 + template.dns.rules!.where((rule) => rule.server == templateFakeip.tag).length,
+        ),
+      );
+      expect(
+        singBox.dns.rules!.take(2).map((rule) => rule.toJson()),
+        rules,
+        reason: '订阅自己的规则不变，排在前面',
+      );
+    });
+
+    test('订阅用模板 fakeip 的名字写了别的服务器：模板规则改指订阅的 fakeip', () async {
+      final template = SingBox.fromJson(_deepCopy(templateMap));
+      final tag = template.dns.servers!.singleWhere((server) => server.type == 'fakeip').tag;
+      final subscription = fallbackSubscription([
+        {'tag': tag, 'type': 'https', 'server': '1.1.1.1'},
+        {'tag': 'own', 'type': 'fakeip', 'inet4_range': '198.19.0.0/16'},
+      ]);
+      (subscription['dns'] as Map<String, dynamic>)['rules'] = [
+        {
+          'domain_suffix': ['a.example.com'],
+          'action': 'route',
+          'server': tag,
+        },
+      ];
+      final singBox = await SingBoxConfigProvider.provide(subscription);
+
+      final servers = singBox.dns.servers!;
+      expect(servers.singleWhere((server) => server.tag == tag).type, 'https');
+      expect(servers.where((server) => server.type == 'fakeip').map((server) => server.tag), [
+        'own',
+      ]);
+      expect(singBox.dns.rules!.first.server, tag, reason: '订阅自己的规则不变');
+      expect(
+        singBox.dns.rules!.skip(1).map((rule) => rule.server),
+        template.dns.rules!.map((rule) => rule.server == tag ? 'own' : rule.server),
+        reason: '模板里指向 fakeip 的规则要改指订阅的 fakeip',
+      );
+    });
+
+    test('订阅的 fakeip 和模板的同名：用订阅的，规则不变', () async {
+      final template = SingBox.fromJson(_deepCopy(templateMap));
+      final tag = template.dns.servers!.singleWhere((server) => server.type == 'fakeip').tag;
+      final singBox = await SingBoxConfigProvider.provide(
+        fallbackSubscription([
+          {'tag': tag, 'type': 'fakeip', 'inet4_range': '198.19.0.0/16'},
+        ]),
+      );
+
+      expect(
+        singBox.dns.servers!.where((server) => server.type == 'fakeip').map((server) => server.tag),
+        [tag],
+      );
+      expect(singBox.dns.servers!.singleWhere((server) => server.type == 'fakeip').toJson(), {
+        'tag': tag,
+        'type': 'fakeip',
+        'inet4_range': '198.19.0.0/16',
+      }, reason: '留下的是订阅写的那一份');
+      expect(
+        singBox.dns.rules!.map((rule) => rule.server),
+        template.dns.rules!.map((rule) => rule.server),
+      );
     });
 
     test('订阅的 DNS 规则引用了模板里没有的规则集时不并入，其余规则照常并入', () async {

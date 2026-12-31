@@ -46,11 +46,19 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
 
         /** 点通知栏「选节点」打开 App 时，启动 intent 带的 extra（Boolean）。 */
         const val EXTRA_CHOOSE_NODE = "com.clashsing.flutter_sing_box.CHOOSE_NODE"
+
+        /** 点「重新连接时出错」的通知打开 App 时，启动 intent 带的 extra（Boolean），见 [ConnectionLostNotice]。 */
+        const val EXTRA_SHOW_HOME = "com.clashsing.flutter_sing_box.SHOW_HOME"
         val flags =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
 
         /** 网速那一行。箭头在各自的数字前面，用固定的空格隔开：用制表符时，箭头离后一个数字更近。 */
         fun trafficLine(uplink: String, downlink: String) = "↑ $uplink/s   ↓ $downlink/s"
+
+        /** 只写类型：内核的报错原文带分组名和节点名。 */
+        internal fun logSwitchFailure(error: Throwable) {
+            Log.w("ServiceNotification", "换节点失败：${error.javaClass.simpleName}")
+        }
 
         fun checkPermission(): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -104,7 +112,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
                 ),
             )
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            // Android 12 及以上会把没有按钮的前台服务通知推迟最多 10 秒才显示，连接中的通知没有按钮
+            // Android 12 及以上可能把前台服务的通知推迟最多 10 秒才显示
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
     }
 
@@ -154,7 +162,7 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
         val (group, node) = switcher.request() ?: return
         GlobalScope.launch(Dispatchers.IO) {
             runCatching { Libbox.newStandaloneCommandClient().selectOutbound(group, node) }
-                .onFailure { Log.w("ServiceNotification", "换节点失败", it) }
+                .onFailure(::logSwitchFailure)
         }
     }
 
@@ -178,8 +186,6 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             profileName = lastProfileName.takeIf { it.isNotBlank() } ?: "sing-box"
             actionsKey = null
             syncActions()
-            // 连接中服务不接受停止的请求（见 BoxService.stopService），先不放按钮，连上以后再加
-            if (contentTextId == R.string.status_starting) notificationBuilder.clearActions()
             service.startForeground(
                 notificationId,
                 notificationBuilder

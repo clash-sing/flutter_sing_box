@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.clashsing.flutter_sing_box.R
 import com.clashsing.flutter_sing_box.cs.NodeSwitcher
@@ -30,15 +31,6 @@ import kotlin.test.assertNull
 
 /** 断开以后，内核的回调不能把前台通知又发出来；节点名写在标题上。 */
 internal class ServiceNotificationTest {
-
-    private companion object {
-        /** SettingsManager 是单例，第一次读设置时留住存储，所以整个类共用一份。 */
-        val mmkv: MMKV = Mockito.mock(MMKV::class.java).also {
-            Mockito.`when`(it.decodeString(any())).thenReturn(
-                """{"stop":"Stop","nextNode":"Next","chooseNode":"Choose","switchedTo":"","starting":"","started":"","channel":"","direct":"Direct, no proxy"}""",
-            )
-        }
-    }
 
     /** 通知栏上依次发生的事。 */
     private val events = Collections.synchronizedList(mutableListOf<String>())
@@ -139,10 +131,10 @@ internal class ServiceNotificationTest {
         Mockito.verify(builder).setSubText("example")
     }
 
-    // 连接中服务不接受停止的请求：按钮放在那里点了没有反应
+    // 界面不在时，连接中要停下来只能靠它
     @Test
-    fun whileStarting_noButtons_untilStarted() {
-        assertEquals(emptyList(), buttons { notification.show("example", R.string.status_starting) }, "连接中")
+    fun whileStarting_offersStop() {
+        assertEquals(listOf("Stop"), buttons { notification.show("example", R.string.status_starting) }, "连接中")
         assertEquals(listOf("Stop"), buttons { notification.show("example", R.string.status_started) }, "连上以后")
     }
 
@@ -169,6 +161,20 @@ internal class ServiceNotificationTest {
         assertEquals("↑ 50 kB/s   ↓ 39 kB/s", ServiceNotification.trafficLine("50 kB", "39 kB"))
     }
 
+    // 内核的报错原文带分组名和节点名，系统日志里不能有
+    @Test
+    fun switchFailure_logsNoGroupOrNodeName() {
+        val logged = mutableListOf<Any?>()
+        Mockito.mockStatic(Log::class.java) { call ->
+            logged.addAll(call.arguments)
+            0
+        }.use {
+            ServiceNotification.logSwitchFailure(IllegalStateException("outbound not found in selector: proxy/node-b"))
+        }
+
+        assertEquals(listOf<Any?>("ServiceNotification", "换节点失败：IllegalStateException"), logged)
+    }
+
     // 后台更新订阅会重启服务，那时屏幕可能关着，也收不到新的关屏广播：不能一直每秒刷新通知
     @Test
     fun connect_waitsForScreenOn_andForPermission() {
@@ -183,7 +189,7 @@ internal class ServiceNotificationTest {
         notification.set("commandClient", client)
         val power = Mockito.mock(PowerManager::class.java)
         Mockito.`when`(power.isInteractive).thenReturn(interactive)
-        Mockito.mockStatic(MMKV::class.java) { mmkv }.use {
+        Mockito.mockStatic(MMKV::class.java) { StoredLabels.mmkv }.use {
             Mockito.mockSingleton(PluginManager).use {
                 Mockito.`when`(PluginManager.powerManager).thenReturn(power)
                 Mockito.mockSingleton(ServiceNotification.Companion).use {
@@ -206,7 +212,7 @@ internal class ServiceNotificationTest {
         val pending = Mockito.mock(PendingIntent::class.java)
         val returnsSelf = Mockito.withSettings().defaultAnswer(Mockito.RETURNS_SELF)
         Mockito.clearInvocations(builder)
-        Mockito.mockStatic(MMKV::class.java) { mmkv }.use {
+        Mockito.mockStatic(MMKV::class.java) { StoredLabels.mmkv }.use {
             Mockito.mockStatic(PendingIntent::class.java) { pending }.use {
                 Mockito.mockConstruction(Intent::class.java, returnsSelf).use {
                     Mockito.mockSingleton(PluginManager).use { update() }

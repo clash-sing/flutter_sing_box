@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' as io;
+import 'dart:isolate';
 import 'package:flutter_sing_box/src/constants/windows_constants.dart';
 import 'package:flutter_sing_box/src/windows/helper_http_client.dart';
 import 'package:flutter_sing_box/src/windows/clash_http_client.dart';
+import 'package:flutter_sing_box/src/windows/config_check_process.dart';
 import 'package:flutter_sing_box/src/windows/deployment_manifest.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter/foundation.dart';
@@ -10,6 +13,7 @@ import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_sing_box/flutter_sing_box_platform_interface.dart';
 import 'package:flutter_sing_box/src/windows/helper_cli.dart';
 import 'package:flutter_sing_box/src/windows/system_proxy_service.dart';
+import 'package:flutter_sing_box/src/windows/verified_file.dart';
 
 /// Windows 平台的 [FlutterSingBoxPlatform] 纯 Dart 实现。
 ///
@@ -18,6 +22,31 @@ import 'package:flutter_sing_box/src/windows/system_proxy_service.dart';
 class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   /// 本次 init 释放的三个 bundled 资产的 sha256（文件名 → 摘要）。
   final Map<String, String> _bundledDigests = <String, String>{};
+
+  /// 检查配置时会运行或加载的文件。内核有几十 MB，检查前不每次重读。
+  final Map<String, VerifiedFile> _kernelFiles = {
+    WindowsConstants.singBoxFileName: VerifiedFile(),
+    WindowsConstants.libcronetFileName: VerifiedFile(),
+  };
+
+  /// 初始化时从安装包写到磁盘的程序文件（文件名 → 资产）。
+  static final Map<String, String> _programFiles = {
+    WindowsConstants.singBoxFileName: WindowsConstants.singBoxAsset,
+    WindowsConstants.libcronetFileName: WindowsConstants.libcronetAsset,
+    WindowsConstants.helperFileName: WindowsConstants.helperAsset,
+  };
+
+  /// [_programFiles] 里没有写成的。
+  final Set<String> _failedFiles = {};
+
+  /// 导入最多等 [init] 里先运行的那一次内核多久，见 [_runKernelOnce]。
+  static const Duration _firstRunLimit = Duration(seconds: 5);
+
+  /// [init] 里先运行的那一次内核。
+  Future<void> _firstRun = Future.value();
+
+  /// 第一份导入开始等 [_firstRun] 时建立，后面的导入等同一个：它一直不结束时，只有第一份等满时限。
+  Future<void>? _firstRunWait;
 
   /// 单测注入 bundled 摘要。
   @visibleForTesting
@@ -56,32 +85,16 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   Future<void> init() async {
     debugPrint('flutter_sing_box 插件初始化 Windows 平台 startTime = ${DateTime.now()}');
     final io.Directory dir = await CoreStorage().getStorageDirectory();
-    final singBoxResult = await AssetUtil.copyAssetToDirectoryWithDigest(
-      WindowsConstants.singBoxAsset,
-      dir.path,
-    );
-    if (!singBoxResult.ok) {
-      throw Exception('复制 sing_box.exe 资源失败');
+    // 写不进去（磁盘满、文件被占用、目录不可写）时不中断：界面照样打开，原因见 [kernelFilesError]
+    await _release(dir, const [
+      WindowsConstants.singBoxFileName,
+      WindowsConstants.libcronetFileName,
+    ]);
+    if (_failedFiles.isEmpty) {
+      _firstRun = _runKernelOnce(p.join(dir.absolute.path, WindowsConstants.singBoxFileName));
     }
-    _bundledDigests[WindowsConstants.singBoxFileName] = singBoxResult.sha256!;
-    final libcronetResult = await AssetUtil.copyAssetToDirectoryWithDigest(
-      WindowsConstants.libcronetAsset,
-      dir.path,
-    );
-    if (!libcronetResult.ok) {
-      throw Exception('复制 libcronet.dll 资源失败');
-    }
-    _bundledDigests[WindowsConstants.libcronetFileName] = libcronetResult.sha256!;
-
     // 释放独立服务程序 clash_sing_helper.exe，供 HelperCli 调用。
-    final helperResult = await AssetUtil.copyAssetToDirectoryWithDigest(
-      WindowsConstants.helperAsset,
-      dir.path,
-    );
-    if (!helperResult.ok) {
-      throw Exception('复制 clash_sing_helper.exe 资源失败');
-    }
-    _bundledDigests[WindowsConstants.helperFileName] = helperResult.sha256!;
+    await _release(dir, const [WindowsConstants.helperFileName]);
     // 释放内置分流规则集（clash_sing_app#27）：best-effort，失败只记日志；
     // 配置侧会按文件是否存在决定是否注入 initial_path
     await RuleSetAssets.ensureExtracted();
@@ -114,7 +127,41 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
         await SystemProxyService().disable();
       }
     }
+    // 内核还在运行时不报：现在能用，下次连接前再看
+    if (kernelFilesError case final String error when _lastProxyState is ProxyStopped) {
+      emitProxyState(ProxyStopped(errMessage: error));
+    }
     debugPrint('flutter_sing_box 插件初始化 Windows 平台 endTime = ${DateTime.now()}');
+  }
+
+  @override
+  String? get kernelFilesError =>
+      _failedFiles.isEmpty ? null : 'kernel files not written: ${_failedFiles.join(', ')}';
+
+  @override
+  Future<void> retryKernelFiles() async {
+    if (_failedFiles.isEmpty) return;
+    await _release(await CoreStorage().getStorageDirectory(), _failedFiles.toList());
+    // 服务程序没有写成时问不到版本，那次的结果不能留着用
+    _programDataSupportedCache = null;
+  }
+
+  /// 把 [names] 从安装包写到 [dir]，没有写成的记进 [_failedFiles]。
+  Future<void> _release(io.Directory dir, List<String> names) async {
+    for (final String name in names) {
+      final AssetCopyResult result = await AssetUtil.copyAssetToDirectoryWithDigest(
+        _programFiles[name]!,
+        dir.path,
+      );
+      if (!result.ok) {
+        _failedFiles.add(name);
+        continue;
+      }
+      _failedFiles.remove(name);
+      _bundledDigests[name] = result.sha256!;
+      // 释放后马上记下，[checkConfig] 靠它发现文件后来被换过
+      await _kernelFiles[name]?.remember(io.File(p.join(dir.path, name)), result.sha256!);
+    }
   }
 
   /// 基于 exe 同目录构造 HelperCli（每次调用重建，无状态，轻量）。
@@ -127,6 +174,55 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
   static io.File _oldFileIn(io.Directory dir, String baseName) {
     return io.File(p.join(dir.path, baseName + WindowsConstants.helperOldSuffix));
   }
+
+  @override
+  bool get canCheckConfig => true;
+
+  /// 等 [init] 里先运行的那一次内核结束，成功或失败都算。
+  @override
+  Future<void> prepareCheck() =>
+      _firstRunWait ??= _firstRun.timeout(_firstRunLimit, onTimeout: () {});
+
+  /// 运行 [init] 释放的 sing-box.exe 检查配置，不经过系统服务。运行前核对它和 libcronet.dll 都在、
+  /// 没有被换过：内核加载不了这个库时，报错写的是用它的节点有错。
+  @override
+  Future<ConfigCheckResult> checkConfig(Uint8List config, {required Duration timeout}) async {
+    final watch = Stopwatch()..start();
+    final String dir = (await _storageDir()).absolute.path;
+    for (final MapEntry(key: name, value: file) in _kernelFiles.entries) {
+      final digest = _bundledDigests[name];
+      if (digest == null || !await file.matches(io.File(p.join(dir, name)), digest)) {
+        return const ConfigCheckIncomplete('kernel file missing or changed');
+      }
+    }
+    return _runCheck(
+      p.join(dir, WindowsConstants.singBoxFileName),
+      config,
+      timeout - watch.elapsed,
+    );
+  }
+
+  /// 在后台运行一次内核，结果不用。一个新的程序文件，Windows 第一次启动它要几秒，之后不到 0.1 秒：
+  /// 不先运行的话，安装后第一次导入会用完检查的时限，等于没有检查。导入等它结束再开始检查
+  /// （[prepareCheck]）。
+  ///
+  /// 配置里带一个 naive 节点，让内核把 libcronet.dll 也加载一次。
+  static Future<void> _runKernelOnce(String exe) async {
+    const config =
+        '{"outbounds":[{"type":"naive","server":"127.0.0.1","server_port":443,'
+        '"tls":{"enabled":true,"server_name":"localhost"}}]}';
+    final watch = Stopwatch()..start();
+    try {
+      final result = await _runCheck(exe, utf8.encode(config), const Duration(seconds: 30));
+      debugPrint('先运行一次内核: ${result.runtimeType}, ${watch.elapsedMilliseconds} 毫秒');
+    } catch (e) {
+      debugPrint('先运行一次内核没有成功: $e');
+    }
+  }
+
+  /// 启动进程这一步是同步的，杀毒软件扫描时会变长，不放在界面线程上。
+  static Future<ConfigCheckResult> _runCheck(String exe, Uint8List config, Duration timeout) =>
+      Isolate.run(() => runConfigCheck(exe, config, timeout: timeout));
 
   /// 查询 Windows 端 `clash_sing_service` 的安装/运行状态。
   ///
@@ -404,7 +500,7 @@ class FlutterSingBoxWindows extends FlutterSingBoxPlatform {
     }
   }
 
-  /// 返回内置 sing-box 内核版本号（由 `tool/gen_models.dart` 随 `libbox` 同步生成）。
+  /// 返回内置 sing-box 内核版本号（由 `tool/gen_models.dart` 随 `libbox` 同步生成）；服务没更新时，正在运行的可能是旧版本。
   @override
   Future<String> getSingBoxVersion() async {
     return kSingBoxVersion;

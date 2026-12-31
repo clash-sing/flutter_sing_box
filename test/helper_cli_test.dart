@@ -35,6 +35,26 @@ void main() {
       );
     });
 
+    test('路径里有单引号、空格、中文：单引号写成两个，其余照原样', () {
+      // 用户目录里的名字可以带单引号（例如 O'Brien）：不转义的话命令在引号处断开，提权启动失败
+      final args = HelperCli.buildRunasArgs(
+        r"C:\Users\O'Brien 示例\Clash Sing\helper.exe",
+        'install',
+      );
+      expect(
+        args.last,
+        contains(r"-FilePath 'C:\Users\O''Brien 示例\Clash Sing\helper.exe' -ArgumentList 'install'"),
+      );
+    });
+
+    test('路径里有弯的单引号：PowerShell 也把它当单引号，同样写成两个', () {
+      final args = HelperCli.buildRunasArgs('C:\\Users\\O\u2019Brien\\helper.exe', 'install');
+      expect(
+        args.last,
+        contains("-FilePath 'C:\\Users\\O\u2019\u2019Brien\\helper.exe' -ArgumentList"),
+      );
+    });
+
     test('路径含空格时仍被单引号包裹', () {
       final args = HelperCli.buildRunasArgs(r'C:\Program Files\app\helper.exe', 'install');
       expect(args.last, contains(r"'C:\Program Files\app\helper.exe'"));
@@ -47,6 +67,12 @@ void main() {
       expect(args.last, contains('-Wait'));
       expect(args.last, contains('-PassThru'));
       expect(args.last, contains(r'exit $p.ExitCode'));
+    });
+
+    test('提权 helper 的命令行窗口不显示出来', () {
+      // helper 是控制台程序：不写这一项，点「是」以后会闪出一个黑色窗口，直到它做完
+      final args = HelperCli.buildRunasArgs(r'C:\app\helper.exe', 'install');
+      expect(args.last, contains('-WindowStyle Hidden'));
     });
   });
 
@@ -188,6 +214,36 @@ void main() {
       expect(r.ok, isFalse);
       expect(r.stderr, contains('boom'));
     });
+  });
+
+  group('等管理员确认', () {
+    // 确认窗口没人点时，系统约 2 分钟后自己关掉它并按「否」处理。确认以后 helper 还要时间做完
+    for (final MapEntry(key: name, value: call) in <String, Future<bool> Function(HelperCli)>{
+      'install': (cli) => cli.install(
+        HelperConfig(
+          helperServiceName: 'svc',
+          helperServiceDisplayName: 'd',
+          helperServiceDescription: 'd',
+          singBoxExecute: 'x',
+          singBoxConfig: 'y',
+        ),
+      ),
+      'uninstall': (cli) => cli.uninstall(),
+      'start': (cli) => cli.start(),
+      'restart': (cli) => cli.restart(),
+      'deploy': (cli) => cli.deploy(
+        isCurrent: () async => true,
+        queryStatus: () async => WindowsServiceStatus.running,
+      ),
+    }.entries) {
+      test('$name：确认窗口停满 2 分钟再点「是」，不算超时', () async {
+        final dir = await io.Directory.systemTemp.createTemp('helper_wait');
+        addTearDown(() => dir.delete(recursive: true));
+        final cli = _RecordingCli(p.join(dir.path, 'helper.exe'));
+        await call(cli);
+        expect(cli.elevatedTimeout, greaterThanOrEqualTo(const Duration(minutes: 2, seconds: 30)));
+      });
+    }
   });
 
   group('HelperCli.status', () {
@@ -716,4 +772,21 @@ void main() {
       expect(ok, isFalse);
     });
   });
+}
+
+/// 记下提权那一次给了多长时间，不真的启动进程。
+class _RecordingCli extends HelperCli {
+  _RecordingCli(String exe) : super(helperExePath: exe);
+
+  Duration? elevatedTimeout;
+
+  @override
+  Future<HelperCliResult> run(
+    String subCommand, {
+    required bool elevated,
+    required Duration timeout,
+  }) async {
+    if (elevated) elevatedTimeout = timeout;
+    return const HelperCliResult(ok: false, exitCode: 1, stdout: '', stderr: '', timedOut: false);
+  }
 }
