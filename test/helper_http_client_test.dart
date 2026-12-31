@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_sing_box/flutter_sing_box.dart';
@@ -67,6 +68,99 @@ class _FakeHelperServer {
   }
 
   int get port => server.port;
+}
+
+/// 假 helper 加一个假内核：内核在运行，但控制接口要等 [listen] 才打开（例如还在下载规则集）。
+class _FakeKernel {
+  _FakeKernel(this._helper, this.clashApiPort);
+
+  final HttpServer _helper;
+  final int clashApiPort;
+  bool running = false;
+  ServerSocket? _api;
+
+  /// 启动和重启最多等控制接口这么久才答复；为 null 时马上答复。
+  ///
+  /// 等的时候自己启动的内核退出了，helper 稍后才发现，那时停掉正在运行的内核再答失败，
+  /// 不管那是不是它启动的。
+  Duration? answerWithin;
+  int _launched = 0;
+  final List<String> requests = [];
+
+  /// 正在运行的内核收到停止以后过多久才退出；停止和重启都等它退出，谁先来都一样。
+  Duration exitTakes = Duration.zero;
+  Future<void>? _exiting;
+
+  static Future<_FakeKernel> start({bool running = false}) async {
+    // 先占一个空端口再放开，留给控制接口用
+    final probe = await ServerSocket.bind('127.0.0.1', 0);
+    final port = probe.port;
+    await probe.close();
+    final kernel = _FakeKernel(await HttpServer.bind('127.0.0.1', 0), port)..running = running;
+    kernel._helper.listen((request) async {
+      final path = request.uri.path;
+      if (path != '/status') kernel.requests.add(path);
+      if (path == '/stop' || path == '/restart') await kernel._stop();
+      if (path == '/restart' && kernel.answerWithin == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      final body = switch (path) {
+        '/status' => kernel.running ? 'running' : 'stopped',
+        '/start' || '/restart' => await kernel._launch(),
+        _ => 'success',
+      };
+      request.response.headers.contentType = ContentType.json;
+      request.response.write('"$body"');
+      await request.response.close();
+    });
+    return kernel;
+  }
+
+  Future<void> _stop() async {
+    if (running && exitTakes > Duration.zero) {
+      await (_exiting ??= Future<void>.delayed(
+        exitTakes,
+        exit,
+      ).whenComplete(() => _exiting = null));
+    } else {
+      await exit();
+    }
+  }
+
+  Future<String> _launch() async {
+    final mine = ++_launched;
+    running = true;
+    final watch = Stopwatch()..start();
+    while (answerWithin != null && _api == null && watch.elapsed < answerWithin!) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (running && mine == _launched) continue;
+      await exit();
+      return 'start failed: signal: killed';
+    }
+    return 'success';
+  }
+
+  Future<void> listen() async => _api = await ServerSocket.bind('127.0.0.1', clashApiPort);
+
+  Future<void> exit() async {
+    running = false;
+    await _api?.close();
+    _api = null;
+  }
+
+  Future<void> close() async {
+    await exit();
+    await _helper.close(force: true);
+  }
+
+  HelperHttpClient client({bool hasClashApi = true}) => HelperHttpClient.forTest(
+    () async => _configOf(_helper.port),
+    resolver: _fakeResolver(available: (port) => port == 8890 || port == clashApiPort),
+    patcher: _FakeConfigPortPatcher(
+      parsed: ConfigPorts(mixed: 8890, clashApi: hasClashApi ? clashApiPort : null),
+    ),
+    canConnect: HelperHttpClient.canConnect,
+  );
 }
 
 /// 假配置端口改写器：记录 read/patch 调用与参数，结果可配置。
@@ -920,6 +1014,273 @@ void main() {
       expect(CsSettingsStorage().effectiveMixedPort, isNull);
       expect(CsSettingsStorage().effectiveClashApiPort, isNull);
       expect(events, [ProxyState.stopped, ProxyState.started]);
+    });
+  });
+
+  group('内核还没有准备好（例如在下载规则集）：不写已连接', () {
+    late _FakeKernel kernel;
+    late List<ProxyState> events;
+
+    Future<void> prepare({bool running = false}) async {
+      events = await setUpPlatform();
+      kernel = await _FakeKernel.start(running: running);
+      addTearDown(kernel.close);
+      CsSettingsStorage().setClashApiPort(kernel.clashApiPort);
+    }
+
+    Future<void> wait([int milliseconds = 700]) =>
+        Future<void>.delayed(Duration(milliseconds: milliseconds));
+
+    test('控制接口打开以后才写', () async {
+      await prepare();
+      final started = kernel.client().start();
+      await wait();
+      expect(events, [ProxyState.stopped, ProxyState.starting]);
+
+      await kernel.listen();
+      await started;
+      await wait(0);
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('等的时候内核退出：连接失败，带原因', () async {
+      await prepare();
+      final started = kernel.client().start();
+      await wait(300);
+      await kernel.exit();
+      await started;
+      await wait(0);
+      expect(events.sublist(0, 2), [ProxyState.stopped, ProxyState.starting]);
+      expect((events.last as ProxyStopped).errMessage, isNotEmpty);
+      expect(events, hasLength(3));
+    });
+
+    test('等的时候取消：先收到被打断的启动报的错，再停下；之后不再写状态', () async {
+      await prepare();
+      final client = kernel.client();
+      final started = client.start();
+      await wait(300);
+      await client.stop();
+      expect(kernel.running, isFalse);
+      await started;
+      await kernel.listen();
+      await wait();
+      expect(events.sublist(0, 3), [ProxyState.stopped, ProxyState.starting, ProxyState.stopping]);
+      expect((events[3] as ProxyStopped).errMessage, isNotEmpty);
+      expect(events.sublist(4), [ProxyState.stopped]);
+    });
+
+    test('等的时候重新加载：前一次的等待作废，不报失败，新内核好了只写一次', () async {
+      await prepare();
+      final client = kernel.client();
+      final started = client.start();
+      await wait(300);
+      final restarted = client.restart();
+      await wait();
+      expect(events.whereType<ProxyStopped>(), hasLength(1), reason: '只有最初的那一个');
+      await kernel.listen();
+      await Future.wait([started, restarted]);
+      await wait();
+      expect(events.whereType<ProxyStopped>(), hasLength(1));
+      expect(events.whereType<ProxyStarted>(), hasLength(1));
+      expect(events.last, ProxyState.started);
+    });
+
+    // helper 发现前一次的内核没了，会停掉正在运行的那个，所以要等它答复了再重启
+    test('启动的请求还没有答复时重新加载：新内核不会被停掉，能连上', () async {
+      await prepare();
+      kernel.answerWithin = const Duration(milliseconds: 600);
+      final client = kernel.client();
+      final started = client.start();
+      await wait(100);
+      final restarted = client.restart();
+      await wait(1000);
+      expect(kernel.running, isTrue);
+      await kernel.listen();
+      await Future.wait([started, restarted]);
+      await wait(0);
+      expect(events.whereType<ProxyStopped>(), hasLength(1), reason: '只有最初的那一个');
+      expect(events.last, ProxyState.started);
+    });
+
+    test('还没有答复时连着重新加载两次：只重启一次，能连上', () async {
+      await prepare();
+      kernel.answerWithin = const Duration(milliseconds: 600);
+      final client = kernel.client();
+      final all = [client.start()];
+      await wait(100);
+      all.add(client.restart());
+      await wait(100);
+      all.add(client.restart());
+      await wait(1000);
+      await kernel.listen();
+      await Future.wait(all);
+      await wait(0);
+      expect(kernel.requests, ['/start', '/restart']);
+      expect(events.whereType<ProxyStopped>(), hasLength(1), reason: '只有最初的那一个');
+      expect(events.last, ProxyState.started);
+    });
+
+    test('还没有答复时重新加载，接着取消：停下，不再启动', () async {
+      await prepare();
+      kernel.answerWithin = const Duration(milliseconds: 600);
+      final client = kernel.client();
+      final started = client.start();
+      await wait(100);
+      final restarted = client.restart();
+      await wait(100);
+      await client.stop();
+      await Future.wait([started, restarted]);
+      await wait();
+      expect(kernel.running, isFalse);
+      expect(kernel.requests, isNot(contains('/restart')));
+      // 和只有一次启动时一样：先报一次被打断的错，再停下。App 靠这个错知道取消的那一次完了
+      expect(events.whereType<ProxyStopped>().map((e) => e.errMessage != null), [
+        false,
+        true,
+        false,
+      ]);
+      expect(events.last, ProxyState.stopped);
+    });
+
+    test('重启正在等旧内核退出时取消：新内核起来以后也停掉', () async {
+      await prepare(running: true);
+      kernel
+        ..answerWithin = const Duration(milliseconds: 600)
+        ..exitTakes = const Duration(milliseconds: 400);
+      final client = kernel.client();
+      final all = [client.restart()];
+      await wait(100);
+      all.add(client.restart());
+      await wait(100);
+      await client.stop();
+      await Future.wait(all);
+      await wait();
+      expect(kernel.running, isFalse);
+      expect(events.last, ProxyState.stopped);
+    });
+
+    test('重启正在等旧内核退出时取消，报错以后马上再连：能连上，不被前面的停止关掉', () async {
+      await prepare(running: true);
+      kernel
+        ..answerWithin = const Duration(milliseconds: 300)
+        ..exitTakes = const Duration(milliseconds: 300);
+      final client = kernel.client();
+      final all = [client.restart()];
+      await wait(50);
+      all.add(client.restart());
+      await wait(50);
+      all.add(client.stop());
+      await wait(100);
+      all.add(client.start());
+      await wait(1500);
+      await kernel.listen();
+      await Future.wait(all);
+      await wait(0);
+      expect(kernel.running, isTrue);
+      expect(events.last, ProxyState.started);
+    });
+
+    test('还没有答复时取消，马上再连：能连上', () async {
+      await prepare();
+      kernel.answerWithin = const Duration(milliseconds: 600);
+      final client = kernel.client();
+      final first = client.start();
+      await wait(100);
+      await client.stop();
+      final second = client.start();
+      await wait(300);
+      await kernel.listen();
+      await Future.wait([first, second]);
+      await wait(0);
+      expect(kernel.running, isTrue);
+      expect(events.last, ProxyState.started);
+    });
+
+    test('App 重新打开时内核还在等：写连接中，不拖住启动，好了再写已连接', () async {
+      await prepare(running: true);
+      CsSettingsStorage().effectiveClashApiPort = kernel.clashApiPort;
+      await kernel.client().status().timeout(const Duration(seconds: 2));
+      await wait();
+      expect(events, [ProxyState.stopped, ProxyState.starting]);
+      await kernel.listen();
+      await wait();
+      expect(events, [ProxyState.stopped, ProxyState.starting, ProxyState.started]);
+    });
+
+    test('配置里没有控制接口：没有可等的，照旧写已连接', () async {
+      await prepare();
+      await kernel.client(hasClashApi: false).start();
+      await kernel.client(hasClashApi: false).status();
+      await wait(0);
+      expect(events.last, ProxyState.started);
+      expect(events.whereType<ProxyStarting>(), hasLength(1));
+    });
+
+    test('start 还在读 helper.json 时取消：不发 /start，先报取消再停下', () async {
+      final localEvents = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      final firstRead = Completer<HelperConfig?>();
+      var reads = 0;
+      final client = HelperHttpClient.forTest(
+        () {
+          reads++;
+          if (reads == 1) return firstRead.future;
+          return Future<HelperConfig?>.value(_configOf(fake.port));
+        },
+        resolver: _fakeResolver(),
+        patcher: _FakeConfigPortPatcher(parsed: const ConfigPorts(mixed: 8890, clashApi: 9090)),
+      );
+
+      final started = client.start();
+      await Future<void>.delayed(Duration.zero);
+      final stopped = client.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      firstRead.complete(_configOf(fake.port));
+      await Future.wait([started, stopped]);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests, isNot(contains('/start')));
+      expect(localEvents.whereType<ProxyStopped>().map((e) => e.errMessage != null), [
+        false,
+        true,
+        false,
+      ]);
+      expect(localEvents.last, ProxyState.stopped);
+    });
+
+    test('restart 还在读 helper.json 时取消：不发 /restart，先报取消再停下', () async {
+      final localEvents = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      final firstRead = Completer<HelperConfig?>();
+      var reads = 0;
+      final client = HelperHttpClient.forTest(
+        () {
+          reads++;
+          if (reads == 1) return firstRead.future;
+          return Future<HelperConfig?>.value(_configOf(fake.port));
+        },
+        resolver: _fakeResolver(),
+        patcher: _FakeConfigPortPatcher(parsed: const ConfigPorts(mixed: 8890, clashApi: 9090)),
+      );
+
+      final restarted = client.restart();
+      await Future<void>.delayed(Duration.zero);
+      final stopped = client.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      firstRead.complete(_configOf(fake.port));
+      await Future.wait([restarted, stopped]);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests, isNot(contains('/restart')));
+      expect(localEvents.whereType<ProxyStopped>().map((e) => e.errMessage != null), [
+        false,
+        true,
+        false,
+      ]);
+      expect(localEvents.last, ProxyState.stopped);
     });
   });
 }

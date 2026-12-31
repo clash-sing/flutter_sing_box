@@ -15349,8 +15349,8 @@
                 {
                   "type": "string",
                   "examples": [
-                    "http://sing-box-dashboard.sagernet.org/",
-                    "https://sing-box-dashboard.sagernet.org/"
+                    "http://sing-box-dashboard.sagernet.org",
+                    "https://sing-box-dashboard.sagernet.org"
                   ]
                 },
                 {
@@ -15358,8 +15358,8 @@
                   "items": {
                     "type": "string",
                     "examples": [
-                      "http://sing-box-dashboard.sagernet.org/",
-                      "https://sing-box-dashboard.sagernet.org/"
+                      "http://sing-box-dashboard.sagernet.org",
+                      "https://sing-box-dashboard.sagernet.org"
                     ]
                   }
                 }

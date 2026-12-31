@@ -194,7 +194,8 @@ class SingBoxConnector(binaryMessenger: BinaryMessenger) {
         }
 
         override fun onServiceAlert(type: Int, message: String?) {
-            Log.e(TAG, "onServiceAlert: $type $message")
+            // 只写类型：原文里可能有订阅、节点的地址，它随下面的状态交给界面
+            Log.e(TAG, "onServiceAlert: $type")
             proxyStatus = Status.Stopped
             coroutineScope?.launch(Dispatchers.Main.immediate) {
                 proxyStateSink?.error(Status.Stopped.name, message, null)
@@ -309,7 +310,6 @@ class SingBoxConnector(binaryMessenger: BinaryMessenger) {
             coroutineScope?.launch {
                 val clientLogs = message.map { ClientLog(it.level, it.message) }
                 val event = Json.encodeToString(clientLogs)
-                Log.d(TAG, "appendLogs: $event")
                 withContext(Dispatchers.Main.immediate) {
                     logSink?.success(event)
                 }

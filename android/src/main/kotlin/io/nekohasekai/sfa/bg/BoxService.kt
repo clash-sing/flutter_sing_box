@@ -18,6 +18,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.MutableLiveData
+import com.clashsing.flutter_sing_box.BuildConfig
 import com.clashsing.flutter_sing_box.R
 import com.clashsing.flutter_sing_box.cs.PluginManager
 import com.clashsing.flutter_sing_box.utils.ProfileManager
@@ -41,12 +42,18 @@ import io.nekohasekai.sfa.ktx.hasPermission
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class BoxService(private val service: Service, private val platformInterface: PlatformInterface) : CommandServerHandler {
     companion object {
+        /** 开头和内核读不到配置文件时的报错一样，App 靠它写出原因。 */
+        private const val CONFIG_MISSING = "read config at using_config.json: file missing or empty"
+
         fun start() {
             val intent =
                 runBlocking {
@@ -81,6 +88,10 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     private val notification = ServiceNotification(status, service)
     private lateinit var commandServer: CommandServer
 
+    /** 正在进行的启动。 */
+    @Volatile
+    private var startJob: Job? = null
+
     private var receiverRegistered = false
     private val receiver =
         object : BroadcastReceiver() {
@@ -92,6 +103,10 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                     // 修复 ‘serviceReload’
                     Action.SERVICE_RESTART -> {
                         stopService(isRestart = true)
+                    }
+
+                    Action.SERVICE_NEXT_NODE -> {
+                        notification.switchNode()
                     }
 
                     PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
@@ -133,12 +148,12 @@ class BoxService(private val service: Service, private val platformInterface: Pl
             val configFile = ProfileManager.getUsingConfig()
             val profileName = ProfileManager.getSelectedProfileName()
             if (profileName == null || !configFile.exists()) {
-                stopAndAlert(Alert.EmptyConfiguration)
+                stopAndAlert(Alert.EmptyConfiguration, CONFIG_MISSING)
                 return
             }
             val content = configFile.readText()
             if (content.isBlank()) {
-                stopAndAlert(Alert.EmptyConfiguration)
+                stopAndAlert(Alert.EmptyConfiguration, CONFIG_MISSING)
                 return
             }
 
@@ -148,6 +163,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
             }
 
             DefaultNetworkMonitor.start()
+            if (status.value != Status.Starting) return
 
             try {
                 commandServer.startOrReloadService(
@@ -184,11 +200,15 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 }
             }
 
-            status.postValue(Status.Started)
-            withContext(Dispatchers.Main) {
+            // 停止也在主线程上改状态：先看再改，刚连上时取消就不会又写成已连接
+            val started = withContext(Dispatchers.Main) {
+                if (status.value != Status.Starting) return@withContext false
+                status.value = Status.Started
+                ConnectionLostNotice.onStarted()
                 notification.show(lastProfileName, R.string.status_started)
+                true
             }
-            notification.start()
+            if (started) notification.start()
         } catch (e: Exception) {
             stopAndAlert(Alert.StartService, e.message)
             return
@@ -232,12 +252,12 @@ class BoxService(private val service: Service, private val platformInterface: Pl
         val configFile = ProfileManager.getUsingConfig()
         val profileName = ProfileManager.getSelectedProfileName()
         if (profileName == null || !configFile.exists()) {
-            stopAndAlert(Alert.EmptyConfiguration)
+            stopAndAlert(Alert.EmptyConfiguration, CONFIG_MISSING)
             return
         }
         val content = configFile.readText()
         if (content.isBlank()) {
-            stopAndAlert(Alert.EmptyConfiguration)
+            stopAndAlert(Alert.EmptyConfiguration, CONFIG_MISSING)
             return
         }
         lastProfileName = profileName!!
@@ -304,26 +324,31 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     /**
      * 修复 ‘serviceReload’，添加参数 isRestart
      *
+     * 连接还没有完成时也能停：内核可能一直在等规则集下载，没有时限。
      */
     @OptIn(DelicateCoroutinesApi::class)
     private fun stopService(isRestart: Boolean = false) {
-        if (status.value != Status.Started) return
+        val starting = status.value == Status.Starting
+        if (!starting && status.value != Status.Started) return
         status.value = Status.Stopping
+        if (!isRestart) ConnectionLostNotice.onStopped()
         if (receiverRegistered) {
             service.unregisterReceiver(receiver)
             receiverRegistered = false
         }
         notification.close()
         GlobalScope.launch(Dispatchers.IO) {
+            if (starting) interruptStart()
             val pfd = fileDescriptor
             if (pfd != null) {
                 pfd.close()
                 fileDescriptor = null
             }
             DefaultNetworkMonitor.stop()
-            closeService()
-            commandServer.apply {
-                close()
+            // 命令服务没有起来时没有它
+            if (::commandServer.isInitialized) {
+                closeService()
+                commandServer.close()
 //                Seq.destroyRef(refnum)
             }
             SettingsManager.startedByUser = false
@@ -332,10 +357,21 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 service.stopSelf()
 //                修复 ‘serviceReload’
                 if (isRestart) {
+                    ConnectionLostNotice.onRestart()
                     start()
                 }
             }
         }
+    }
+
+    /** 停下还没有完成的启动，等它退出。内核刚开始启动时叫不停（要等它自己启动完），所以隔一会儿再叫。 */
+    private suspend fun interruptStart() = coroutineScope {
+        while (startJob?.isActive == true) {
+            if (::commandServer.isInitialized) launch { closeService() }
+            withTimeoutOrNull(500) { startJob?.join() }
+        }
+        // 取消得早时，启动的一方后来又显示了「连接中」
+        withContext(Dispatchers.Main) { notification.close() }
     }
 
     private fun closeService() {
@@ -347,6 +383,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     }
 
     private suspend fun stopAndAlert(type: Alert, message: String? = null) {
+        // 被取消的启动报的错不是连接失败，收尾由 stopService 做
+        if (status.value == Status.Stopping) return
         SettingsManager.startedByUser = false
         val pfd = fileDescriptor
         if (pfd != null) {
@@ -368,6 +406,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 callback.onServiceAlert(type.ordinal, message)
             }
             status.value = Status.Stopped
+            ConnectionLostNotice.onFailed()
             service.stopSelf()
         }
     }
@@ -377,6 +416,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     internal fun onStartCommand(): Int {
         if (status.value != Status.Stopped) return Service.START_NOT_STICKY
         status.value = Status.Starting
+        ConnectionLostNotice.onStarting()
 
         if (!receiverRegistered) {
             ContextCompat.registerReceiver(
@@ -385,6 +425,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 IntentFilter().apply {
                     addAction(Action.SERVICE_CLOSE)
                     addAction(Action.SERVICE_RESTART)     // 修复 ‘serviceReload’
+                    addAction(Action.SERVICE_NEXT_NODE)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
                     }
@@ -394,7 +435,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
             receiverRegistered = true
         }
 
-        GlobalScope.launch(Dispatchers.IO) {
+        startJob = GlobalScope.launch(Dispatchers.IO) {
             SettingsManager.startedByUser = true
             try {
                 startCommandServer()
@@ -434,7 +475,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 PendingIntent.getActivity(
                     service,
                     0,
-                    PluginManager.launchIntent.apply {
+                    Intent(PluginManager.launchIntent).apply {
                         setAction(Action.OPEN_URL).setData(Uri.parse(notification.openURL))
                         setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                     },
@@ -470,7 +511,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     }
 
     override fun writeDebugMessage(message: String?) {
-        Log.d("sing-box", message!!)
+        // 内核的日志里有节点和访问的地址，正式包不写系统日志
+        if (BuildConfig.DEBUG) Log.d("sing-box", message!!)
     }
 
     override fun connectSSHAgent(): Int = -1

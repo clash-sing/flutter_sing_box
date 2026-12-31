@@ -88,7 +88,7 @@ void main() {
       }
     });
 
-    test('macOS Package.swift 与 podspec 声明的 Libbox 版本与 Android libbox 一致', () {
+    test('macOS Package.swift 声明的 Libbox 版本与 Android libbox 一致', () {
       const packagePath = 'macos/flutter_sing_box/Package.swift';
       final packageFile = File(packagePath);
       expect(packageFile.existsSync(), isTrue, reason: '缺少 $packagePath');
@@ -102,10 +102,32 @@ void main() {
       final podspecFile = File(podspecPath);
       expect(podspecFile.existsSync(), isTrue, reason: '缺少 $podspecPath');
       expect(
-        parseLibboxVersionFromPodspec(podspecFile.readAsStringSync()),
-        libboxVer,
-        reason: '$podspecPath 中的 libbox_version 与 Android libbox ($libboxVer) 不一致。',
+        podspecFile.readAsStringSync(),
+        contains('flutter_sing_box/Package.swift'),
+        reason: '$podspecPath 应从 Package.swift 动态读取版本号，避免重复维护。',
       );
+    });
+
+    test('iOS / macOS podspec 版本号与 pubspec.yaml 一致', () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      final pubspecVer = RegExp(
+        r'^version:\s*(\S+)',
+        multiLine: true,
+      ).firstMatch(pubspec)?.group(1);
+      expect(pubspecVer, isNotNull, reason: 'pubspec.yaml 中未找到 version 字段');
+
+      for (final podspecPath in const [
+        'macos/flutter_sing_box.podspec',
+        'ios/flutter_sing_box.podspec',
+      ]) {
+        final content = File(podspecPath).readAsStringSync();
+        final podVer = RegExp(r"s\.version\s*=\s*'([^']+)'").firstMatch(content)?.group(1);
+        expect(
+          podVer,
+          pubspecVer,
+          reason: '$podspecPath 的 s.version ($podVer) 与 pubspec.yaml ($pubspecVer) 不一致。',
+        );
+      }
     });
 
     test('gen/ 已提交模型代码与当前版本 schema 生成结果完全一致', () {

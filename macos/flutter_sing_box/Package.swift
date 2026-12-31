@@ -1,19 +1,7 @@
 // swift-tools-version: 5.9
-import Foundation
 import PackageDescription
 
-let libboxVersion: Version = "1.14.10"
-
-let libboxDependency: Package.Dependency = {
-    if let localPath = ProcessInfo.processInfo.environment["LIBBOX_LOCAL_PACKAGE_PATH"],
-       !localPath.isEmpty {
-        return .package(name: "libbox-apple", path: localPath)
-    }
-    return .package(
-        url: "https://github.com/singbox-libbox/libbox-apple.git",
-        exact: libboxVersion
-    )
-}()
+let libboxVersion: Version = "1.14.12"
 
 let package = Package(
     name: "flutter_sing_box",
@@ -25,7 +13,10 @@ let package = Package(
     ],
     dependencies: [
         .package(name: "FlutterFramework", path: "../FlutterFramework"),
-        libboxDependency,
+        .package(
+            url: "https://github.com/singbox-libbox/libbox-apple.git",
+            exact: libboxVersion
+        ),
     ],
     targets: [
         .target(

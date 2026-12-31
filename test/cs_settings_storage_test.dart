@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -50,6 +52,61 @@ void main() {
       expect(s.effectiveClashApiPort, 9091);
       s.effectiveMixedPort = null;
       expect(s.effectiveMixedPort, isNull);
+    });
+  });
+
+  group('notificationLabels', () {
+    setUp(CsSettingsStorage.mockInit);
+
+    test('写进原生侧读的那个键（字段名和 Kotlin 侧一致）', () {
+      CsSettingsStorage().setNotificationLabels(
+        const NotificationLabels(
+          stop: '断开',
+          nextNode: '下一个节点',
+          chooseNode: '选节点',
+          switchedTo: '已换到 {node}',
+          starting: '连接中',
+          started: '已连接',
+          channel: '连接状态',
+          direct: '直连，不经过节点',
+          hiddenInNodeName: ['X'],
+          notNodeWords: ['Y'],
+          lostTitle: 'VPN 已断开',
+          lostText: '正文',
+          lostChannel: '意外断开',
+        ),
+      );
+      expect(jsonDecode(CsSettingsStorage.storage.getString('notification_labels')!), {
+        'stop': '断开',
+        'nextNode': '下一个节点',
+        'chooseNode': '选节点',
+        'switchedTo': '已换到 {node}',
+        'starting': '连接中',
+        'started': '已连接',
+        'channel': '连接状态',
+        'direct': '直连，不经过节点',
+        'hiddenInNodeName': ['X'],
+        'notNodeWords': ['Y'],
+        'lostTitle': 'VPN 已断开',
+        'lostText': '正文',
+        'lostChannel': '意外断开',
+      });
+    });
+
+    test('设为 null 后清掉', () {
+      const labels = NotificationLabels(
+        stop: 'a',
+        nextNode: 'b',
+        chooseNode: 'c',
+        switchedTo: 'd',
+        starting: 'e',
+        started: 'f',
+        channel: 'g',
+        direct: 'h',
+      );
+      CsSettingsStorage().setNotificationLabels(labels);
+      CsSettingsStorage().setNotificationLabels(null);
+      expect(CsSettingsStorage.storage.getString('notification_labels'), isNull);
     });
   });
 }

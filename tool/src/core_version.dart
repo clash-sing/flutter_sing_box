@@ -27,10 +27,6 @@ final RegExp _swiftLibboxVersionPattern = RegExp(
   r'let\s+libboxVersion(?:\s*:\s*Version)?\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)"',
 );
 
-final RegExp _podspecLibboxVersionPattern = RegExp(
-  r"libbox_version\s*=\s*'([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)'",
-);
-
 /// Go 标准 `runtime/debug.BuildInfo` 中主模块行前缀。
 final Uint8List _goMainModuleMarker = Uint8List.fromList(
   ascii.encode('mod\tgithub.com/sagernet/sing-box\tv'),
@@ -88,19 +84,6 @@ String parseLibboxVersionFromSwiftPackage(String content) {
   if (versions.length > 1) {
     final sorted = versions.toList()..sort();
     throw FormatException('Package.swift 中存在多个不同的 libboxVersion：${sorted.join(', ')}');
-  }
-  return versions.single;
-}
-
-/// 从 `macos/flutter_sing_box.podspec` 中解析 `libbox_version`。
-String parseLibboxVersionFromPodspec(String content) {
-  final versions = _podspecLibboxVersionPattern.allMatches(content).map((m) => m.group(1)!).toSet();
-  if (versions.isEmpty) {
-    throw const FormatException("未在 podspec 中找到 libbox_version = '<version>' 声明");
-  }
-  if (versions.length > 1) {
-    final sorted = versions.toList()..sort();
-    throw FormatException('podspec 中存在多个不同的 libbox_version：${sorted.join(', ')}');
   }
   return versions.single;
 }

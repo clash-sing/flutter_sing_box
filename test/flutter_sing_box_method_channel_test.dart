@@ -100,6 +100,35 @@ void main() {
 
       expect(events, [ProxyState.stopped, const ProxyStopped(errMessage: '启动失败')]);
     });
+
+    test('状态、模式、分组一起送来时，按送来的次序收到', () async {
+      final modeHost = _FakeEventChannelHost('clash_mode_event')..register();
+      final groupHost = _FakeEventChannelHost('group_event')..register();
+      addTearDown(modeHost.unregister);
+      addTearDown(groupHost.unregister);
+      final platform = MethodChannelFlutterSingBox(isApple: false);
+      final events = <String>[];
+      final subs = [
+        platform.proxyStateStream.listen((state) => events.add(state.name)),
+        platform.clashModeStream.listen((mode) => events.add(mode.currentMode)),
+        platform.groupStream.listen((groups) => events.add('${groups.length} 个分组')),
+      ];
+      await Future<void>.delayed(Duration.zero);
+      events.clear();
+
+      // 服务已经在运行时重开界面：三样在 Dart 监听以前就准备好了，原生连着送来，中间不等 Dart 处理
+      await Future.wait([
+        proxyStateHost.emitSuccess('Started'),
+        modeHost.emitSuccess('{"modes":["Rule","Global"],"currentMode":"Rule"}'),
+        groupHost.emitSuccess('[]'),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+      for (final sub in subs) {
+        await sub.cancel();
+      }
+
+      expect(events, ['Started', 'Rule', '0 个分组']);
+    });
   });
 
   group('init 与 Apple App Group 交接顺序', () {
@@ -222,6 +251,50 @@ void main() {
       await platform.serviceReload();
       expect(CsSettingsStorage().effectiveMixedPort, 8892);
       expect(CsSettingsStorage().effectiveClashApiPort, 9097);
+    });
+  });
+
+  group('checkConfig', () {
+    const channel = MethodChannel('flutter_sing_box_method');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    Future<ConfigCheckResult> check(Object? reply, [void Function(MethodCall)? onCall]) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        onCall?.call(call);
+        return reply;
+      });
+      return MethodChannelFlutterSingBox(
+        isApple: false,
+      ).checkConfig(Uint8List.fromList([1, 2]), timeout: const Duration(milliseconds: 1500));
+    }
+
+    test('安卓能检查，苹果平台不能', () {
+      expect(MethodChannelFlutterSingBox(isApple: false).canCheckConfig, isTrue);
+      expect(MethodChannelFlutterSingBox(isApple: true).canCheckConfig, isFalse);
+    });
+
+    test('把配置和时限交给原生', () async {
+      MethodCall? sent;
+      await check({'result': 'passed'}, (call) => sent = call);
+      expect(sent!.method, 'checkConfig');
+      expect(sent!.arguments, {
+        'config': [1, 2],
+        'timeoutMillis': 1500,
+      });
+    });
+
+    test('三种结果', () async {
+      expect(await check({'result': 'passed'}), isA<ConfigCheckPassed>());
+      expect(
+        await check({'result': 'refused', 'message': 'initialize outbound[1]: x'}),
+        isA<ConfigCheckRefused>().having((r) => r.error, 'error', 'initialize outbound[1]: x'),
+      );
+      expect(
+        await check({'result': 'incomplete', 'message': 'timeout'}),
+        isA<ConfigCheckIncomplete>().having((r) => r.reason, 'reason', 'timeout'),
+      );
+      expect(await check(null), isA<ConfigCheckIncomplete>());
     });
   });
 }

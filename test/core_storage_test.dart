@@ -15,6 +15,12 @@ void main() {
     });
   });
 
+  test('setDefaultGroup 写入交接键 default_group', () {
+    CoreStorage().setDefaultGroup('proxy');
+
+    expect(CoreStorage.storage.getString('default_group'), 'proxy');
+  });
+
   group('usingConfig', () {
     test('setUsingConfig 后 getUsingConfig 路径含 using_config.json', () async {
       CoreStorage().setUsingConfig('/tmp');

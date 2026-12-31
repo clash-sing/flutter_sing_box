@@ -68,7 +68,7 @@ dependencies {
     });
   });
 
-  group('parseLibboxVersionFromSwiftPackage 与 parseLibboxVersionFromPodspec', () {
+  group('parseLibboxVersionFromSwiftPackage', () {
     test('正常提取 Package.swift 中的 libboxVersion，缺失或冲突时抛 FormatException', () {
       expect(
         parseLibboxVersionFromSwiftPackage('let libboxVersion: Version = "1.14.10"'),
@@ -86,17 +86,6 @@ dependencies {
         () => parseLibboxVersionFromSwiftPackage(
           'let libboxVersion = "1.14.9"\nlet libboxVersion = "1.14.10"',
         ),
-        throwsFormatException,
-      );
-    });
-
-    test('正常提取 podspec 中的 libbox_version，缺失或冲突时抛 FormatException', () {
-      expect(parseLibboxVersionFromPodspec("libbox_version = '1.14.10'"), '1.14.10');
-      expect(parseLibboxVersionFromPodspec("libbox_version = '1.15.0-beta.1'"), '1.15.0-beta.1');
-      expect(() => parseLibboxVersionFromPodspec("s.version = '4.2.3'"), throwsFormatException);
-      expect(
-        () =>
-            parseLibboxVersionFromPodspec("libbox_version = '1.14.9'\nlibbox_version = '1.14.10'"),
         throwsFormatException,
       );
     });

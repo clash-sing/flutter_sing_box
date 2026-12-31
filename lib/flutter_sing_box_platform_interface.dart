@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
@@ -65,6 +67,28 @@ abstract class FlutterSingBoxPlatform extends PlatformInterface {
   /// 获取底层 sing-box 内核版本号。
   Future<String> getSingBoxVersion() async {
     throw UnimplementedError('getSingBoxVersion() has not been implemented.');
+  }
+
+  /// 初始化时要写到磁盘的程序文件里，有没有写成的：写明是哪几个；都写好时是 null。
+  ///
+  /// 不为 null 时不要连接：磁盘上可能是旧的内核，或者只写了一半。
+  String? get kernelFilesError => null;
+
+  /// 把上次没有写成的程序文件再写一次，结果看 [kernelFilesError]。不抛异常。
+  Future<void> retryKernelFiles() async {}
+
+  /// 这个平台能不能在不启动代理的情况下检查配置。
+  bool get canCheckConfig => false;
+
+  /// 检查之前要等的准备工作，等的时间不算进检查的时限。要自己限制等多久，不抛异常。
+  Future<void> prepareCheck() async {}
+
+  /// 用内核检查一份 JSON 配置，不启动代理。
+  ///
+  /// 要在 [timeout] 内返回，做不完就返回 [ConfigCheckIncomplete]，并且不留下还在跑的检查。
+  /// 只有确定是内核拒收时才返回 [ConfigCheckRefused]。
+  Future<ConfigCheckResult> checkConfig(Uint8List config, {required Duration timeout}) {
+    throw UnimplementedError('checkConfig() has not been implemented.');
   }
 
   /// 查询 Windows 端 `clash_sing_service` 的安装/运行状态。
