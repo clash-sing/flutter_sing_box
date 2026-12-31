@@ -108,6 +108,28 @@ void main() {
       );
     });
 
+    test('iOS / macOS podspec 版本号与 pubspec.yaml 一致', () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      final pubspecVer = RegExp(
+        r'^version:\s*(\S+)',
+        multiLine: true,
+      ).firstMatch(pubspec)?.group(1);
+      expect(pubspecVer, isNotNull, reason: 'pubspec.yaml 中未找到 version 字段');
+
+      for (final podspecPath in const [
+        'macos/flutter_sing_box.podspec',
+        'ios/flutter_sing_box.podspec',
+      ]) {
+        final content = File(podspecPath).readAsStringSync();
+        final podVer = RegExp(r"s\.version\s*=\s*'([^']+)'").firstMatch(content)?.group(1);
+        expect(
+          podVer,
+          pubspecVer,
+          reason: '$podspecPath 的 s.version ($podVer) 与 pubspec.yaml ($pubspecVer) 不一致。',
+        );
+      }
+    });
+
     test('gen/ 已提交模型代码与当前版本 schema 生成结果完全一致', () {
       const fixHint = '请运行 dart run tool/gen_models.dart && dart run build_runner build';
       final schemaPath = schemaRelativePathForVersion(libboxVer);

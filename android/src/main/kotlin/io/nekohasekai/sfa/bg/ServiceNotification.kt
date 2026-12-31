@@ -196,23 +196,32 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
 
     suspend fun start() {
         if (SettingsManager.dynamicNotification) {
-            withContext(Dispatchers.Main) {
-                registerReceiver()
+            val started = withContext(Dispatchers.Main) {
+                if (status.value != Status.Started) return@withContext false
+                synchronized(this@ServiceNotification) {
+                    if (!receiverRegistered) registerReceiver()
+                }
+                true
             }
-            connect()
+            if (started) connect()
         }
     }
 
     /** 屏幕关着（例如后台更新订阅以后重启服务）或者没有通知权限时不连，亮屏时再试。 */
     private fun connect() {
         if (!PluginManager.powerManager.isInteractive || !checkPermission()) return
-        commandClient.connect()
-        if (SettingsManager.notificationLabels != null) nodeClient.connect()
+        synchronized(commandClient) {
+            if (!receiverRegistered) return
+            commandClient.connect()
+            if (SettingsManager.notificationLabels != null) nodeClient.connect()
+        }
     }
 
     private fun disconnect() {
-        commandClient.disconnect()
-        nodeClient.disconnect()
+        synchronized(commandClient) {
+            commandClient.disconnect()
+            nodeClient.disconnect()
+        }
     }
 
     private fun registerReceiver() {
@@ -270,7 +279,6 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     }
 
     fun close() {
-        disconnect()
         // 断开连接时，回调可能已经在执行。和回调用同一把锁：去掉通知以后，回调不会再把它发出来
         synchronized(this) {
             val registered = receiverRegistered
@@ -280,5 +288,6 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
             if (registered) service.unregisterReceiver(this)
         }
+        disconnect()
     }
 }

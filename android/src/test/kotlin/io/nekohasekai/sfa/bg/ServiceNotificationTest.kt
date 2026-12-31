@@ -5,17 +5,25 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.lifecycle.MutableLiveData
 import com.clashsing.flutter_sing_box.R
 import com.clashsing.flutter_sing_box.cs.NodeSwitcher
 import com.clashsing.flutter_sing_box.cs.PluginManager
 import com.clashsing.flutter_sing_box.cs.models.ClientGroup
 import com.clashsing.flutter_sing_box.cs.models.NotificationLabels
+import com.clashsing.flutter_sing_box.utils.SettingsManager
 import com.tencent.mmkv.MMKV
+import io.nekohasekai.sfa.constant.Status
 import io.nekohasekai.sfa.utils.CommandClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainCoroutineDispatcher
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.runBlocking
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyInt
@@ -23,6 +31,7 @@ import org.mockito.ArgumentMatchers.anyMap
 import org.mockito.Mockito
 import java.util.Collections
 import kotlin.concurrent.thread
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -181,6 +190,48 @@ internal class ServiceNotificationTest {
         assertEquals(0, connects(interactive = false, permitted = true), "屏幕关着")
         assertEquals(0, connects(interactive = true, permitted = false), "没有通知权限")
         assertEquals(1, connects(interactive = true, permitted = true))
+    }
+
+    // 刚切到 Started 又马上断开时，start() 切回主线程已经不是 Started：不能补注册广播或连接内核
+    @Test
+    fun start_afterStopped_neitherRegistersNorConnects() {
+        val client = Mockito.mock(CommandClient::class.java)
+        notification.set("commandClient", client)
+        notification.set("status", MutableLiveData(Status.Stopping))
+        notification.set("receiverRegistered", false)
+        val direct = object : MainCoroutineDispatcher() {
+            override val immediate get() = this
+            override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+        }
+        val power = Mockito.mock(PowerManager::class.java)
+        Mockito.`when`(power.isInteractive).thenReturn(true)
+        Mockito.mockStatic(Dispatchers::class.java, Mockito.withSettings().defaultAnswer { direct }).use {
+            Mockito.mockStatic(MMKV::class.java) { StoredLabels.mmkv }.use {
+                Mockito.mockSingleton(SettingsManager).use {
+                    Mockito.`when`(SettingsManager.dynamicNotification).thenReturn(true)
+                    Mockito.mockSingleton(PluginManager).use {
+                        Mockito.`when`(PluginManager.powerManager).thenReturn(power)
+                        Mockito.mockSingleton(ServiceNotification.Companion).use {
+                            Mockito.`when`(ServiceNotification.checkPermission()).thenReturn(true)
+                            Mockito.mockConstruction(IntentFilter::class.java).use {
+                                runBlocking { notification.start() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Mockito.verify(service, Mockito.never()).registerReceiver(any(), any())
+        assertEquals(0, Mockito.mockingDetails(client).invocations.count { it.method.name == "connect" })
+    }
+
+    // close() 去掉广播监听以后，还在途的 start() 或亮屏广播不能再连内核
+    @Test
+    fun connect_afterClose_doesNotConnect() {
+        notification.close()
+
+        assertEquals(0, connects(interactive = true, permitted = true))
     }
 
     /** 执行一次 connect，返回网速那条连接连了几次。 */

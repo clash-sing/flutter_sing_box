@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_sing_box/flutter_sing_box.dart';
@@ -1214,6 +1215,72 @@ void main() {
       await wait(0);
       expect(events.last, ProxyState.started);
       expect(events.whereType<ProxyStarting>(), hasLength(1));
+    });
+
+    test('start 还在读 helper.json 时取消：不发 /start，先报取消再停下', () async {
+      final localEvents = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      final firstRead = Completer<HelperConfig?>();
+      var reads = 0;
+      final client = HelperHttpClient.forTest(
+        () {
+          reads++;
+          if (reads == 1) return firstRead.future;
+          return Future<HelperConfig?>.value(_configOf(fake.port));
+        },
+        resolver: _fakeResolver(),
+        patcher: _FakeConfigPortPatcher(parsed: const ConfigPorts(mixed: 8890, clashApi: 9090)),
+      );
+
+      final started = client.start();
+      await Future<void>.delayed(Duration.zero);
+      final stopped = client.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      firstRead.complete(_configOf(fake.port));
+      await Future.wait([started, stopped]);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests, isNot(contains('/start')));
+      expect(localEvents.whereType<ProxyStopped>().map((e) => e.errMessage != null), [
+        false,
+        true,
+        false,
+      ]);
+      expect(localEvents.last, ProxyState.stopped);
+    });
+
+    test('restart 还在读 helper.json 时取消：不发 /restart，先报取消再停下', () async {
+      final localEvents = await setUpPlatform();
+      final fake = await _FakeHelperServer.start('success');
+      addTearDown(() => fake.server.close(force: true));
+      final firstRead = Completer<HelperConfig?>();
+      var reads = 0;
+      final client = HelperHttpClient.forTest(
+        () {
+          reads++;
+          if (reads == 1) return firstRead.future;
+          return Future<HelperConfig?>.value(_configOf(fake.port));
+        },
+        resolver: _fakeResolver(),
+        patcher: _FakeConfigPortPatcher(parsed: const ConfigPorts(mixed: 8890, clashApi: 9090)),
+      );
+
+      final restarted = client.restart();
+      await Future<void>.delayed(Duration.zero);
+      final stopped = client.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      firstRead.complete(_configOf(fake.port));
+      await Future.wait([restarted, stopped]);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(fake.requests, isNot(contains('/restart')));
+      expect(localEvents.whereType<ProxyStopped>().map((e) => e.errMessage != null), [
+        false,
+        true,
+        false,
+      ]);
+      expect(localEvents.last, ProxyState.stopped);
     });
   });
 }

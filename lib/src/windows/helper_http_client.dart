@@ -142,15 +142,15 @@ class HelperHttpClient {
     final int run = ++_run;
     _platform.emitProxyState(ProxyState.starting);
     try {
-      final HelperConfig? config = await _loadConfig();
-      if (config == null) {
-        _clearEffective();
-        _platform.emitProxyState(const ProxyStopped(errMessage: 'Helper config not found'));
-        return;
-      }
-      final String configPath = config.singBoxConfig;
-      final answer = await _inTurn(run, () async {
+      final answer = await _inTurn(run, (isActive) async {
+        final HelperConfig? config = await _loadConfig();
+        if (!isActive()) return null;
+        if (config == null) {
+          return (failure: 'Helper config not found', hasClashApi: false);
+        }
+        final String configPath = config.singBoxConfig;
         final ConfigPorts? parsed = await _patcher.read(configPath);
+        if (!isActive()) return null;
         final String? failure;
         if (parsed == null) {
           // 配置不可读：无法改写端口，用原配置直接启动一次；实际端口无法确认。
@@ -177,7 +177,9 @@ class HelperHttpClient {
       // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常。
       // 解析端口全部失败等意外同样落在这里；绝不保留旧 effective。
       _clearEffective();
-      _platform.emitProxyState(ProxyStopped(errMessage: _errorMessage(e)));
+      if (run == _run) {
+        _platform.emitProxyState(ProxyStopped(errMessage: _errorMessage(e)));
+      }
     }
   }
 
@@ -197,9 +199,10 @@ class HelperHttpClient {
   ///
   /// helper 还没有答复时又收到重启，前一次会发现自己的内核没了，把正在运行的（刚启动的新内核）停掉。
   /// 它最多等 2 秒就答复。
-  Future<T?> _inTurn<T>(int run, Future<T> Function() request) {
+  Future<T?> _inTurn<T>(int run, Future<T?> Function(bool Function() isActive) request) {
     final int stops = _stops;
-    final Future<T?> mine = _turn.then((_) => run == _run && stops == _stops ? request() : null);
+    bool isActive() => run == _run && stops == _stops;
+    final Future<T?> mine = _turn.then((_) => isActive() ? request(isActive) : null);
     _unanswered++;
     _turn = mine.then((_) {}, onError: (_) {}).whenComplete(() => _unanswered--);
     return mine;
@@ -488,15 +491,15 @@ class HelperHttpClient {
     final int run = ++_run;
     _platform.emitProxyState(ProxyState.starting);
     try {
-      final HelperConfig? config = await _loadConfig();
-      if (config == null) {
-        _clearEffective();
-        _platform.emitProxyState(const ProxyStopped(errMessage: 'Helper config not found'));
-        return;
-      }
-      final String configPath = config.singBoxConfig;
-      final answer = await _inTurn(run, () async {
+      final answer = await _inTurn(run, (isActive) async {
+        final HelperConfig? config = await _loadConfig();
+        if (!isActive()) return null;
+        if (config == null) {
+          return (failure: 'Helper config not found', hasClashApi: false);
+        }
+        final String configPath = config.singBoxConfig;
         final ConfigPorts? parsed = await _patcher.read(configPath);
+        if (!isActive()) return null;
         final String? failure;
         if (parsed == null) {
           // 配置不可读：无法改写端口，用原配置直接重启一次；实际端口无法确认。
@@ -530,7 +533,9 @@ class HelperHttpClient {
     } catch (e) {
       // 错误唯一出口是状态流：emit 带 errMessage 的 stopped 归位状态机，不再上抛异常。
       _clearEffective();
-      _platform.emitProxyState(ProxyStopped(errMessage: _errorMessage(e)));
+      if (run == _run) {
+        _platform.emitProxyState(ProxyStopped(errMessage: _errorMessage(e)));
+      }
     }
   }
 
