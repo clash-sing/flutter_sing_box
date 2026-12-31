@@ -9,6 +9,7 @@
 
 * Android：连着时重启服务（例如后台更新订阅以后）没有启动成功、界面又不在前台时，发一条通知说明已经断开，重新连上以后自动去掉；失败那一刻界面还看得见的，5 秒内离开也发。此前常驻通知消失、流量直接走网络，没有任何提示。文字由 App 用 `NotificationLabels` 的 `lostTitle`、`lostText`、`lostChannel` 给出，不给时用英文；点它打开 App，启动 intent 带 `ServiceNotification.EXTRA_SHOW_HOME`
 * Android：配置文件不存在或是空的，连接时的错误信息写明读不到配置（`read config at …`），此前只有错误类型
+* Android、macOS：服务已经在运行时重新打开界面，`proxyStateStream` 的状态不再晚于一起送来的模式和分组。4.3.0 里状态要多等几轮才转发，收到状态以前不处理模式和分组的 App 会丢掉它们，直到它们下一次更新，或者重新连接
 * Clash 订阅的第一行是注释或 `---` 时，不再当成 Base64 报 `Invalid base64 string`
 * Android：断开时，已经在执行的状态回调不再把通知重新发出来
 * Android：连接中调用 `stopVpn()`，或者点通知上的停止按钮，会停下这一次连接，回到未连接。此前服务不理会连接中的停止请求；规则集没有缓存、又一直下载不完时，会一直停在连接中，只能强行停止 App

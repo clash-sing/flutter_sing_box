@@ -298,11 +298,12 @@ class MethodChannelFlutterSingBox extends FlutterSingBoxPlatform {
   @override
   Stream<ProxyState> get proxyStateStream {
     return _proxyStateStream ??= Stream<ProxyState>.multi((controller) {
-      final broadcast = _proxyStateBroadcast ??= StreamController<ProxyState>.broadcast();
+      final broadcast = _proxyStateBroadcast ??= StreamController<ProxyState>.broadcast(sync: true);
       _proxyStateListeners++;
       _ensureProxyStateNativeSubscription();
       controller.add(_lastProxyState);
-      final sub = broadcast.stream.listen(controller.add, onError: controller.addError);
+      // 收到原生事件后当场转发：多等一轮的话，和状态一起送来的模式、分组会排到它前面
+      final sub = broadcast.stream.listen(controller.addSync, onError: controller.addErrorSync);
       controller.onCancel = () async {
         await sub.cancel();
         _proxyStateListeners--;
