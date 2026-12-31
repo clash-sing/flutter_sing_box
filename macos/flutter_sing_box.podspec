@@ -1,8 +1,10 @@
 #
 # CocoaPods 兜底配置；macOS 端默认推荐使用 Swift Package Manager（见 macos/flutter_sing_box/Package.swift）。
-# Libbox.xcframework 同步版本声明由 singbox_version_sync_test 校验。
+# Libbox 版本从 Package.swift 自动读取，无需单独维护。
 #
-libbox_version = '1.14.12'
+package_swift = File.read(File.expand_path('flutter_sing_box/Package.swift', __dir__))
+libbox_version = package_swift[/let\s+libboxVersion(?:\s*:\s*Version)?\s*=\s*"([^"]+)"/, 1] ||
+                 raise('未在 flutter_sing_box/Package.swift 中找到 libboxVersion 声明')
 
 Pod::Spec.new do |s|
   s.name             = 'flutter_sing_box'

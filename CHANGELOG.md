@@ -21,7 +21,7 @@
 * Windows：安装、更新、启动、重启或移除系统服务时，时限各加 2 分钟，留给用户在管理员确认窗口上点。此前安装总共只有 60 秒：确认窗口停一分钟左右再点「是」，服务已经装好，App 却按超时报「没有装上」
 * Windows：安装、更新、启动、重启或移除系统服务时，点「是」以后不再闪出黑色的命令行窗口
 * Windows：用户名里有单引号时，也能安装系统服务
-* Android、macOS 和 Windows：内核升级到 sing-box **1.14.12**（此前 1.14.10），内置 schema 与 `kSingBoxVersion` 同步更新，配置格式没有变化。Windows 上已经装了系统服务的，更新一次系统服务后才用上新内核。macOS 工程自己也固定了 `libbox-apple` 版本的，要一起改成 `1.14.12`，否则依赖解析失败
+* Android、macOS 和 Windows：内核升级到 sing-box **1.14.12**（此前 1.14.10），内置 schema 与 `kSingBoxVersion` 同步更新，配置格式没有变化。Windows 上已经装了系统服务的，更新一次系统服务后才用上新内核。macOS 工程自己也固定了 `libbox-apple` 版本的，要一起改成 `1.14.12`，否则依赖解析失败；移除调试用的 `LIBBOX_LOCAL_PACKAGE_PATH` 环境变量
   * Windows：修正开启 Tun 后内核偶尔卡死、显示已连接却不能上网
   * 自动测速组按设定的间隔测速，此前每隔一次会跳过一次
   * WebSocket 节点没写 `Host` 时，用 TLS 的服务器名，此前用服务器地址

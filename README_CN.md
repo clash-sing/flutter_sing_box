@@ -121,7 +121,7 @@ FlutterSingBox().proxyStateStream.listen((state) {
 
 ### macOS 平台说明
 
-macOS 端使用原生 `NETunnelProviderManager` + `Libbox.xcframework`（最低部署目标 **macOS 13.0**），通过 Swift Package Manager 从 `https://github.com/singbox-libbox/libbox-apple.git`（`exact: 1.14.12`，支持通过环境变量 `LIBBOX_LOCAL_PACKAGE_PATH` 指向本地包）引入依赖；仓库与 pub.dev 包内不包含二进制 `.xcframework`。
+macOS 端使用原生 `NETunnelProviderManager` + `Libbox.xcframework`（最低部署目标 **macOS 13.0**），通过 Swift Package Manager 从 `https://github.com/singbox-libbox/libbox-apple.git`（`exact: 1.14.12`）引入依赖；仓库与 pub.dev 包内不包含二进制 `.xcframework`。
 
 - **宿主与扩展生命周期**：`FlutterSingBoxPlugin` 与 `SingBoxTunnelManager` 管理 VPN 配置与生命周期（`startVpn` / `stopVpn` / 经 `sendProviderMessage` 的 `serviceReload` / `NEVPNStatusDidChange`），并通过 `<AppGroup>/last_tunnel_error.json` 与 `fetchLastDisconnectError()` 双通道上报错误。
 - **实时状态流**：`SingBoxConnector` 通过 `LibboxCommandClient` 连接 `<AppGroup>/command.sock`，向 5 条 EventChannel（`connected_status_event` / `group_event` / `clash_mode_event` / `log_event` / `proxy_state_event`）推送数据。`proxyStateStream` 为广播流，每个新订阅者都会收到当前状态重放。

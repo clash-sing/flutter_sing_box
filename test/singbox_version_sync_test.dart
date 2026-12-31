@@ -88,7 +88,7 @@ void main() {
       }
     });
 
-    test('macOS Package.swift 与 podspec 声明的 Libbox 版本与 Android libbox 一致', () {
+    test('macOS Package.swift 声明的 Libbox 版本与 Android libbox 一致', () {
       const packagePath = 'macos/flutter_sing_box/Package.swift';
       final packageFile = File(packagePath);
       expect(packageFile.existsSync(), isTrue, reason: '缺少 $packagePath');
@@ -102,9 +102,9 @@ void main() {
       final podspecFile = File(podspecPath);
       expect(podspecFile.existsSync(), isTrue, reason: '缺少 $podspecPath');
       expect(
-        parseLibboxVersionFromPodspec(podspecFile.readAsStringSync()),
-        libboxVer,
-        reason: '$podspecPath 中的 libbox_version 与 Android libbox ($libboxVer) 不一致。',
+        podspecFile.readAsStringSync(),
+        contains('flutter_sing_box/Package.swift'),
+        reason: '$podspecPath 应从 Package.swift 动态读取版本号，避免重复维护。',
       );
     });
 

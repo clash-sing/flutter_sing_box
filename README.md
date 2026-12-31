@@ -121,7 +121,7 @@ On Windows, sing-box runs as a system service (`clash_sing_service`) instead of 
 
 ### macOS Notes
 
-macOS uses native `NETunnelProviderManager` + `Libbox.xcframework` (macOS deployment target **13.0**), distributed via Swift Package Manager from `https://github.com/singbox-libbox/libbox-apple.git` (`exact: 1.14.12`, supporting local overrides via `LIBBOX_LOCAL_PACKAGE_PATH`). No binary `.xcframework` files are checked into git or published to pub.dev.
+macOS uses native `NETunnelProviderManager` + `Libbox.xcframework` (macOS deployment target **13.0**), distributed via Swift Package Manager from `https://github.com/singbox-libbox/libbox-apple.git` (`exact: 1.14.12`). No binary `.xcframework` files are checked into git or published to pub.dev.
 
 - **Host & extension lifecycle**: `FlutterSingBoxPlugin` and `SingBoxTunnelManager` manage VPN configuration and lifecycle (`startVpn` / `stopVpn` / `serviceReload` via `sendProviderMessage` / `NEVPNStatusDidChange`) with dual-channel error reporting (`<AppGroup>/last_tunnel_error.json` and `fetchLastDisconnectError()`).
 - **Real-time streams**: `SingBoxConnector` connects to `<AppGroup>/command.sock` via `LibboxCommandClient` to feed all 5 EventChannels (`connected_status_event` / `group_event` / `clash_mode_event` / `log_event` / `proxy_state_event`). `proxyStateStream` is a broadcast stream that replays the latest state to every new subscriber.
