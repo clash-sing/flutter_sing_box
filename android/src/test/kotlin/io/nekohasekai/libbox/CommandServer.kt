@@ -16,14 +16,18 @@ class CommandServer(
         var onStart: () -> Unit = {}
         var onNeedWifiState: () -> Unit = {}
 
+        /** 命令服务自己启动时做什么，在内核启动以前。 */
+        var onServerStart: () -> Unit = {}
+
         fun reset() {
             calls.clear()
             onStart = {}
             onNeedWifiState = {}
+            onServerStart = {}
         }
     }
 
-    fun start() = Unit
+    fun start() = onServerStart()
 
     fun startOrReloadService(@Suppress("unused") config: String, @Suppress("unused") options: OverrideOptions) {
         calls += "启动内核"

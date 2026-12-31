@@ -15,12 +15,14 @@ import com.clashsing.flutter_sing_box.utils.ProfileManager
 import com.tencent.mmkv.MMKV
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.PlatformInterface
+import io.nekohasekai.sfa.aidl.IServiceCallback
 import io.nekohasekai.sfa.constant.Action
 import io.nekohasekai.sfa.constant.Status
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainCoroutineDispatcher
 import kotlinx.coroutines.Runnable
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.Mockito
 import java.io.File
 import kotlin.coroutines.CoroutineContext
@@ -139,6 +141,43 @@ internal class BoxServiceStopTest {
         Mockito.verify(binder(), Mockito.never()).broadcast(any() ?: {})
     }
 
+    // 命令服务没有起来，又正好在这时取消
+    @Test
+    fun commandServerFailsAfterCancel_stillStops() = run {
+        CommandServer.onServerStart = {
+            box.onRevoke()
+            error("bind failed")
+        }
+
+        start()
+
+        assertEquals(listOf(Status.Stopped, Status.Starting, Status.Stopping, Status.Stopped), statuses)
+        Mockito.verify(service).stopSelf()
+    }
+
+    // App 靠「read config at」认出是配置读不到，写出原因
+    @Test
+    fun configMissingOrEmpty_saysSo() {
+        for (content in listOf(null, "")) {
+            statuses.clear()
+            var reason: String? = null
+            run(content) { binder ->
+                box.onBind()
+                Mockito.doAnswer { call ->
+                    @Suppress("UNCHECKED_CAST")
+                    val send = call.arguments[0] as (IServiceCallback) -> Unit
+                    val callback = Mockito.mock(IServiceCallback::class.java)
+                    Mockito.doAnswer { reason = it.arguments[1] as String? }.`when`(callback).onServiceAlert(anyInt(), any())
+                    send(callback)
+                }.`when`(binder()).broadcast(any() ?: {})
+
+                start()
+            }
+            assertEquals(Status.Stopped, statuses.last(), "配置：$content")
+            assertTrue(reason.orEmpty().startsWith("read config at "), "配置：$content，原因：$reason")
+        }
+    }
+
     @Test
     fun restartWhileStarting_startsAgain() = run {
         CommandServer.onStart = {
@@ -185,8 +224,10 @@ internal class BoxServiceStopTest {
         held.forEach { it.run() }
     }
 
-    private fun run(block: (binder: () -> ServiceBinder) -> Unit) {
-        val config = File.createTempFile("using_config", ".json").apply { writeText("{}"); deleteOnExit() }
+    /** [content] 为 null 时没有配置文件。 */
+    private fun run(content: String? = "{}", block: (binder: () -> ServiceBinder) -> Unit) {
+        val config = File.createTempFile("using_config", ".json").apply { deleteOnExit() }
+        if (content == null) config.delete() else config.writeText(content)
         val dispatchers = Mockito.withSettings().defaultAnswer { Direct }
         Mockito.mockStatic(Dispatchers::class.java, dispatchers).use {
             Mockito.mockStatic(MMKV::class.java) { StoredLabels.mmkv }.use {

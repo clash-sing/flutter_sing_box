@@ -3,11 +3,12 @@
 ### Features
 
 * Android 通知栏可以换节点：App 用 `CsSettingsStorage.setNotificationLabels` 写入按钮和提示的文字（`NotificationLabels`），用 `CoreStorage.setDefaultGroup` 写入默认组以后，通知上多一颗按钮——能直接换时是「下一个节点」，不能时是「选节点」（打开 App，启动 intent 带 `ServiceNotification.EXTRA_CHOOSE_NODE`）；标题写流量现在走的节点（用自动选择时是它选中的那一个），直连模式写 App 给的「直连」文字，副标题写订阅名；停止按钮、启动时的正文和通知类别名用 App 给的文字。没有写入文字的 App，标题和按钮不变
-* Android、Windows：导入和更新订阅时，先用内核检查整份配置再保存。内核不认的节点跳过；去掉它们仍然不行的，抛 `ConfigRejectedException`，不保存。要检查的内容由 App 通过 `fetchAndParse` 的 `kernelInput` 给出，不传就不检查。检查在单独的进程里做，最多 3 秒，Android 上这个进程空闲 5 秒后退出；检查没能做完时照常导入。更新时把各分组现在选着的节点传给 `selected`：选着的要被跳过、分组接下来会用直连的，抛 `SelectedNodeRejectedException`，不保存。Windows 第一次运行新装的内核要几秒，初始化时先在后台运行一次，导入时它还没结束就等它，另外最多等 5 秒
+* Android、Windows：导入和更新订阅时，先用内核检查整份配置再保存。内核不认的节点跳过；去掉它们仍然不行的，抛 `ConfigRejectedException`，不保存。要检查的内容由 App 通过 `fetchAndParse` 的 `kernelInput` 给出，不传就不检查。检查在单独的进程里做，最多 3 秒，Android 上这个进程空闲 5 秒后退出；检查没能做完时照常导入，只去掉已经查出的坏节点。更新时把各分组现在选着的节点传给 `selected`：选着的要被跳过、分组接下来会用直连的，抛 `SelectedNodeRejectedException`，不保存。Windows 第一次运行新装的内核要几秒，初始化时先在后台运行一次，导入时它还没结束就等它，另外最多等 5 秒
 
 ### Fixes
 
-* Android：连着时重启服务（例如后台更新订阅以后）没有启动成功、界面又不在前台时，发一条通知说明已经断开，重新连上以后自动去掉。此前常驻通知消失、流量直接走网络，没有任何提示。文字由 App 用 `NotificationLabels` 的 `lostTitle`、`lostText`、`lostChannel` 给出，不给时用英文；点它打开 App，启动 intent 带 `ServiceNotification.EXTRA_SHOW_HOME`
+* Android：连着时重启服务（例如后台更新订阅以后）没有启动成功、界面又不在前台时，发一条通知说明已经断开，重新连上以后自动去掉；失败那一刻界面还看得见的，5 秒内离开也发。此前常驻通知消失、流量直接走网络，没有任何提示。文字由 App 用 `NotificationLabels` 的 `lostTitle`、`lostText`、`lostChannel` 给出，不给时用英文；点它打开 App，启动 intent 带 `ServiceNotification.EXTRA_SHOW_HOME`
+* Android：配置文件不存在或是空的，连接时的错误信息写明读不到配置（`read config at …`），此前只有错误类型
 * Clash 订阅的第一行是注释或 `---` 时，不再当成 Base64 报 `Invalid base64 string`
 * Android：断开时，已经在执行的状态回调不再把通知重新发出来
 * Android：连接中调用 `stopVpn()`，或者点通知上的停止按钮，会停下这一次连接，回到未连接。此前服务不理会连接中的停止请求；规则集没有缓存、又一直下载不完时，会一直停在连接中，只能强行停止 App

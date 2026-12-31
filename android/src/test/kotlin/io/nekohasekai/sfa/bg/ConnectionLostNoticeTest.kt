@@ -31,11 +31,13 @@ internal class ConnectionLostNoticeTest {
     private val manager = Mockito.mock(NotificationManager::class.java)
     private val activities = Mockito.mock(ActivityManager::class.java)
     private val extras = mutableListOf<Any?>()
+    private val pending = mutableListOf<() -> Unit>()
 
     @BeforeTest
     fun setUp() {
         Mockito.doAnswer { events += "发布" }.`when`(manager).notify(anyInt(), any())
         Mockito.doAnswer { events += "去掉" }.`when`(manager).cancel(anyInt())
+        ConnectionLostNotice.later = { pending += it }
         // 上一条用例没走完的重启不带过来
         run { ConnectionLostNotice.onStarted() }
         events.clear()
@@ -66,12 +68,57 @@ internal class ConnectionLostNoticeTest {
     }
 
     @Test
-    fun restartFails_whileUiIsVisible_postsNothing() {
+    fun restartFails_whileUiStaysVisible_postsNothing() {
+        failWhileUiIsVisible()
+        var asked = 0
+        while (askAgain(RunningAppProcessInfo.IMPORTANCE_FOREGROUND)) assertTrue(++asked < 100, "一直在问")
+        assertEquals(emptyList(), events, "界面上已经写着连接失败")
+    }
+
+    // 点了更新马上离开 App：刚离开时系统仍说界面看得见
+    @Test
+    fun uiLeavesRightAfterTheFailure_postsOnce() {
+        failWhileUiIsVisible()
+        askAgain(RunningAppProcessInfo.IMPORTANCE_FOREGROUND)
+        assertEquals(emptyList(), events)
+
+        askAgain(RunningAppProcessInfo.IMPORTANCE_CACHED)
+        assertEquals(listOf("发布"), events)
+        while (askAgain(RunningAppProcessInfo.IMPORTANCE_CACHED)) Unit
+        assertEquals(listOf("发布"), events, "同一次断开发了两条")
+    }
+
+    // 失败以后马上又连：这一次的结果自己会说
+    @Test
+    fun connectingAgain_dropsTheEarlierFailure() {
+        failWhileUiIsVisible()
+        run { ConnectionLostNotice.onStarting() }
+        while (askAgain(RunningAppProcessInfo.IMPORTANCE_CACHED)) Unit
+        assertEquals(emptyList(), events)
+    }
+
+    @Test
+    fun startingAfterRestart_isStillARestart() {
+        run {
+            ConnectionLostNotice.onRestart()
+            ConnectionLostNotice.onStarting()
+            ConnectionLostNotice.onFailed()
+        }
+        assertEquals(listOf("发布"), events)
+    }
+
+    private fun failWhileUiIsVisible() {
         run(uiImportance = RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
             ConnectionLostNotice.onRestart()
             ConnectionLostNotice.onFailed()
         }
-        assertEquals(emptyList(), events, "界面上已经写着连接失败")
+    }
+
+    /** 过一会儿再问一次界面看不看得见，这时界面是 [uiImportance]。没有要再问的时返回 false。 */
+    private fun askAgain(uiImportance: Int): Boolean {
+        val next = pending.removeFirstOrNull() ?: return false
+        run(uiImportance = uiImportance) { next() }
+        return true
     }
 
     // 关着屏时界面还在最上面，但是看不见
