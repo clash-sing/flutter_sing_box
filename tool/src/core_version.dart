@@ -1,6 +1,6 @@
 // tool/src/core_version.dart —— 纯 Dart，禁止 Flutter import
 //
-// 以 android/build.gradle.kts 中的 libbox 依赖作为 schema、生成模型与 Windows 内核的版本来源，
+// 以 android/build.gradle.kts 中的 libbox 依赖作为 sing-box 内核版本单一事实源，
 // 并提供版本化 schema 文件路径推导与 Windows Go 二进制 BuildInfo 版本解析。
 import 'dart:convert';
 import 'dart:io';

@@ -638,7 +638,7 @@ rules:
     });
   });
 
-  group('检查没有完成：照常保存', () {
+  group('检查没有完成：照常保存，已经查出的坏节点去掉', () {
     test('第一次就没有完成', () async {
       use((_) async => const ConfigCheckIncomplete('timeout'));
       final result = await import(native([node('a'), node('bad', obfs: badObfs)]));
@@ -647,13 +647,24 @@ rules:
       expect(logs.where((l) => l.contains('内核检查')), hasLength(1));
     });
 
-    test('去掉一个之后第二次没有完成：退回没检查时的那一份', () async {
-      var n = 0;
-      use((config) async => ++n == 1 ? await obfsKernel(config) : const ConfigCheckIncomplete('x'));
-      final result = await import(native([node('a'), node('bad', obfs: badObfs)]));
-      expect(tags(result.singBox), ['proxy', 'a', 'bad', 'direct']);
-      expect(result.skipped, isEmpty);
-    });
+    for (final (how, stop) in [
+      ('没有完成', (_) async => const ConfigCheckIncomplete('x')),
+      ('平台抛出异常', (_) => throw StateError('没有这个方法')),
+    ]) {
+      test('去掉一个之后第二次$how：保存去掉它的那一份，下次更新重新检查', () async {
+        var n = 0;
+        final fake = use(
+          (config) async => ++n == 1 ? await obfsKernel(config) : await stop(config),
+        );
+        final data = native([node('a'), node('bad', obfs: badObfs)]);
+        final result = await import(data);
+        expect(tags(result.singBox), ['proxy', 'a', 'direct']);
+        expect(result.skipped.map((s) => s.tag), ['bad']);
+
+        await import(data);
+        expect(tags(SingBox.fromJson(fake.configs[2])), contains('bad'));
+      });
+    }
 
     test('没有完成的不记住：下次更新重新检查', () async {
       final fake = use((_) async => const ConfigCheckIncomplete('timeout'));
@@ -681,8 +692,8 @@ rules:
       fake = use(obfsKernel);
       final ten = await import(native(nodes(10)));
       expect(fake.configs, hasLength(10));
-      expect(ten.skipped, isEmpty);
-      expect(tags(ten.singBox), contains('bad0'));
+      expect(ten.skipped, hasLength(10));
+      expect(tags(ten.singBox), ['proxy', 'a', 'direct']);
     });
 
     test('时限是几次合起来算的：每次传剩下的', () async {

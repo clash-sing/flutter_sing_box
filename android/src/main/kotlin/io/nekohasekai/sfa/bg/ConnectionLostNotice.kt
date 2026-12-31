@@ -7,7 +7,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
 import com.clashsing.flutter_sing_box.R
@@ -30,8 +33,19 @@ internal object ConnectionLostNotice {
     @Volatile
     private var restarting = false
 
+    /** 失败以后在等界面离开前台的是第几次；数变了，前面等着的就作废。只在主线程上用。 */
+    private var waits = 0
+
+    @VisibleForTesting
+    var later: (() -> Unit) -> Unit = { Handler(Looper.getMainLooper()).postDelayed(it, 500) }
+
     fun onRestart() {
         restarting = true
+    }
+
+    /** 又开始连接：前一次失败不用再说。重启带来的启动也经过这里，所以不动 [restarting]。 */
+    fun onStarting() {
+        waits++
     }
 
     fun onStarted() {
@@ -47,7 +61,17 @@ internal object ConnectionLostNotice {
     fun onFailed() {
         if (!restarting) return
         restarting = false
-        if (!uiVisible()) post()
+        postOnceHidden(++waits, 10)
+    }
+
+    /** 用户点了更新就离开时，这一刻界面还算看得见，所以再问几次，每次隔 0.5 秒。 */
+    private fun postOnceHidden(wait: Int, left: Int) {
+        if (wait != waits) return
+        if (!uiVisible()) {
+            post()
+        } else if (left > 0) {
+            later { postOnceHidden(wait, left - 1) }
+        }
     }
 
     /** 界面看得见时，失败写在界面上。界面在主进程，服务在另一个进程，只能问系统。 */

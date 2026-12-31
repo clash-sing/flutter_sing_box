@@ -90,7 +90,7 @@ typedef _Candidate = ({
 ///
 /// - 内核指明某个代理节点有错：去掉它再查，和导入时跳过节点一样处理。
 /// - 错在别处，或去掉后流量可能改走直连：抛 [ConfigRejectedException]。
-/// - 检查没有做完：交出没有检查时的那一份，不拦导入。
+/// - 检查没有做完：不拦导入，只去掉已经查出的坏节点。
 class KernelCheck {
   KernelCheck._();
 
@@ -131,40 +131,42 @@ class KernelCheck {
     final done = Completer<void>();
     _tail = done.future;
     await previous;
+    _Candidate? dropped;
     try {
-      final checked = await _check(singBox, skipped, kernelInput, drop, canSkip);
-      if (checked == null) return (singBox: singBox, skipped: skipped);
-      debugPrint('内核检查去掉了 ${checked.skipped.length - skipped.length} 个节点');
-      return (singBox: SingBox.fromJson(checked.config), skipped: checked.skipped);
+      await _check(singBox, skipped, kernelInput, drop, canSkip, (rest) => dropped = rest);
     } on ConfigRejectedException {
       debugPrint('内核检查: 配置有错，不保存');
       rethrow;
     } on _Incomplete catch (e) {
       debugPrint('内核检查没有完成，照常保存: ${e.reason}');
-      return (singBox: singBox, skipped: skipped);
     } catch (e) {
       // 只写类型：异常的文字里可能有订阅内容
       debugPrint('内核检查没有完成，照常保存: ${e.runtimeType}');
-      return (singBox: singBox, skipped: skipped);
     } finally {
       done.complete();
     }
+    final rest = dropped;
+    if (rest == null) return (singBox: singBox, skipped: skipped);
+    debugPrint('内核检查去掉了 ${rest.skipped.length - skipped.length} 个节点');
+    return (singBox: SingBox.fromJson(rest.config), skipped: rest.skipped);
   }
 
-  /// 返回去掉坏节点之后的那一份；一个都不用去时返回 null。
-  static Future<_Candidate?> _check(
+  /// 每去掉一次坏节点，把剩下的那一份交给 [onDropped]；没有坏节点时不调用。
+  static Future<void> _check(
     SingBox singBox,
     _Skipped skipped,
     KernelInput kernelInput,
     DropOutbounds drop,
     bool canSkip,
+    void Function(_Candidate rest) onDropped,
   ) async {
     await FlutterSingBoxPlatform.instance.prepareCheck();
     final watch = Stopwatch()..start();
     final original = await _prepareModel(singBox, skipped, kernelInput);
     final remembered = _remembered[original.digest];
     if (remembered != null && (canSkip || remembered.isEmpty)) {
-      return remembered.isEmpty ? null : await _without(original, remembered, drop, kernelInput);
+      if (remembered.isNotEmpty) onDropped(await _without(original, remembered, drop, kernelInput));
+      return;
     }
     var candidate = original;
     final Set<String> bad = {};
@@ -184,7 +186,7 @@ class KernelCheck {
         case ConfigCheckPassed():
           if (_remembered.length >= _maxRemembered) _remembered.remove(_remembered.keys.first);
           _remembered[original.digest] = bad;
-          return bad.isEmpty ? null : candidate;
+          return;
         case ConfigCheckIncomplete(:final reason):
           throw _Incomplete(reason);
         case ConfigCheckRefused(:final error):
@@ -193,6 +195,7 @@ class KernelCheck {
           if (found.isEmpty) throw const ConfigRejectedException();
           bad.addAll(found);
           candidate = await _without(original, bad, drop, kernelInput);
+          onDropped(candidate);
       }
     }
     throw const _Incomplete('too many bad nodes');

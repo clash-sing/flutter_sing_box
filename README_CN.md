@@ -5,7 +5,7 @@
 
 [English](https://github.com/clash-sing/flutter_sing_box/blob/main/README.md) | 中文简体
 
-一个基于 [sing-box](https://github.com/SagerNet/sing-box) 的强大 Flutter 插件，sing-box 是一个通用的代理平台。本插件在 Android（arm64-v8a、armeabi-v7a、x86_64）与 Windows（amd64 与 arm64）平台内置 sing-box `1.14.12` 内核，并在 macOS 平台通过 Swift Package Manager 集成 `libbox-apple` `1.14.10`。
+一个基于 [sing-box](https://github.com/SagerNet/sing-box) 的强大 Flutter 插件，sing-box 是一个通用的代理平台。本插件在 Android（arm64-v8a、armeabi-v7a、x86_64）与 Windows（amd64 与 arm64）平台内置 sing-box `1.14.12` 内核，并在 macOS 平台通过 Swift Package Manager 集成 `libbox-apple` `1.14.12`。
 
 ## 🚀 使用此插件的项目
 
@@ -121,7 +121,7 @@ FlutterSingBox().proxyStateStream.listen((state) {
 
 ### macOS 平台说明
 
-macOS 端使用原生 `NETunnelProviderManager` + `Libbox.xcframework`（最低部署目标 **macOS 13.0**），通过 Swift Package Manager 从 `https://github.com/singbox-libbox/libbox-apple.git`（`exact: 1.14.10`，支持通过环境变量 `LIBBOX_LOCAL_PACKAGE_PATH` 指向本地包）引入依赖；仓库与 pub.dev 包内不包含二进制 `.xcframework`。
+macOS 端使用原生 `NETunnelProviderManager` + `Libbox.xcframework`（最低部署目标 **macOS 13.0**），通过 Swift Package Manager 从 `https://github.com/singbox-libbox/libbox-apple.git`（`exact: 1.14.12`，支持通过环境变量 `LIBBOX_LOCAL_PACKAGE_PATH` 指向本地包）引入依赖；仓库与 pub.dev 包内不包含二进制 `.xcframework`。
 
 - **宿主与扩展生命周期**：`FlutterSingBoxPlugin` 与 `SingBoxTunnelManager` 管理 VPN 配置与生命周期（`startVpn` / `stopVpn` / 经 `sendProviderMessage` 的 `serviceReload` / `NEVPNStatusDidChange`），并通过 `<AppGroup>/last_tunnel_error.json` 与 `fetchLastDisconnectError()` 双通道上报错误。
 - **实时状态流**：`SingBoxConnector` 通过 `LibboxCommandClient` 连接 `<AppGroup>/command.sock`，向 5 条 EventChannel（`connected_status_event` / `group_event` / `clash_mode_event` / `log_event` / `proxy_state_event`）推送数据。`proxyStateStream` 为广播流，每个新订阅者都会收到当前状态重放。

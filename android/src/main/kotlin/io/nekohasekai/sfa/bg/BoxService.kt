@@ -51,6 +51,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 class BoxService(private val service: Service, private val platformInterface: PlatformInterface) : CommandServerHandler {
     companion object {
+        /** 开头和内核读不到配置文件时的报错一样，App 靠它写出原因。 */
+        private const val CONFIG_MISSING = "read config at using_config.json: file missing or empty"
+
         fun start() {
             val intent =
                 runBlocking {
@@ -145,12 +148,12 @@ class BoxService(private val service: Service, private val platformInterface: Pl
             val configFile = ProfileManager.getUsingConfig()
             val profileName = ProfileManager.getSelectedProfileName()
             if (profileName == null || !configFile.exists()) {
-                stopAndAlert(Alert.EmptyConfiguration)
+                stopAndAlert(Alert.EmptyConfiguration, CONFIG_MISSING)
                 return
             }
             val content = configFile.readText()
             if (content.isBlank()) {
-                stopAndAlert(Alert.EmptyConfiguration)
+                stopAndAlert(Alert.EmptyConfiguration, CONFIG_MISSING)
                 return
             }
 
@@ -249,12 +252,12 @@ class BoxService(private val service: Service, private val platformInterface: Pl
         val configFile = ProfileManager.getUsingConfig()
         val profileName = ProfileManager.getSelectedProfileName()
         if (profileName == null || !configFile.exists()) {
-            stopAndAlert(Alert.EmptyConfiguration)
+            stopAndAlert(Alert.EmptyConfiguration, CONFIG_MISSING)
             return
         }
         val content = configFile.readText()
         if (content.isBlank()) {
-            stopAndAlert(Alert.EmptyConfiguration)
+            stopAndAlert(Alert.EmptyConfiguration, CONFIG_MISSING)
             return
         }
         lastProfileName = profileName!!
@@ -342,9 +345,10 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 fileDescriptor = null
             }
             DefaultNetworkMonitor.stop()
-            closeService()
-            commandServer.apply {
-                close()
+            // 命令服务没有起来时没有它
+            if (::commandServer.isInitialized) {
+                closeService()
+                commandServer.close()
 //                Seq.destroyRef(refnum)
             }
             SettingsManager.startedByUser = false
@@ -412,6 +416,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     internal fun onStartCommand(): Int {
         if (status.value != Status.Stopped) return Service.START_NOT_STICKY
         status.value = Status.Starting
+        ConnectionLostNotice.onStarting()
 
         if (!receiverRegistered) {
             ContextCompat.registerReceiver(
