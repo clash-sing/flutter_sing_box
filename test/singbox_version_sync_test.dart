@@ -8,15 +8,11 @@ import 'dart:io';
 import 'package:flutter_sing_box/flutter_sing_box.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:pub_semver/pub_semver.dart';
 
 import '../tool/src/core_version.dart';
 import '../tool/src/dart_emitter.dart';
 import '../tool/src/names.dart';
 import '../tool/src/schema_ir.dart';
-
-/// `libbox-apple` 还没有发布和 Android 同版本的 tag 时，macOS 先留在这个版本；发布后删掉它，改回和 `libboxVer` 比。
-const macosLibboxVer = '1.14.10';
 
 void main() {
   late final String libboxVer;
@@ -92,25 +88,14 @@ void main() {
       }
     });
 
-    test('macOS Package.swift 与 podspec 声明的 Libbox 版本一致', () {
-      // 配置模型和 schema 按 Android 的 libbox 生成，次版本不同时格式可能对不上
-      final macos = Version.parse(macosLibboxVer);
-      final libbox = Version.parse(libboxVer);
-      const hint = 'macOS $macosLibboxVer';
-      expect(
-        (macos.major, macos.minor),
-        (libbox.major, libbox.minor),
-        reason: '$hint，libbox $libboxVer',
-      );
-      expect(macos <= libbox, isTrue, reason: '$hint，libbox $libboxVer');
-
+    test('macOS Package.swift 与 podspec 声明的 Libbox 版本与 Android libbox 一致', () {
       const packagePath = 'macos/flutter_sing_box/Package.swift';
       final packageFile = File(packagePath);
       expect(packageFile.existsSync(), isTrue, reason: '缺少 $packagePath');
       expect(
         parseLibboxVersionFromSwiftPackage(packageFile.readAsStringSync()),
-        macosLibboxVer,
-        reason: '$packagePath 中的 libboxVersion 与 macosLibboxVer ($macosLibboxVer) 不一致。',
+        libboxVer,
+        reason: '$packagePath 中的 libboxVersion 与 Android libbox ($libboxVer) 不一致。',
       );
 
       const podspecPath = 'macos/flutter_sing_box.podspec';
@@ -118,8 +103,8 @@ void main() {
       expect(podspecFile.existsSync(), isTrue, reason: '缺少 $podspecPath');
       expect(
         parseLibboxVersionFromPodspec(podspecFile.readAsStringSync()),
-        macosLibboxVer,
-        reason: '$podspecPath 中的 libbox_version 与 macosLibboxVer ($macosLibboxVer) 不一致。',
+        libboxVer,
+        reason: '$podspecPath 中的 libbox_version 与 Android libbox ($libboxVer) 不一致。',
       );
     });
 

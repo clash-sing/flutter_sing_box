@@ -2,7 +2,7 @@
 import Foundation
 import PackageDescription
 
-let libboxVersion: Version = "1.14.10"
+let libboxVersion: Version = "1.14.12"
 
 let libboxDependency: Package.Dependency = {
     if let localPath = ProcessInfo.processInfo.environment["LIBBOX_LOCAL_PACKAGE_PATH"],
