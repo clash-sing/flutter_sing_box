@@ -95,16 +95,27 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
+          TITLE="flutter_sing_box $TAG"
           # 幂等保护：Release 已存在则跳过，允许安全重跑
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "Release $TAG 已存在，跳过创建"
             exit 0
           fi
-          # 字面量匹配段落标题（避免版本号中的 . 被当作正则），提取到下一处 ## 之前
-          awk -v ver="## $VERSION" 'index($0, ver)==1{p=1; print; next} p && /^## /{exit} p{print}' CHANGELOG.md > /tmp/notes.md
+          # 字面量匹配段落标题（避免版本号中的 . 被当作正则，并防止 1.0.1 误匹配 1.0.10），
+          # 跳过首行 ## $VERSION 及其后的空行，提取正文到下一处 ## 之前
+          awk -v ver="## $VERSION" '
+            { sub(/\r$/, "") }
+            $0 == ver || index($0, ver " ") == 1 { p=1; body=0; next }
+            p && /^## / { exit }
+            p {
+              if (!body && /^[[:space:]]*$/) next
+              body=1
+              print
+            }
+          ' CHANGELOG.md > /tmp/notes.md
           if [ ! -s /tmp/notes.md ]; then
             echo "CHANGELOG.md 中未找到 $VERSION 段落，回退为自动生成说明"
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TITLE" --generate-notes
           else
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TAG" --notes-file /tmp/notes.md
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file /tmp/notes.md
           fi
