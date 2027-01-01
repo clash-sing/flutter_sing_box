@@ -1,7 +1,7 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-let libboxVersion: Version = "1.14.12"
+let libboxVersion: Version = "1.14.13"
 
 let package = Package(
     name: "flutter_sing_box",
