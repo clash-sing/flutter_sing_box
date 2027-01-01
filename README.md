@@ -5,7 +5,7 @@
 
 English | [中文简体](https://github.com/clash-sing/flutter_sing_box/blob/main/README_CN.md)
 
-A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), the universal proxy platform, bundling the sing-box `1.14.12` core on Android (arm64-v8a, armeabi-v7a & x86_64) and Windows (amd64 & arm64), and integrating `libbox-apple` `1.14.12` via Swift Package Manager on macOS.
+A powerful Flutter plugin for [sing-box](https://github.com/SagerNet/sing-box), the universal proxy platform, bundling the sing-box `1.14.13` core on Android (arm64-v8a, armeabi-v7a & x86_64) and Windows (amd64 & arm64), and integrating `libbox-apple` `1.14.13` via Swift Package Manager on macOS.
 
 ## 🚀 Projects Using This Plugin
 
@@ -128,7 +128,7 @@ On Windows, sing-box runs as a system service (`clash_sing_service`) instead of 
 
 ### macOS Notes
 
-macOS uses native `NETunnelProviderManager` + `Libbox.xcframework` (macOS deployment target **13.0**), distributed via Swift Package Manager from `https://github.com/singbox-libbox/libbox-apple.git` (`exact: 1.14.12`). No binary `.xcframework` files are checked into git or published to pub.dev.
+macOS uses native `NETunnelProviderManager` + `Libbox.xcframework` (macOS deployment target **13.0**), distributed via Swift Package Manager from `https://github.com/singbox-libbox/libbox-apple.git` (`exact: 1.14.13`). No binary `.xcframework` files are checked into git or published to pub.dev.
 
 - **Host & extension lifecycle**: `FlutterSingBoxPlugin` and `SingBoxTunnelManager` manage VPN configuration and lifecycle (`startVpn` / `stopVpn` / `serviceReload` via `sendProviderMessage` / `NEVPNStatusDidChange`) with dual-channel error reporting (`<AppGroup>/last_tunnel_error.json` and `fetchLastDisconnectError()`).
 - **Real-time streams**: `SingBoxConnector` connects to `<AppGroup>/command.sock` via `LibboxCommandClient` to feed all 5 EventChannels (`connected_status_event` / `group_event` / `clash_mode_event` / `log_event` / `proxy_state_event`). `proxyStateStream` is a broadcast stream that replays the latest state to every new subscriber.

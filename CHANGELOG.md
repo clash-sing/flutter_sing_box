@@ -1,3 +1,9 @@
+## 4.4.1
+
+### Dependencies
+
+* Android、macOS 和 Windows：内核升级到 sing-box **1.14.13**（此前 1.14.12；Android `libbox-android`、macOS `libbox-apple` 与 Windows `amd64` / `arm64` 的 `sing-box.exe` 同步更新），内置 schema（`assets/schemas/singbox-schema_1.14.13.json`）与 `kSingBoxVersion`、`README.md` / `README_CN.md` 同步更新，配置格式没有变化。Windows 上已经装了系统服务的，更新一次系统服务后才用上新内核；macOS 工程自己也固定了 `libbox-apple` 版本的，需同步改成 `1.14.13`，否则依赖解析失败
+
 ## 4.4.0
 
 ### Features

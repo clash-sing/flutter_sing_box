@@ -8,7 +8,7 @@ libbox_version = package_swift[/let\s+libboxVersion(?:\s*:\s*Version)?\s*=\s*"([
 
 Pod::Spec.new do |s|
   s.name             = 'flutter_sing_box'
-  s.version          = '4.4.0'
+  s.version          = '4.4.1'
   s.summary          = 'A Flutter plugin project for sing-box.'
   s.description      = <<-DESC
 A Flutter plugin project for sing-box (macOS NetworkExtension + Libbox #{libbox_version}).
