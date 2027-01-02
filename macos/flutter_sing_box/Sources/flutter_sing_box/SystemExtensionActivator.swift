@@ -72,7 +72,9 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
 
     // MARK: - OSSystemExtensionRequestDelegate
 
-    /// 总是换成 App 里带的那一份：这时隧道还没有启动，版本号相同但内容不同的调试包也能换上。
+    /// 总是换成 App 里带的那一份。已装的扩展版本号（`CFBundleVersion` 或 `CFBundleShortVersionString`）
+    /// 不同时，系统才会调用这里，所以改了扩展的代码，要改版本号才能换上。
+    /// 打开系统扩展开发者模式后，版本号相同也会调用。
     func request(
         _ request: OSSystemExtensionRequest,
         actionForReplacingExtension existing: OSSystemExtensionProperties,
