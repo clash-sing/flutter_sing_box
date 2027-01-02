@@ -20,7 +20,7 @@ A Flutter plugin project for sing-box (macOS NetworkExtension + Libbox #{libbox_
   s.source_files     = 'flutter_sing_box/Sources/flutter_sing_box/**/*.swift'
   s.dependency 'FlutterMacOS'
   s.platform         = :osx, '13.0'
-  s.frameworks       = 'NetworkExtension', 'SystemConfiguration', 'IOUSBHost', 'AppKit'
+  s.frameworks       = 'NetworkExtension', 'SystemExtensions', 'SystemConfiguration', 'IOUSBHost', 'AppKit'
   s.libraries        = 'resolv'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
   s.swift_version    = '5.9'

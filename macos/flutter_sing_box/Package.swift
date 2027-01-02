@@ -30,11 +30,16 @@ let package = Package(
             ],
             linkerSettings: [
                 .linkedFramework("NetworkExtension"),
+                .linkedFramework("SystemExtensions"),
                 .linkedFramework("SystemConfiguration"),
                 .linkedFramework("IOUSBHost"),
                 .linkedFramework("AppKit"),
                 .linkedLibrary("resolv"),
             ]
+        ),
+        .testTarget(
+            name: "flutter_sing_box_tests",
+            dependencies: ["flutter_sing_box"]
         ),
     ]
 )

@@ -69,6 +69,11 @@ enum AppGroupConfig {
         base.appendingPathComponent("temp", isDirectory: true)
     }
 
+    /// Dart 端写入的当前生效配置（文件名与 `CoreStorage` 保持一致）。
+    static func activeConfigFileURL(base: URL) -> URL {
+        base.appendingPathComponent("using_config.json", isDirectory: false)
+    }
+
     static func lastTunnelErrorFileURL(base: URL) -> URL {
         base.appendingPathComponent("last_tunnel_error.json", isDirectory: false)
     }

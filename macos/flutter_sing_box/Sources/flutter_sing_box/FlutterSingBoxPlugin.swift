@@ -187,9 +187,10 @@ public final class FlutterSingBoxPlugin: NSObject, FlutterPlugin {
 
     private static func flutterError(from error: Error) -> FlutterError {
         let nsError = error as NSError
-        if nsError.domain == "VPN_PERMISSION_DENIED" {
+        if nsError.domain == "VPN_PERMISSION_DENIED"
+            || nsError.domain.hasPrefix(SystemExtensionActivationOutcome.errorDomainPrefix) {
             return FlutterError(
-                code: "VPN_PERMISSION_DENIED",
+                code: nsError.domain,
                 message: nsError.localizedDescription,
                 details: nil
             )
