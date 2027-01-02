@@ -92,17 +92,20 @@ final class SystemExtensionActivatorTests: XCTestCase {
     }
 
     func testEachRequestAnswersItsOwnCaller() {
-        let first = activate()
-        let second = activate()
-        activator.request(second, didFinishWithResult: .completed)
-        XCTAssertEqual(outcomes, [.ready])
+        var firstOutcomes: [SystemExtensionActivationOutcome] = []
+        var secondOutcomes: [SystemExtensionActivationOutcome] = []
+        activator.activate(extensionIdentifier: "com.example.app.SystemTunnel") { firstOutcomes.append($0) }
+        activator.activate(extensionIdentifier: "com.example.app.SystemTunnel") { secondOutcomes.append($0) }
+        activator.request(submitted[1], didFinishWithResult: .completed)
+        XCTAssertEqual(firstOutcomes, [], "系统只回答了第二个请求")
+        XCTAssertEqual(secondOutcomes, [.ready])
 
         let superseded = NSError(
             domain: OSSystemExtensionErrorDomain,
             code: OSSystemExtensionError.requestSuperseded.rawValue
         )
-        activator.request(first, didFailWithError: superseded)
-        XCTAssertEqual(outcomes.count, 2)
-        XCTAssertNotNil(outcomes[1].startError)
+        activator.request(submitted[0], didFailWithError: superseded)
+        XCTAssertEqual(firstOutcomes.map { $0.startError?.code }, [superseded.code])
+        XCTAssertEqual(secondOutcomes, [.ready])
     }
 }
