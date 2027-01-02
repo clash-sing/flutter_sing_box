@@ -8,6 +8,8 @@ final class SingBoxTunnelManager {
     private let connector: SingBoxConnector
     private let sharedDirectoryURL: URL
     private let queue = DispatchQueue(label: "com.clashsing.flutter_sing_box.tunnel_manager")
+    private let extensionKind = TunnelExtensionKind.detect()
+    private lazy var systemExtensionActivator = SystemExtensionActivator(queue: queue)
 
     private var manager: NETunnelProviderManager?
     private var statusObserver: NSObjectProtocol?
@@ -64,7 +66,7 @@ final class SingBoxTunnelManager {
             let attemptGen = self.startGeneration
             self.isUserInitiatedStop = false
 
-            self.ensureConfiguredManager { [weak self] result in
+            self.prepareTunnel(attemptGen: attemptGen) { [weak self] result in
                 guard let self else { return }
                 self.queue.async {
                     // 偏好异步加载/保存期间若用户已取消或发起了新一轮连接，立即放弃本次启动，
@@ -79,9 +81,11 @@ final class SingBoxTunnelManager {
                     case .success(let manager):
                         self.manager = manager
                         do {
-                            let options: [String: NSObject] = [
-                                "appGroup": AppGroupConfig.appGroupIdentifier as NSObject,
-                            ]
+                            let options = try TunnelStartOptions.make(
+                                kind: self.extensionKind,
+                                appGroup: AppGroupConfig.appGroupIdentifier,
+                                configFileURL: AppGroupConfig.activeConfigFileURL(base: self.sharedDirectoryURL)
+                            )
                             try manager.connection.startVPNTunnel(options: options)
                             completion(nil)
                         } catch {
@@ -166,6 +170,33 @@ final class SingBoxTunnelManager {
             } catch {
                 completion(error)
             }
+        }
+    }
+
+    /// 启动前的准备。App 里带的是系统扩展时，先请系统安装，确认可用以后才保存 VPN 配置；
+    /// 系统要用户允许、要重启或安装失败时，都作为这一次启动的错误返回。
+    private func prepareTunnel(
+        attemptGen: UInt64,
+        completion: @escaping (Result<NETunnelProviderManager, Error>) -> Void
+    ) {
+        guard extensionKind == .systemExtension else {
+            ensureConfiguredManager(completion: completion)
+            return
+        }
+        systemExtensionActivator.activate(
+            extensionIdentifier: AppGroupConfig.packetTunnelBundleIdentifier
+        ) { [weak self] outcome in
+            guard let self else { return }
+            if let error = outcome.startError {
+                completion(.failure(error))
+                return
+            }
+            // 安装期间用户已取消：不再弹出添加 VPN 配置的系统提示
+            guard !self.isUserInitiatedStop, self.startGeneration == attemptGen else {
+                completion(.failure(CancellationError()))
+                return
+            }
+            self.ensureConfiguredManager(completion: completion)
         }
     }
 
